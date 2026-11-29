@@ -133,6 +133,7 @@ if (SHOW) {
   console.log(`\nSeason ${SHOW} (${t.inputs.target.label}): ${t.projections.length} players; unmatched ${Math.max(...t.inputs.drafts.map(d => d.year))} draftees: ${t.report.unmatchedDraftees.filter(d => d.year === Math.max(...t.inputs.drafts.map(x => x.year))).map(d => d.name).join(", ") || "none"}; ambiguous ${t.report.ambiguous.length}`);
   for (const a of t.report.ambiguous.slice(0, 10)) console.log(`  ambiguous ${a.source}: ${a.name} → ${a.candidates.join(" | ")}`);
   for (const p of t.projections.slice(0, 40)) console.log(`  ${String(p.overallRank).padStart(3)}. ${p.playerName.padEnd(26)} ${p.position} ${p.projectedFPP.toFixed(1).padStart(6)}  ${p.rookie ? `rookie (${p.priorBand})` : ""} [${p.evidence.map(e => `${e.source} ${e.season}`).join(", ")}]`);
+  for (const p of t.projections.filter(x => x.notOnRoster)) console.log(`  drafted, on no roster: ${p.playerName} → ${p.projectedFPP} pts (rank ${p.overallRank})`);
   const rk = t.projections.filter(p => p.rookie).slice(0, 15);
   console.log("  Top rookies:"); for (const p of rk) console.log(`    #${p.overallRank} ${p.playerName} ${p.position} ${p.projectedFPP.toFixed(1)} (${p.priorBand}) [${p.evidence.map(e => `${e.source} ${e.season} ${e.gp}gp`).join(", ")}]`);
 }

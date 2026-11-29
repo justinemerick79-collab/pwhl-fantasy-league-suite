@@ -109,7 +109,7 @@ try {
   console.log("\n1. SEASON SETUP (admin sync builds the player universe)");
   await db.collection("app_settings").doc("active_season").set({ active_season_id: REG, active_season_name: "Rehearsal Regular" });
   await db.collection("admin_settings").doc("simulation_state").set({ testModeActive: true, current_simulated_date: "2026-09-01" });
-  await runSync(db, { target: REG, api, sleepMs: 0, maxSummaries: 0, log: () => {} });
+  await runSync(db, { target: REG, api, sleepMs: 0, maxSummaries: 0, log: () => {}, drafts: [] }); // no real draft file in a made-up season
   const season = (await db.collection("pwhl_seasons").doc(REG).get()).data();
   check(season.universe?.total === 80 && season.weeks?.length === 5, `universe ${season.universe?.total} players, ${season.weeks?.length} game weeks`);
 
