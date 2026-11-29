@@ -1,3 +1,10 @@
 {
-  "_about": "Manual links from a PWHL player id to outside data. Always wins over automatic matching (functions/external/match.js). Keys: ncaa = College Hockey Inc. career id, olympics = Olympedia athlete id, sdhl/worlds = normalized name, draft = \"YEAR:PICK\". null = no row in that source. Add a short note for each entry."
+  "_about": "Manual links from a PWHL player id to outside data. Always wins over automatic matching (functions/external/match.js). Keys: ncaa = College Hockey Inc. career id, olympics = Olympedia athlete id, sdhl/worlds = normalized name, draft = \"YEAR:PICK\". null = no row in that source. Add a short note for each entry.",
+  "404": {
+    "sdhl": [
+      "gabriela ann jones",
+      "gabriela jones"
+    ],
+    "note": "Gabby Jones: swehockey lists her as 'Gabriela Ann Jones' (SDE HF 2023-24) and 'Gabriela Jones' (SDE HF 2025-26). Same player."
+  }
 }

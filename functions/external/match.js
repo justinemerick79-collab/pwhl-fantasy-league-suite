@@ -8,9 +8,10 @@
  * Manual overrides (functions/data/playerLinks.json) always win:
  *   { "<pwhlPlayerId>": { "ncaa": "<CHI career id>" | null, "olympics": "<Olympedia id>" | null,
  *                         "sdhl": "<normalized name>" | null, "draft": "2026:4" | null, "note": "..." } }
+ * A list of ids joins one player's name variants (e.g. "sdhl": ["gabriela ann jones", "gabriela jones"]).
  * null = "this player has no row in that source" (stops a wrong automatic link).
  */
-const { normName, isNameMatch, posFamily } = require("./names");
+const { normName, isNameMatch, posFamily, splitName } = require("./names");
 const { rowId } = require("./parsers");
 
 const AGE_RANGE = { ncaa: [17, 26], sdhl: [15, 42], olympics: [15, 45], worlds: [15, 45] };
@@ -63,6 +64,14 @@ function linkPlayers({ bios, rows, drafts = [], overrides = {} }) {
       const fam = posFamily(p.position);
       let cands = bios.filter(b => isNameMatch(b.name, p.name));
       if (cands.length > 1) cands = cands.filter(b => posFamily(b.position) === fam);
+      if (cands.length === 0) {
+        // Nickname listings ("KK Harvey" for Caroline Harvey): the one rookie with the same last name
+        // and position. Rookie = no PWHL regular season before the draft year.
+        const last = splitName(p.name).last;
+        cands = bios.filter(b => last && splitName(b.name).last === last && posFamily(b.position) === fam
+          && (!b.firstPwhlLabel || Number(b.firstPwhlLabel.slice(0, 4)) >= d.year));
+        if (cands.length !== 1) cands = [];
+      }
       if (cands.length === 1) {
         const prev = draftByPid.get(cands[0].playerId);
         if (!prev || prev.year < d.year) draftByPid.set(cands[0].playerId, { year: d.year, ...p });
@@ -78,13 +87,15 @@ function linkPlayers({ bios, rows, drafts = [], overrides = {} }) {
     const norm = normName(bio.name);
     const birthYear = bio.birthdate ? Number(String(bio.birthdate).slice(0, 4)) : null;
     const draft = draftByPid.get(pid);
+    // Names to look for: her PWHL name, and her draft-list name when it differs (nicknames).
+    const names = [bio.name, ...(draft && normName(draft.name) !== norm ? [draft.name] : [])];
     for (const source of SOURCES) {
       const ids = new Set();
-      for (const w of lastWords(norm)) for (const id of idx[source].byLast.get(w) || []) ids.add(id);
+      for (const nm of names) for (const w of lastWords(normName(nm))) for (const id of idx[source].byLast.get(w) || []) ids.add(id);
       let cands = [];
       for (const id of ids) {
         const ident = idx[source].identities.get(id);
-        if (!isNameMatch(bio.name, ident.name)) continue;
+        if (!names.some(nm => isNameMatch(nm, ident.name))) continue;
         const okRows = ident.rows.filter(r => {
           if (birthYear) {
             const age = endYear(r.season) - birthYear;
@@ -124,8 +135,8 @@ function linkPlayers({ bios, rows, drafts = [], overrides = {} }) {
     for (const source of SOURCES) {
       if (!(source in o)) continue;
       if (o[source] === null) { l[source] = []; l.method[source] = "manual-none"; continue; }
-      const ident = idx[source].identities.get(String(o[source]));
-      l[source] = ident ? ident.rows.map(rowId) : [];
+      const ids = Array.isArray(o[source]) ? o[source] : [o[source]]; // a list joins name variants
+      l[source] = ids.flatMap(id => idx[source].identities.get(String(id))?.rows.map(rowId) || []);
       l.method[source] = "manual";
     }
     if ("draft" in o) {

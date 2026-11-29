@@ -100,6 +100,14 @@ function part2(model) {
   const before = p(full, "vet0").projectedFPP, after = p(withOly, "vet0").projectedFPP;
   check(after !== before && Math.abs(after - before) / before < 0.1, `a veteran's Olympic line moves her projection by under 10% (${before} → ${after})`);
 
+  // A drafted player on no roster (retired before camp): 0 once camp rosters are out.
+  const withRosters = [...pool.map(x => ({ ...x, universeSource: "roster" })), { playerId: "gone", name: "Retired Draftee", position: "F", birthdate: "2004-01-01", teamId: "FA", universeSource: "draft" }];
+  const links3 = new Map(links); links3.set("gone", { draft: { year: 2026, pick: 5, round: 1 }, ncaa: [rowId(star)], olympics: [], sdhl: [], worlds: [], method: {} });
+  const gone = projectSeason({ pool: withRosters, lines, rows, links: links3, model, target }).projections.find(x => x.playerId === "gone");
+  check(gone.projectedFPP === 0 && gone.expectedGamesPlayed === 0 && gone.notOnRoster && gone.priorBand === "not_on_roster", "a drafted player on no roster projects to 0.00 once camp rosters are out");
+  const early = projectSeason({ pool: [withRosters.at(-1)], lines, rows, links: links3, model, target }).projections[0];
+  check(early.projectedFPP > 0, `before any camp roster exists she is projected normally (${early.projectedFPP})`);
+
   const again = run({});
   check(JSON.stringify(again) === JSON.stringify(full), "the same inputs give identical output");
   check(full.every((x, i) => x.overallRank === i + 1) && full.some(x => x.vorpScore < 0) && full.every(x => Number.isFinite(x.projectedFPP)), "ranks and VORP are assigned to every player");

@@ -284,7 +284,9 @@ learn → project → write. There is **one engine, on the server**; the old bro
   (the PWHL feed's `draftinfo` is empty for every player). Rebuild each June after the draft.
 - **Women's Worlds**: hand-entered `functions/data/worlds/*.json` (IIHF blocks automated access); none yet.
 - **Matching** (`functions/external/match.js`): name + birthdate-age check + "no college season after PWHL debut",
-  ties broken by the draft file's former team, then position. Ambiguous names are reported, not guessed. Manual fixes go
+  ties broken by the draft file's former team, then position. A draft pick whose name matches nobody links to the one
+  rookie with that last name and position (the feed lists the 2026 1st overall pick as "KK Harvey", every other source as
+  "Caroline Harvey"), and the draft-list name is then also used to find her outside rows. Ambiguous names are reported, not guessed. Manual fixes go
   in `functions/data/playerLinks.json` (always wins). Links are written to `player_links/{pid}`.
 - **Model** (`functions/projections/model.js`): conversion factors per source × F/D × stat = pooled PWHL rate ÷ pooled
   source rate over players seen in both (college/SDHL → next PWHL season; Olympics → same season), shrunk toward a prior
@@ -293,6 +295,12 @@ learn → project → write. There is **one engine, on the server**; the old bro
 - **Engine** (`functions/projections/engine.js`): per stat, a weighted mean of PWHL seasons (GP × 0.65^lag), outside
   seasons (GP × reliability × 0.65^lag; last two only) and the prior (8 games). Same output fields as before, plus
   `evidence`, `rookie`, `priorBand`. Projection docs for players outside the season's pool are deleted on each run.
+  A `draft`-source player (drafted, on no roster) projects to **0 games, 0.00 points** once any camp roster exists
+  (`notOnRoster: true`); the run summary's `draftedNotOnRoster` says whether outside data shows her playing elsewhere
+  that season (NCAA/SDHL) or nowhere (retired or unsigned).
+- **Seasons the feed does not list** (e.g. "2027 Playoffs", written by the old browser sync) are removed by the sync
+  with their projections, unless games, players or a fantasy league use them (`dataSync.js#removeSeasonsNotInFeed`).
+- The Admin Console's projections dropdown starts on the active season.
 - **Backtest**: `firebase emulators:exec --only functions,firestore,auth "npx tsx scripts/backtestProjections.js --load
   --season 8 --show 11"` loads the live feeds into the emulator, projects 2025-26 from earlier data only and compares
   with what happened (PWHL-only baseline vs full model).
@@ -370,6 +378,7 @@ one complete list. The 2026-27 regular rosters were **empty** six days before th
 | `game` — in a season-S box score only | team of the latest game |
 | `retained` — was in S's feed, now in none | none (FA); **docs are never deleted** |
 | `fantasy_roster` — on a fantasy roster of an S league, no S doc | none (FA); bio from the player's latest doc in any season |
+| `draft` — picked in the draft just before S (`functions/data/drafts`), on no roster | none (FA); bio from the feed's `searchplayers`, else the draft file (id `draft-<year>-<pick>`). CEO 2026-11-29: a draftee "is part of the season" even if she retired or never reported |
 
 - Copied rows carry only `BIO_FIELDS` — never stats. Team fields are always written explicitly (null for FA),
   because `DataContext` spreads the raw doc last and a stale `team_id` would otherwise win.

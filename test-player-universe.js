@@ -39,6 +39,8 @@ const feed = {
     [REG]: { "1": [], "2": [] },
   },
   schedule: { [REG]: [{ game_id: "g1", season_id: REG, date_played: "2030-12-05", status: "1", home_team: "1", visiting_team: "2" }], [PRE]: [] },
+  people: [{ player_id: "p8", first_name: "Zed", last_name: "Gone", position: "F", birthdate: "2008-01-01" }], // the feed's player search
+  drafts: [], // the draft just before REG (2030); filled in the DRAFTED section
 };
 const api = async (q) => {
   if (q.view === "seasons") return { SiteKit: { Seasons: feed.seasons } };
@@ -46,9 +48,10 @@ const api = async (q) => {
   if (q.view === "roster") return { SiteKit: { Roster: feed.rosters[q.season_id]?.[q.team_id] || [] } };
   if (q.view === "schedule") return { SiteKit: { Schedule: feed.schedule[q.season_id] || [] } };
   if (q.view === "statviewtype") return { SiteKit: { Statviewtype: [] } };
+  if (q.view === "searchplayers") return { SiteKit: { Searchplayers: feed.people.filter(p => p.last_name.toLowerCase() === String(q.search_term).toLowerCase()) } };
   return null;
 };
-const sync = () => runSync(db, { target: REG, api, sleepMs: 0, maxSummaries: 0, log: () => {} });
+const sync = () => runSync(db, { target: REG, api, sleepMs: 0, maxSummaries: 0, log: (m) => { if (process.env.DEBUG_SYNC) console.log(m); }, drafts: feed.drafts });
 const P = async (pid) => (await db.collection("pwhl_players").doc(`${REG}_${pid}`).get()).data();
 
 try {
@@ -98,19 +101,45 @@ try {
   const hope = await P("p7");
   check(hope && hope.name === "Hope Seven" && hope.current_team_id === "2" && hope.universe.source === "game", "a player seen only in a box score is added with her game's team");
 
+  console.log("\nSEASONS THE FEED DOES NOT LIST");
+  // "Ghost Playoffs": written long ago by the old browser sync, not in the feed, used by nothing.
+  await db.collection("pwhl_seasons").doc("9099").set({ season_id: "9099", season_name: "Ghost Playoffs", start_date: "2031-04-27" });
+  await db.collection("pwhl_projections").doc("9099").collection("player_projections").doc("p1").set({ playerId: "p1", projectedFPP: 10 });
+  // A season the feed dropped but a fantasy league still uses.
+  await db.collection("pwhl_seasons").doc("9098").set({ season_id: "9098", season_name: "Used Season", start_date: "2029-12-01" });
+  await db.collection("fantasy_leagues").doc("test_universe_used_season").set({ name: "Used", season_id: "9098", isTestNode: true });
+  const r = await sync();
+  check(!(await db.collection("pwhl_seasons").doc("9099").get()).exists && (await db.collection("pwhl_projections").doc("9099").collection("player_projections").get()).empty && r.removedSeasons.includes("9099"), "a season the feed does not list and nothing uses is removed, with its projections");
+  check((await db.collection("pwhl_seasons").doc("9098").get()).exists, "a season a fantasy league uses is kept even when the feed drops it");
+  check((await db.collection("pwhl_seasons").doc(REG).get()).exists && !r.removedSeasons.includes(REG), "a season the feed lists is untouched");
+
+  console.log("\nDRAFTED, ON NO ROSTER");
+  feed.drafts = [{ year: 2030, picks: [
+    { round: 1, pick: 1, name: "Bea Two", position: "D", team: "Montréal" },      // on a roster: nothing to add
+    { round: 1, pick: 2, name: "Zed Gone", position: "F", team: "Boston" },       // retired before camp; the feed's search knows her
+    { round: 2, pick: 9, name: "Yu Nowhere", position: "G", team: "Boston" },     // unknown to the feed
+  ] }];
+  await sync();
+  const zed = await P("p8");
+  check(zed?.universe.source === "draft" && zed.current_team_id === null && zed.universe.draft?.pick === 2 && zed.birthdate === "2008-01-01", "a draftee on no roster is in the season as a free agent, with her feed id and bio");
+  const yu = await P("draft-2030-9");
+  check(yu?.universe.source === "draft" && yu.name === "Yu Nowhere" && yu.position === "G", "a draftee the feed does not know gets a draft id and her draft-file name and position");
+  check((await P("p2")).universe.source === "roster", "a draftee on a roster keeps her roster entry");
+
   console.log("\nSECOND RUN");
   const snapshot = async () => (await db.collection("pwhl_players").where("season_id", "==", REG).get()).docs
     .map(d => `${d.id}:${d.data().current_team_id}:${d.data().universe.source}`).sort().join("|");
   const before = await snapshot();
   await sync();
   check(before === (await snapshot()), "running the sync again changes no team or source");
-  check((await db.collection("pwhl_players").where("season_id", "==", REG).get()).size === 7, "no player doc is ever deleted (7 players)");
+  check((await db.collection("pwhl_players").where("season_id", "==", REG).get()).size === 9, "no player doc is ever deleted (7 players + 2 unrostered draftees)");
 } catch (err) {
   console.error("❌ unexpected error:", err.stack || err);
   failures++;
 } finally {
   for (const c of ["pwhl_players", "pwhl_teams", "pwhl_games", "pwhl_player_stats", "game_box_scores", "pwhl_game_summaries"]) await db.recursiveDelete(db.collection(c));
-  for (const id of [REG, PRE]) await db.collection("pwhl_seasons").doc(id).delete();
+  for (const id of [REG, PRE, "9098", "9099"]) await db.collection("pwhl_seasons").doc(id).delete();
+  await db.collection("fantasy_leagues").doc("test_universe_used_season").delete();
   await db.recursiveDelete(db.collection("fantasy_leagues").doc("test_universe_league"));
 }
 console.log(failures ? `\n${failures} check(s) failed.` : "\nAll checks passed.");

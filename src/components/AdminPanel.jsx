@@ -52,11 +52,9 @@ export default function AdminPanel() {
     }
   }, [activeSeasonId]);
 
-  useEffect(() => {
-    if (seasons.length > 0 && !projectionsSeasonId) {
-      setProjectionsSeasonId(String(seasons[0].season_id));
-    }
-  }, [seasons, projectionsSeasonId]);
+  // The projections dropdown starts on the app's active season (not the first season in the list,
+  // which after a reload silently pointed Generate Projections at "2027 Playoffs").
+  const selectedProjectionsSeasonId = projectionsSeasonId || String(activeSeasonId || seasons[0]?.season_id || '');
 
   const handleApplyActiveSeason = async () => {
     setIsApplyingSeason(true);
@@ -224,7 +222,7 @@ export default function AdminPanel() {
   };
 
   const handleGenerateProjections = async () => {
-    if (!projectionsSeasonId) {
+    if (!selectedProjectionsSeasonId) {
       alert("Please select a season first.");
       return;
     }
@@ -233,11 +231,12 @@ export default function AdminPanel() {
     try {
       // One engine, on the server (functions/projections). There is no browser fallback: a
       // failure shows its error instead of silently writing different numbers.
-      const res = await httpsCallable(functions, 'generateSeasonProjections', { timeout: 300000 })({ seasonId: projectionsSeasonId });
+      const res = await httpsCallable(functions, 'generateSeasonProjections', { timeout: 300000 })({ seasonId: selectedProjectionsSeasonId });
       const resData = res.data;
       if (resData?.success) {
-        const { processedCount, baselines, linked, unmatchedDraftees = [], ambiguousCount = 0 } = resData;
-        const gaps = unmatchedDraftees.length ? `\nDraftees with no PWHL player yet: ${unmatchedDraftees.map(d => d.name).join(', ')}` : '';
+        const { processedCount, baselines, linked, unmatchedDraftees = [], draftedNotOnRoster = [], ambiguousCount = 0 } = resData;
+        const gaps = (unmatchedDraftees.length ? `\nDraftees with no PWHL player yet: ${unmatchedDraftees.map(d => d.name).join(', ')}` : '')
+          + (draftedNotOnRoster.length ? `\nDrafted but on no roster (free agent, projected 0): ${draftedNotOnRoster.map(d => `${d.name}${d.playingElsewhere ? ` — playing in ${d.playingElsewhere}` : ' — not playing elsewhere'}`).join('; ')}` : '');
         const successMsg = `Successfully processed ${processedCount} players (${linked} linked to outside data or a draft pick, ${ambiguousCount} ambiguous names).\nBaselines - F: ${baselines.forward}, D: ${baselines.defense}, G: ${baselines.goalie}${gaps}`;
         setProjectionsLog(successMsg);
         alert(`Projections Generated Successfully!\n\n${successMsg}`);
@@ -469,7 +468,7 @@ export default function AdminPanel() {
                 <select 
                   className="input-field" 
                   style={{ flex: 1 }}
-                  value={projectionsSeasonId}
+                  value={selectedProjectionsSeasonId}
                   onChange={e => setProjectionsSeasonId(e.target.value)}
                 >
                   {seasons.map(s => (

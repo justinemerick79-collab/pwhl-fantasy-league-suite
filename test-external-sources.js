@@ -87,6 +87,12 @@ function part3() {
   check(links.get("500")?.sdhl.length === 1, "an SDHL player is linked by name");
   check(report.unmatchedDraftees.some(d => d.name === "Nobody Atall"), "a draftee with no PWHL player is reported");
 
+  // A nickname listing: the PWHL lists the 2026 1st overall pick as "KK Harvey".
+  const kk = linkPlayers({ bios: [{ playerId: "327", name: "KK Harvey", birthdate: "2002-10-14", position: "D", firstPwhlLabel: null }], rows,
+    drafts: [{ year: 2026, picks: [{ round: 1, pick: 1, name: "Caroline Harvey", position: "D", formerTeam: "Wisconsin", formerLeague: "NCAA" }] }] });
+  const h = kk.links.get("327");
+  check(h?.draft?.pick === 1 && h.ncaa.length === 1 && h.olympics.length === 1 && !kk.report.unmatchedDraftees.length, "\"KK Harvey\" is linked to pick 1 (\"Caroline Harvey\") and, through it, to her college and Olympic rows");
+
   // Two college players with the same name: ambiguous until the draft file's team decides.
   const twin = (team, id) => ({ ...chi.find(r => r.name === "Laila Edwards"), team, sourcePlayerId: id, name: "Jordan Twin", normName: "jordan twin" });
   const twins = [twin("Wisconsin", "t1"), twin("Yale", "t2")];
@@ -97,6 +103,8 @@ function part3() {
   check(b.links.get("900")?.ncaa[0]?.includes("t2"), "the draft file's former team resolves it (Yale)");
   const c = linkPlayers({ bios: bio, rows: twins, drafts: [], overrides: { 900: { ncaa: null, note: "test" } } });
   check(c.links.get("900")?.ncaa.length === 0 && c.links.get("900").method.ncaa === "manual-none" && !c.report.ambiguous.length, "a manual \"no link\" override wins and clears the report");
+  const d = linkPlayers({ bios: bio, rows: twins, drafts: [], overrides: { 900: { ncaa: ["t1", "t2"] } } });
+  check(d.links.get("900")?.ncaa.length === 2 && !d.report.ambiguous.length, "an override list joins two name variants of one player");
 }
 
 try {

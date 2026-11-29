@@ -7,6 +7,7 @@ const { loadProjectionInputs } = require("./inputs");
 const { linkPlayers } = require("../external/match");
 const { learnModel } = require("./model");
 const { projectSeason } = require("./engine");
+const { rowId } = require("../external/parsers");
 
 async function commitInChunks(db, ops) {
   for (let i = 0; i < ops.length; i += 450) {
@@ -52,15 +53,22 @@ async function runProjections(db, seasonId, { log = console.log, options = {} } 
 
   const latestDraft = Math.max(0, ...inputs.drafts.map(d => d.year));
   const unmatchedDraftees = report.unmatchedDraftees.filter(d => d.year === latestDraft);
+  // Drafted players on no roster, and whether outside data shows them playing elsewhere this season.
+  const rowSeason = new Map(inputs.rows.map(r => [rowId(r), r]));
+  const draftedNotOnRoster = projections.filter(p => p.notOnRoster).map(p => {
+    const l = links.get(p.playerId) || {};
+    const now = ["ncaa", "sdhl"].flatMap(s => (l[s] || []).map(id => rowSeason.get(id)).filter(r => r && r.season === inputs.target.label));
+    return { playerId: p.playerId, name: p.playerName, pick: l.draft?.pick ?? null, playingElsewhere: now.length ? now.map(r => `${r.league} ${r.team}`).join(", ") : null };
+  });
   const summary = {
     seasonId: S, label: inputs.target.label, poolSeasonId: inputs.poolSeasonId, players: projections.length,
     rookies: projections.filter(p => p.rookie).length,
     rookiesWithOutsideData: projections.filter(p => p.rookie && p.evidence.some(e => e.source !== "pwhl")).length,
-    linked, unmatchedDraftees, ambiguous: report.ambiguous.slice(0, 50), ambiguousCount: report.ambiguous.length,
+    linked, unmatchedDraftees, ambiguous: report.ambiguous.slice(0, 50), ambiguousCount: report.ambiguous.length, draftedNotOnRoster,
   };
   await db.collection("pwhl_projection_models").doc(S).set({ ...model, summary, builtAt: FieldValue.serverTimestamp() });
   log(`[Projections] ${S} (${inputs.target.label}): ${projections.length} players, ${summary.rookies} rookies (${summary.rookiesWithOutsideData} with outside data), ${linked} linked, ${stale.length} stale removed, ${unmatchedDraftees.length} draftees unmatched, ${report.ambiguous.length} ambiguous`);
-  return { success: true, processedCount: projections.length, baselines, linked, unmatchedDraftees, ambiguous: summary.ambiguous, ambiguousCount: report.ambiguous.length, removedStale: stale.length };
+  return { success: true, processedCount: projections.length, baselines, linked, unmatchedDraftees, draftedNotOnRoster, ambiguous: summary.ambiguous, ambiguousCount: report.ambiguous.length, removedStale: stale.length };
 }
 
 module.exports = { runProjections, computeProjections };

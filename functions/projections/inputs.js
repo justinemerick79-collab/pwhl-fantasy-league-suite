@@ -113,6 +113,7 @@ async function loadProjectionInputs(db, targetSeasonId) {
       position: posFamily(p.position || p.pos),
       birthdate: p.birthdate || p.rawbirthdate || null,
       teamId: String(p.team_id || p.current_team_id || p.latest_team_id || "FA"),
+      universeSource: p.universe?.source || null,
     });
   }
 

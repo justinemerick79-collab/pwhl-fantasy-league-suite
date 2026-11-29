@@ -49,7 +49,7 @@ function selectSeasons(seasons, target, nowMs = Date.now()) {
  * @param {{log: Function, maxSummaries: number}} opts
  * @returns {Promise<{summariesLeft: number}>}
  */
-async function syncSeason(db, season, { log, maxSummaries, api = fetchFromApi, feedSeasons = [], sleepMs = 150 }) {
+async function syncSeason(db, season, { log, maxSummaries, api = fetchFromApi, feedSeasons = [], sleepMs = 150, drafts = null }) {
   const sId = String(season.season_id);
   log(`Season ${season.season_name || sId}:`);
 
@@ -66,7 +66,7 @@ async function syncSeason(db, season, { log, maxSummaries, api = fetchFromApi, f
   // its rosters + the paired preseason + box-score, retained and fantasy-rostered
   // players. Other seasons store their rosters as they come.
   if (isRegularSeason(season)) {
-    await buildSeasonUniverse(db, season, feedSeasons, { api, log, regular: rosters, games, sleepMs });
+    await buildSeasonUniverse(db, season, feedSeasons, { api, log, regular: rosters, games, sleepMs, drafts });
   } else {
     await commitInChunks(db, [...rosters].map(([pid, r]) => [db.collection("pwhl_players").doc(`${sId}_${pid}`), { ...r.row, player_id: pid, current_team_id: r.teamId, season_id: sId }]));
   }
@@ -114,23 +114,51 @@ async function syncSeason(db, season, { log, maxSummaries, api = fetchFromApi, f
 }
 
 /**
+ * Season documents the feed no longer lists (e.g. "2027 Playoffs", written by the old browser sync
+ * from a hard-coded list) are removed, with their projections — but only when nothing uses them:
+ * no games, no players and no fantasy league. A season with data is kept and logged.
+ */
+async function removeSeasonsNotInFeed(db, feedSeasons, log) {
+  const feedIds = new Set(feedSeasons.map(s => String(s.season_id)).filter(Boolean));
+  if (!feedIds.size) return []; // feed down or empty: never delete on no information
+  const removed = [];
+  for (const doc of (await db.collection("pwhl_seasons").get()).docs) {
+    if (feedIds.has(doc.id)) continue;
+    const ids = [doc.id, Number(doc.id)].filter(v => v === v); // NaN-safe
+    const used = async (col) => !(await db.collection(col).where("season_id", "in", ids).limit(1).get()).empty;
+    if (await used("pwhl_games") || await used("pwhl_players") || await used("fantasy_leagues")) {
+      log(`Season ${doc.id} (${doc.data().season_name || "?"}) is not in the feed but has data — kept`);
+      continue;
+    }
+    await db.recursiveDelete(db.collection("pwhl_projections").doc(doc.id));
+    await db.collection("pwhl_projection_models").doc(doc.id).delete();
+    await doc.ref.delete();
+    removed.push(doc.id);
+    log(`Season ${doc.id} (${doc.data().season_name || "?"}) is not in the feed and unused — removed`);
+  }
+  return removed;
+}
+
+/**
  * @param {{target?: 'recent'|'all'|string, maxSummaries?: number, log?: Function}} [opts]
  * @returns {Promise<{seasons: string[], summariesLeft: number}>}
  */
-async function runSync(db, { target = "recent", maxSummaries = 40, log = console.log, api = fetchFromApi, sleepMs = 150 } = {}) {
+async function runSync(db, { target = "recent", maxSummaries = 40, log = console.log, api = fetchFromApi, sleepMs = 150, drafts = null } = {}) {
   const feedSeasons = (await api({ feed: "modulekit", view: "seasons" }))?.SiteKit?.Seasons || [];
   const seasons = selectSeasons(feedSeasons, target);
   log(`Syncing ${seasons.length} season(s): ${seasons.map(s => s.season_name || s.season_id).join(", ") || "none"}`);
   let summariesLeft = 0;
   for (const season of seasons) {
     try {
-      const r = await syncSeason(db, season, { log, maxSummaries, api, feedSeasons, sleepMs }); // the cap applies per season
+      const r = await syncSeason(db, season, { log, maxSummaries, api, feedSeasons, sleepMs, drafts }); // the cap applies per season
       summariesLeft += r.summariesLeft;
     } catch (err) {
       log(`  Season ${season.season_id} failed: ${err.message || err}`);
     }
   }
-  return { seasons: seasons.map(s => String(s.season_id)), summariesLeft };
+  let removedSeasons = [];
+  try { removedSeasons = await removeSeasonsNotInFeed(db, feedSeasons, log); } catch (err) { log(`Season clean-up failed: ${err.message || err}`); }
+  return { seasons: seasons.map(s => String(s.season_id)), summariesLeft, removedSeasons };
 }
 
-module.exports = { runSync, selectSeasons, syncSeason };
+module.exports = { runSync, selectSeasons, syncSeason, removeSeasonsNotInFeed };

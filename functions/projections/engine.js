@@ -82,15 +82,28 @@ function projectSeason({ pool, lines, rows, links, model, target, options = {} }
   // Goalie games share per PWHL team (as before): weight = max(last regular season GP, 6).
   const goalieWeight = new Map(), teamWeight = new Map();
   for (const p of pool) {
-    if (p.position !== "G") continue;
+    if (p.position !== "G" || p.universeSource === "draft") continue;
     const last = (linesByPid.get(p.playerId) || []).find(l => l.type === "regular" && l.label === lastRegularLabel);
     const w = Math.max(last?.gp || 0, 6);
     goalieWeight.set(p.playerId, w);
     teamWeight.set(p.teamId, (teamWeight.get(p.teamId) || 0) + w);
   }
 
+  // Camp rosters are out once any player is on a preseason or regular roster. From then on, a drafted
+  // player who is on no roster (did not report, retired, unsigned) is projected to play 0 games.
+  const rostersOut = pool.some(p => p.universeSource === "roster" || p.universeSource === "preseason");
   const projections = [];
   for (const p of pool) {
+    if (rostersOut && p.universeSource === "draft") {
+      const fam = p.position === "G" ? "G" : p.position === "D" ? "D" : "F";
+      const zero = fam === "G"
+        ? { gamesPlayed: 0, wins: 0, losses: 0, overtimeLosses: 0, shotsSaved: 0, goalsAgainst: 0, shutouts: 0, timeOnIce: 0, savePct: 0 }
+        : { gamesPlayed: 0, goals: 0, assists: 0, plusMinus: 0, powerPlayPoints: 0, powerPlayGoals: 0, powerPlayAssists: 0, shortHandedPoints: 0, shortHandedGoals: 0, shortHandedAssists: 0, pim: 0, shotsOnGoal: 0, blockedShots: 0, hits: 0, timeOnIce: 0 };
+      const out = finish(p, fam, ageMultiplier(p.birthdate, target.start).age, 0, zero, 0, [], true, "not_on_roster", target);
+      out.notOnRoster = true;
+      projections.push(out);
+      continue;
+    }
     const fam = p.position === "G" ? "G" : p.position === "D" ? "D" : "F";
     const link = links.get(p.playerId) || {};
     const own = linesByPid.get(p.playerId) || [];
