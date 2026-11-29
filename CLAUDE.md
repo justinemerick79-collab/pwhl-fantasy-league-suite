@@ -97,8 +97,10 @@ Current state when run against the emulator with the repo's own rules:
 | `test-season-pool.js` | **passes** (one fallback rule client + server; bot drafts only the league's season; picks store real position) |
 | `test-beta-rehearsal.js` | **passes** — one private league start to finish through the real code (see below) |
 | `test-draft-rankings.js` | **passes** |
+| `test-external-sources.js` | **passes** (saved pages in `test-fixtures/external/`; no network) |
+| `test-projections.js` | **passes** |
 
-All seventeen pass. Tests that run the real sync must wait for the background `onGameSummaryWritten` writes to
+All nineteen pass. Tests that run the real sync must wait for the background `onGameSummaryWritten` writes to
 stop before cleanup (see `test-season-weeks.js`), or leftover players leak into later tests (`test-bot-draft.js`). `test-admin-callables.js` also needs the Functions emulator on port 5001, so start all three
 emulators — or run any of these via `firebase emulators:exec --only functions,firestore,auth "npx tsx <script>"`,
 which starts the emulators, sets both env vars, runs the script and shuts down.
@@ -267,6 +269,35 @@ scored 0 and bots drafted alphabetically.
 - Goalies can still lead the board under the default scoring — a deliberate decision. When scoring is rebalanced,
   `EXPECTED_TOP_PICK` in `test-bot-draft.js` is the single value to update.
 
+### Projections and outside data
+
+`generateSeasonProjections` (admin) runs `functions/projections/run.js`: load → link players to outside data →
+learn → project → write. There is **one engine, on the server**; the old browser copy
+(`generateSeasonProjectionsClient`) is deleted, so a failure shows its error instead of writing different numbers.
+
+- **Outside data** (`functions/external/`): `runExternalSync` (admin callable, Admin Console → "Sync outside stats",
+  scope `all`) and `externalSyncScheduled` (Mondays 2 am Pacific, Oct–Mar, season in progress) write season totals to
+  `external_player_seasons` and a per-page summary to `external_sources`. Sources: College Hockey Inc. (NCAA D-I,
+  2021-22 on), Olympedia (2022, 2026 Olympics, 10 s crawl delay), swehockey (SDHL). A page that parses to under half
+  its previous row count is **not written** (layout change guard). Elite Prospects is not used: its terms ban fantasy use.
+- **Draft order**: `functions/data/drafts/{year}.json`, built from Wikipedia by `node scripts/buildDraftFiles.js <year>`
+  (the PWHL feed's `draftinfo` is empty for every player). Rebuild each June after the draft.
+- **Women's Worlds**: hand-entered `functions/data/worlds/*.json` (IIHF blocks automated access); none yet.
+- **Matching** (`functions/external/match.js`): name + birthdate-age check + "no college season after PWHL debut",
+  ties broken by the draft file's former team, then position. Ambiguous names are reported, not guessed. Manual fixes go
+  in `functions/data/playerLinks.json` (always wins). Links are written to `player_links/{pid}`.
+- **Model** (`functions/projections/model.js`): conversion factors per source × F/D × stat = pooled PWHL rate ÷ pooled
+  source rate over players seen in both (college/SDHL → next PWHL season; Olympics → same season), shrunk toward a prior
+  (K = 8 pairs). Rookie priors by draft-pick band (1–6, 7–12, 13–24, 25+, undrafted) from the 2024-25 on rookie
+  classes (2023-24 is excluded: its "rookies" were established pros). Stored in `pwhl_projection_models/{S}`.
+- **Engine** (`functions/projections/engine.js`): per stat, a weighted mean of PWHL seasons (GP × 0.65^lag), outside
+  seasons (GP × reliability × 0.65^lag; last two only) and the prior (8 games). Same output fields as before, plus
+  `evidence`, `rookie`, `priorBand`. Projection docs for players outside the season's pool are deleted on each run.
+- **Backtest**: `firebase emulators:exec --only functions,firestore,auth "npx tsx scripts/backtestProjections.js --load
+  --season 8 --show 11"` loads the live feeds into the emulator, projects 2025-26 from earlier data only and compares
+  with what happened (PWHL-only baseline vs full model).
+- The new collections are admin-read only in `firestore.rules`; managers see nothing new (CEO, 2026-11-28).
+
 ### Provider nesting is load-order-sensitive
 
 `src/main.jsx` does two things before React mounts, and both matter:
@@ -358,8 +389,8 @@ recent prior *regular* season (`playoff === '0' && career === '1'`) and returns 
 they asked for.
 
 **That rule exists once on each side.** Client: `resolveUniverseSeason(seasonId, seasons, hasPlayers)` in
-`src/services/pwhlService.js` → `{ seasonId, isFallback }`, used by `DataContext`, `fetchDraftEligiblePlayers`,
-`generateSeasonProjectionsClient` and `DataHub`. Server: the same function in `functions/universeSeason.js`, plus
+`src/services/pwhlService.js` → `{ seasonId, isFallback }`, used by `DataContext`, `fetchDraftEligiblePlayers`
+and `DataHub`. Server: the same function in `functions/universeSeason.js`, plus
 `loadSeasonPlayerPool(db, seasonId)`, used by `generateSeasonProjections` and the bot draft engine. **Keep the two in
 step** — `test-season-pool.js` runs both over the same cases. Do not write another inline copy.
 

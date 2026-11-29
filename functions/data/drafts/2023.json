@@ -1,0 +1,907 @@
+{
+  "year": 2023,
+  "source": "https://en.wikipedia.org/wiki/2023_PWHL_Draft",
+  "retrieved": "2026-11-29",
+  "picks": [
+    {
+      "round": 1,
+      "pick": 1,
+      "name": "Taylor Heise",
+      "position": "F",
+      "nationality": "USA",
+      "team": "PWHL Minnesota",
+      "formerTeam": "Minnesota Golden Gophers",
+      "formerLeague": "WCHA"
+    },
+    {
+      "round": 1,
+      "pick": 2,
+      "name": "Jocelyne Larocque",
+      "position": "D",
+      "nationality": "CAN",
+      "team": "PWHL Toronto",
+      "formerTeam": "Team Adidas",
+      "formerLeague": "PWHPA"
+    },
+    {
+      "round": 1,
+      "pick": 3,
+      "name": "Alina Muller",
+      "position": "C",
+      "nationality": "SUI",
+      "team": "PWHL Boston",
+      "formerTeam": "Northeastern Huskies",
+      "formerLeague": "Hockey East"
+    },
+    {
+      "round": 1,
+      "pick": 4,
+      "name": "Ella Shelton",
+      "position": "D",
+      "nationality": "CAN",
+      "team": "PWHL New York",
+      "formerTeam": "Team Scotiabank",
+      "formerLeague": "PWHPA"
+    },
+    {
+      "round": 1,
+      "pick": 5,
+      "name": "Savannah Harmon",
+      "position": "D",
+      "nationality": "USA",
+      "team": "PWHL Ottawa",
+      "formerTeam": "Team Harvey's",
+      "formerLeague": "PWHPA"
+    },
+    {
+      "round": 1,
+      "pick": 6,
+      "name": "Erin Ambrose",
+      "position": "D",
+      "nationality": "CAN",
+      "team": "PWHL Montreal",
+      "formerTeam": "Team Sonnet",
+      "formerLeague": "PWHPA"
+    },
+    {
+      "round": 2,
+      "pick": 7,
+      "name": "Kristin O'Neill",
+      "position": "F",
+      "nationality": "CAN",
+      "team": "Montreal",
+      "formerTeam": "Team Adidas",
+      "formerLeague": "PWHPA"
+    },
+    {
+      "round": 2,
+      "pick": 8,
+      "name": "Ashton Bell",
+      "position": "D",
+      "nationality": "CAN",
+      "team": "Ottawa",
+      "formerTeam": "Minnesota Duluth Bulldogs",
+      "formerLeague": "WCHA"
+    },
+    {
+      "round": 2,
+      "pick": 9,
+      "name": "Jaime Bourbonnais",
+      "position": "D",
+      "nationality": "CAN",
+      "team": "New York",
+      "formerTeam": "Team Scotiabank",
+      "formerLeague": "PWHPA"
+    },
+    {
+      "round": 2,
+      "pick": 10,
+      "name": "Sophie Jaques",
+      "position": "D",
+      "nationality": "CAN",
+      "team": "Boston",
+      "formerTeam": "Ohio State Buckeyes",
+      "formerLeague": "WCHA"
+    },
+    {
+      "round": 2,
+      "pick": 11,
+      "name": "Emma Maltais",
+      "position": "F",
+      "nationality": "CAN",
+      "team": "Toronto",
+      "formerTeam": "Ohio State Buckeyes",
+      "formerLeague": "WCHA"
+    },
+    {
+      "round": 2,
+      "pick": 12,
+      "name": "Nicole Hensley",
+      "position": "G",
+      "nationality": "USA",
+      "team": "Minnesota",
+      "formerTeam": "Team Sonnet",
+      "formerLeague": "PWHPA"
+    },
+    {
+      "round": 3,
+      "pick": 13,
+      "name": "Grace Zumwinkle",
+      "position": "F",
+      "nationality": "USA",
+      "team": "Minnesota",
+      "formerTeam": "Minnesota Golden Gophers",
+      "formerLeague": "WCHA"
+    },
+    {
+      "round": 3,
+      "pick": 14,
+      "name": "Kristen Campbell",
+      "position": "G",
+      "nationality": "CAN",
+      "team": "Toronto",
+      "formerTeam": "Team Scotiabank",
+      "formerLeague": "PWHPA"
+    },
+    {
+      "round": 3,
+      "pick": 15,
+      "name": "Jamie Lee Rattray",
+      "position": "F",
+      "nationality": "CAN",
+      "team": "Boston",
+      "formerTeam": "Team Harvey's",
+      "formerLeague": "PWHPA"
+    },
+    {
+      "round": 3,
+      "pick": 16,
+      "name": "Jessie Eldridge",
+      "position": "F",
+      "nationality": "CAN",
+      "team": "New York",
+      "formerTeam": "Team Harvey's",
+      "formerLeague": "PWHPA"
+    },
+    {
+      "round": 3,
+      "pick": 17,
+      "name": "Jincy Roese",
+      "position": "D",
+      "nationality": "USA",
+      "team": "Ottawa",
+      "formerTeam": "Team Adidas",
+      "formerLeague": "PWHPA"
+    },
+    {
+      "round": 3,
+      "pick": 18,
+      "name": "Maureen Murphy",
+      "position": "F",
+      "nationality": "USA",
+      "team": "Montreal",
+      "formerTeam": "Northeastern Huskies",
+      "formerLeague": "Hockey East"
+    },
+    {
+      "round": 4,
+      "pick": 19,
+      "name": "Dominika Lásková",
+      "position": "D",
+      "nationality": "CZE",
+      "team": "Montreal",
+      "formerTeam": "Toronto Six",
+      "formerLeague": "PHF"
+    },
+    {
+      "round": 4,
+      "pick": 20,
+      "name": "Gabbie Hughes",
+      "position": "F",
+      "nationality": "USA",
+      "team": "Ottawa",
+      "formerTeam": "Minnesota Duluth Bulldogs",
+      "formerLeague": "WCHA"
+    },
+    {
+      "round": 4,
+      "pick": 21,
+      "name": "Chloé Aurard",
+      "position": "LW",
+      "nationality": "FRA",
+      "team": "New York",
+      "formerTeam": "Northeastern Huskies",
+      "formerLeague": "Hockey East"
+    },
+    {
+      "round": 4,
+      "pick": 22,
+      "name": "Loren Gabel",
+      "position": "F",
+      "nationality": "CAN",
+      "team": "Boston",
+      "formerTeam": "Boston Pride",
+      "formerLeague": "PHF"
+    },
+    {
+      "round": 4,
+      "pick": 23,
+      "name": "Natalie Spooner",
+      "position": "F",
+      "nationality": "CAN",
+      "team": "Toronto",
+      "formerTeam": "Team Scotiabank",
+      "formerLeague": "PWHPA"
+    },
+    {
+      "round": 4,
+      "pick": 24,
+      "name": "Maggie Flaherty",
+      "position": "D",
+      "nationality": "USA",
+      "team": "Minnesota",
+      "formerTeam": "Minnesota Duluth Bulldogs",
+      "formerLeague": "WCHA"
+    },
+    {
+      "round": 5,
+      "pick": 25,
+      "name": "Susanna Tapani",
+      "position": "C",
+      "nationality": "FIN",
+      "team": "Minnesota",
+      "formerTeam": "Shenzhen KRS Vanke Rays",
+      "formerLeague": "ZhHL; 2021–22"
+    },
+    {
+      "round": 5,
+      "pick": 26,
+      "name": "Jesse Compher",
+      "position": "F",
+      "nationality": "USA",
+      "team": "Toronto",
+      "formerTeam": "Wisconsin Badgers",
+      "formerLeague": "WCHA"
+    },
+    {
+      "round": 5,
+      "pick": 27,
+      "name": "Hannah Brandt",
+      "position": "C",
+      "nationality": "USA",
+      "team": "Boston",
+      "formerTeam": "Team Sonnet",
+      "formerLeague": "PWHPA"
+    },
+    {
+      "round": 5,
+      "pick": 28,
+      "name": "Elizabeth Giguere",
+      "position": "RW",
+      "nationality": "CAN",
+      "team": "New York",
+      "formerTeam": "Boston Pride",
+      "formerLeague": "PHF"
+    },
+    {
+      "round": 5,
+      "pick": 29,
+      "name": "Hayley Scamurra",
+      "position": "F",
+      "nationality": "USA",
+      "team": "Ottawa",
+      "formerTeam": "Team Harvey's",
+      "formerLeague": "PWHPA"
+    },
+    {
+      "round": 5,
+      "pick": 30,
+      "name": "Kati Tabin",
+      "position": "D",
+      "nationality": "CAN",
+      "team": "Montreal",
+      "formerTeam": "Toronto Six",
+      "formerLeague": "PHF"
+    },
+    {
+      "round": 6,
+      "pick": 31,
+      "name": "Kennedy Marchment",
+      "position": "RW",
+      "nationality": "CAN",
+      "team": "Montreal",
+      "formerTeam": "Connecticut Whale",
+      "formerLeague": "PHF"
+    },
+    {
+      "round": 6,
+      "pick": 32,
+      "name": "Daryl Watts",
+      "position": "C",
+      "nationality": "CAN",
+      "team": "Ottawa",
+      "formerTeam": "Toronto Six",
+      "formerLeague": "PHF"
+    },
+    {
+      "round": 6,
+      "pick": 33,
+      "name": "Corinne Schroeder",
+      "position": "G",
+      "nationality": "CAN",
+      "team": "New York",
+      "formerTeam": "Boston Pride",
+      "formerLeague": "PHF"
+    },
+    {
+      "round": 6,
+      "pick": 34,
+      "name": "Jessica DiGirolamo",
+      "position": "D",
+      "nationality": "CAN",
+      "team": "Boston",
+      "formerTeam": "Team Adidas",
+      "formerLeague": "PWHPA"
+    },
+    {
+      "round": 6,
+      "pick": 35,
+      "name": "Kali Flanagan",
+      "position": "D",
+      "nationality": "USA",
+      "team": "Toronto",
+      "formerTeam": "Boston Pride",
+      "formerLeague": "PHF"
+    },
+    {
+      "round": 6,
+      "pick": 36,
+      "name": "Clair DeGeorge",
+      "position": "F",
+      "nationality": "USA",
+      "team": "Minnesota",
+      "formerTeam": "Team Harvey's",
+      "formerLeague": "PWHPA"
+    },
+    {
+      "round": 7,
+      "pick": 37,
+      "name": "Natalie Buchbinder",
+      "position": "D",
+      "nationality": "USA",
+      "team": "Minnesota",
+      "formerTeam": "Wisconsin Badgers",
+      "formerLeague": "WCHA"
+    },
+    {
+      "round": 7,
+      "pick": 38,
+      "name": "Victoria Bach",
+      "position": "F",
+      "nationality": "CAN",
+      "team": "Toronto",
+      "formerTeam": "Team Scotiabank",
+      "formerLeague": "PWHPA"
+    },
+    {
+      "round": 7,
+      "pick": 39,
+      "name": "Theresa Schafzahl",
+      "position": "F",
+      "nationality": "AUT",
+      "team": "Boston",
+      "formerTeam": "Vermont Catamounts",
+      "formerLeague": "Hockey East"
+    },
+    {
+      "round": 7,
+      "pick": 40,
+      "name": "Jill Saulnier",
+      "position": "F",
+      "nationality": "CAN",
+      "team": "New York",
+      "formerTeam": "Team Adidas",
+      "formerLeague": "PWHPA"
+    },
+    {
+      "round": 7,
+      "pick": 41,
+      "name": "Aneta Tejralová",
+      "position": "D",
+      "nationality": "CZE",
+      "team": "Ottawa",
+      "formerTeam": "Boston Pride",
+      "formerLeague": "PHF"
+    },
+    {
+      "round": 7,
+      "pick": 42,
+      "name": "Tereza Vanišová",
+      "position": "F",
+      "nationality": "CZE",
+      "team": "Montreal",
+      "formerTeam": "Toronto Six",
+      "formerLeague": "PHF"
+    },
+    {
+      "round": 8,
+      "pick": 43,
+      "name": "Madison Bizal",
+      "position": "D",
+      "nationality": "USA",
+      "team": "Montreal",
+      "formerTeam": "Ohio State Buckeyes",
+      "formerLeague": "WCHA"
+    },
+    {
+      "round": 8,
+      "pick": 44,
+      "name": "Kateřina Mrázová",
+      "position": "C",
+      "nationality": "CZE",
+      "team": "Ottawa",
+      "formerTeam": "Connecticut Whale",
+      "formerLeague": "PHF"
+    },
+    {
+      "round": 8,
+      "pick": 45,
+      "name": "Brooke Hobson",
+      "position": "D",
+      "nationality": "CAN",
+      "team": "New York",
+      "formerTeam": "Modo Hockey Dam",
+      "formerLeague": "SDHL"
+    },
+    {
+      "round": 8,
+      "pick": 46,
+      "name": "Emily Brown",
+      "position": "D",
+      "nationality": "USA",
+      "team": "Boston",
+      "formerTeam": "Team Sonnet",
+      "formerLeague": "PWHPA"
+    },
+    {
+      "round": 8,
+      "pick": 47,
+      "name": "Brittany Howard",
+      "position": "F",
+      "nationality": "CAN",
+      "team": "Toronto",
+      "formerTeam": "Toronto Six",
+      "formerLeague": "PHF"
+    },
+    {
+      "round": 8,
+      "pick": 48,
+      "name": "Denisa Křížová",
+      "position": "F",
+      "nationality": "CZE",
+      "team": "Minnesota",
+      "formerTeam": "Minnesota Whitecaps",
+      "formerLeague": "PHF"
+    },
+    {
+      "round": 9,
+      "pick": 49,
+      "name": "Sidney Morin",
+      "position": "D",
+      "nationality": "USA",
+      "team": "Minnesota",
+      "formerTeam": "Minnesota Whitecaps",
+      "formerLeague": "PHF"
+    },
+    {
+      "round": 9,
+      "pick": 50,
+      "name": "Allie Munroe",
+      "position": "D",
+      "nationality": "CAN",
+      "team": "Toronto",
+      "formerTeam": "Connecticut Whale",
+      "formerLeague": "PHF"
+    },
+    {
+      "round": 9,
+      "pick": 51,
+      "name": "Taylor Girard",
+      "position": "F",
+      "nationality": "USA",
+      "team": "Boston",
+      "formerTeam": "Connecticut Whale",
+      "formerLeague": "PHF"
+    },
+    {
+      "round": 9,
+      "pick": 52,
+      "name": "Jade Downie-Landry",
+      "position": "F",
+      "nationality": "CAN",
+      "team": "New York",
+      "formerTeam": "Montreal Force",
+      "formerLeague": "PHF"
+    },
+    {
+      "round": 9,
+      "pick": 53,
+      "name": "Zoe Boyd",
+      "position": "D",
+      "nationality": "CAN",
+      "team": "Ottawa",
+      "formerTeam": "Quinnipiac Bobcats",
+      "formerLeague": "ECAC"
+    },
+    {
+      "round": 9,
+      "pick": 54,
+      "name": "Gabrielle David",
+      "position": "C",
+      "nationality": "CAN",
+      "team": "Montreal",
+      "formerTeam": "Clarkson Golden Knights",
+      "formerLeague": "ECAC"
+    },
+    {
+      "round": 10,
+      "pick": 55,
+      "name": "Maude Poulin-Labelle",
+      "position": "D",
+      "nationality": "CAN",
+      "team": "Montreal",
+      "formerTeam": "Northeastern Huskies",
+      "formerLeague": "Hockey East"
+    },
+    {
+      "round": 10,
+      "pick": 56,
+      "name": "Kristin Della Rovere",
+      "position": "C",
+      "nationality": "CAN",
+      "team": "Ottawa",
+      "formerTeam": "Harvard Crimson",
+      "formerLeague": "ECAC"
+    },
+    {
+      "round": 10,
+      "pick": 57,
+      "name": "Paetyn Levis",
+      "position": "F",
+      "nationality": "USA",
+      "team": "New York",
+      "formerTeam": "Ohio State Buckeyes",
+      "formerLeague": "WCHA"
+    },
+    {
+      "round": 10,
+      "pick": 58,
+      "name": "Emma Söderberg",
+      "position": "G",
+      "nationality": "SWE",
+      "team": "Boston",
+      "formerTeam": "Minnesota Duluth Bulldogs",
+      "formerLeague": "WCHA"
+    },
+    {
+      "round": 10,
+      "pick": 59,
+      "name": "Mellissa Channell",
+      "position": "D",
+      "nationality": "CAN",
+      "team": "Toronto",
+      "formerTeam": "Team Harvey's",
+      "formerLeague": "PWHPA"
+    },
+    {
+      "round": 10,
+      "pick": 60,
+      "name": "Sophia Kunin",
+      "position": "F",
+      "nationality": "USA",
+      "team": "Minnesota",
+      "formerTeam": "Team Harvey's",
+      "formerLeague": "PWHPA"
+    },
+    {
+      "round": 11,
+      "pick": 61,
+      "name": "Amanda Leveille",
+      "position": "G",
+      "nationality": "CAN",
+      "team": "Minnesota",
+      "formerTeam": "Minnesota Whitecaps",
+      "formerLeague": "PHF"
+    },
+    {
+      "round": 11,
+      "pick": 62,
+      "name": "Maggie Connors",
+      "position": "F",
+      "nationality": "CAN",
+      "team": "Toronto",
+      "formerTeam": "Princeton Tigers",
+      "formerLeague": "ECAC"
+    },
+    {
+      "round": 11,
+      "pick": 63,
+      "name": "Sophie Shirley",
+      "position": "F",
+      "nationality": "CAN",
+      "team": "Boston",
+      "formerTeam": "Wisconsin Badgers",
+      "formerLeague": "WCHA"
+    },
+    {
+      "round": 11,
+      "pick": 64,
+      "name": "Abbey Levy",
+      "position": "G",
+      "nationality": "USA",
+      "team": "New York",
+      "formerTeam": "Boston College Eagles",
+      "formerLeague": "Hockey East"
+    },
+    {
+      "round": 11,
+      "pick": 65,
+      "name": "Lexie Adzija",
+      "position": "F",
+      "nationality": "CAN",
+      "team": "Ottawa",
+      "formerTeam": "Quinnipiac Bobcats",
+      "formerLeague": "ECAC"
+    },
+    {
+      "round": 11,
+      "pick": 66,
+      "name": "Jillian Dempsey",
+      "position": "F",
+      "nationality": "USA",
+      "team": "Montreal",
+      "formerTeam": "Boston Pride",
+      "formerLeague": "PHF"
+    },
+    {
+      "round": 12,
+      "pick": 67,
+      "name": "Claire Dalton (C/RW)",
+      "position": "",
+      "nationality": "CAN",
+      "team": "Montreal",
+      "formerTeam": "Yale Bulldogs",
+      "formerLeague": "ECAC"
+    },
+    {
+      "round": 12,
+      "pick": 68,
+      "name": "Sandra Abstreiter",
+      "position": "G",
+      "nationality": "GER",
+      "team": "Ottawa",
+      "formerTeam": "Providence Friars",
+      "formerLeague": "Hockey East"
+    },
+    {
+      "round": 12,
+      "pick": 69,
+      "name": "Olivia Zafuto",
+      "position": "D",
+      "nationality": "USA",
+      "team": "New York",
+      "formerTeam": "Boston Pride",
+      "formerLeague": "PHF"
+    },
+    {
+      "round": 12,
+      "pick": 70,
+      "name": "Shiann Darkangelo",
+      "position": "LW",
+      "nationality": "USA",
+      "team": "Boston",
+      "formerTeam": "Toronto Six",
+      "formerLeague": "PHF"
+    },
+    {
+      "round": 12,
+      "pick": 71,
+      "name": "Rebecca Leslie",
+      "position": "F",
+      "nationality": "CAN",
+      "team": "Toronto",
+      "formerTeam": "Team Sonnet",
+      "formerLeague": "PWHPA"
+    },
+    {
+      "round": 12,
+      "pick": 72,
+      "name": "Michela Cava",
+      "position": "C",
+      "nationality": "CAN",
+      "team": "Minnesota",
+      "formerTeam": "Toronto Six",
+      "formerLeague": "PHF"
+    },
+    {
+      "round": 13,
+      "pick": 73,
+      "name": "Liz Schepers (C/LW)",
+      "position": "",
+      "nationality": "USA",
+      "team": "Minnesota",
+      "formerTeam": "Minnesota Whitecaps",
+      "formerLeague": "PHF"
+    },
+    {
+      "round": 13,
+      "pick": 74,
+      "name": "Hannah Miller",
+      "position": "F",
+      "nationality": "CAN / CHN",
+      "team": "Toronto",
+      "formerTeam": "Shenzhen Kunlun Red Star",
+      "formerLeague": "ZhHL"
+    },
+    {
+      "round": 13,
+      "pick": 75,
+      "name": "Emma Buckles",
+      "position": "D",
+      "nationality": "CAN",
+      "team": "Boston",
+      "formerTeam": "Team Sonnet",
+      "formerLeague": "PWHPA"
+    },
+    {
+      "round": 13,
+      "pick": 76,
+      "name": "Kayla Vespa",
+      "position": "F",
+      "nationality": "CAN",
+      "team": "New York",
+      "formerTeam": "Team Adidas",
+      "formerLeague": "PWHPA"
+    },
+    {
+      "round": 13,
+      "pick": 77,
+      "name": "Amanda Boulier",
+      "position": "D",
+      "nationality": "USA",
+      "team": "Ottawa",
+      "formerTeam": "Minnesota Whitecaps",
+      "formerLeague": "PHF"
+    },
+    {
+      "round": 13,
+      "pick": 78,
+      "name": "Elaine Chuli",
+      "position": "G",
+      "nationality": "CAN",
+      "team": "Montreal",
+      "formerTeam": "Toronto Six",
+      "formerLeague": "PHF"
+    },
+    {
+      "round": 14,
+      "pick": 79,
+      "name": "Ann-Sophie Bettez",
+      "position": "F",
+      "nationality": "CAN",
+      "team": "Montreal",
+      "formerTeam": "Montreal Force",
+      "formerLeague": "PHF"
+    },
+    {
+      "round": 14,
+      "pick": 80,
+      "name": "Caitrin Lonergan",
+      "position": "F",
+      "nationality": "USA",
+      "team": "Ottawa",
+      "formerTeam": "Connecticut Whale",
+      "formerLeague": "PHF"
+    },
+    {
+      "round": 14,
+      "pick": 81,
+      "name": "Emma Woods",
+      "position": "F",
+      "nationality": "CAN",
+      "team": "New York",
+      "formerTeam": "Toronto Six",
+      "formerLeague": "PHF"
+    },
+    {
+      "round": 14,
+      "pick": 82,
+      "name": "Tatum Skaggs",
+      "position": "F",
+      "nationality": "USA",
+      "team": "Boston",
+      "formerTeam": "Team Scotiabank",
+      "formerLeague": "PWHPA"
+    },
+    {
+      "round": 14,
+      "pick": 83,
+      "name": "Alexa Vasko",
+      "position": "F",
+      "nationality": "CAN",
+      "team": "Toronto",
+      "formerTeam": "Team Sonnet",
+      "formerLeague": "PWHPA"
+    },
+    {
+      "round": 14,
+      "pick": 84,
+      "name": "Minttu Tuominen",
+      "position": "D",
+      "nationality": "FIN",
+      "team": "Minnesota",
+      "formerTeam": "Kiekko-Espoo Naiset",
+      "formerLeague": "NSML"
+    },
+    {
+      "round": 15,
+      "pick": 85,
+      "name": "Sydney Brodt",
+      "position": "F",
+      "nationality": "USA",
+      "team": "Minnesota",
+      "formerTeam": "Minnesota Whitecaps",
+      "formerLeague": "PHF"
+    },
+    {
+      "round": 15,
+      "pick": 86,
+      "name": "Olivia Knowles",
+      "position": "D",
+      "nationality": "CAN",
+      "team": "Toronto",
+      "formerTeam": "Minnesota Whitecaps",
+      "formerLeague": "PHF"
+    },
+    {
+      "round": 15,
+      "pick": 87,
+      "name": "Jess Healey",
+      "position": "D",
+      "nationality": "CAN",
+      "team": "Boston",
+      "formerTeam": "Buffalo Beauts",
+      "formerLeague": "PHF"
+    },
+    {
+      "round": 15,
+      "pick": 88,
+      "name": "Alexandra Labelle",
+      "position": "F",
+      "nationality": "CAN",
+      "team": "New York",
+      "formerTeam": "Montreal Force",
+      "formerLeague": "PHF"
+    },
+    {
+      "round": 15,
+      "pick": 89,
+      "name": "Audrey-Ann Veillette",
+      "position": "F",
+      "nationality": "CAN",
+      "team": "Ottawa",
+      "formerTeam": "Montreal Carabins",
+      "formerLeague": "RSEQ"
+    },
+    {
+      "round": 15,
+      "pick": 90,
+      "name": "Lina Ljungblom",
+      "position": "C",
+      "nationality": "SWE",
+      "team": "Montreal",
+      "formerTeam": "Modo Hockey Dam",
+      "formerLeague": "SDHL"
+    }
+  ]
+}

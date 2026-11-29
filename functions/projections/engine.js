@@ -1,0 +1,231 @@
+/**
+ * Season projections: one credibility blend for every player.
+ *
+ * Each piece of evidence gives a PWHL-equivalent per-game rate and a weight in "effective games":
+ *   - PWHL regular seasons: weight = GP × DECAY^lag (last season lag 0); playoffs count half.
+ *   - Outside seasons (NCAA, SDHL, Olympics), last two seasons only: the rate × the learned
+ *     conversion factor; weight = GP × RELIABILITY[source] × DECAY^lag.
+ *   - A prior: rookies get their draft-pick band's rookie rate (undrafted band if none); veterans
+ *     get the veteran average. Weight PRIOR_GAMES.
+ * Projected rate = weighted mean per stat (a stat a source does not have is not informed by it),
+ * then the age multiplier. Goalies blend save percentage by shots, and per-game W/L/OTL/SO/shots
+ * against from PWHL seasons and the prior.
+ *
+ * Output keeps the fields every reader uses (draftRanking.js, fetchDraftEligiblePlayers, DraftRoom,
+ * DataHub): playerId, playerName, position, seasonId, age, expectedGamesPlayed,
+ * projected_season_stats, projectedFPP, vorpScore, overallRank, positionalRank.
+ */
+const { rowId } = require("../external/parsers");
+const { posFamily } = require("../external/names");
+const { pickBand, SKATER_STATS, GOALIE_STATS } = require("./model");
+const { labelYear } = require("./inputs");
+
+const DEFAULTS = {
+  DECAY: 0.65,
+  RELIABILITY: { ncaa: 0.5, sdhl: 0.5, olympics: 0.35, worlds: 0.35 },
+  PRIOR_GAMES: 8,
+  PRIOR_SHOTS: 400,      // goalie save-percentage prior, in shots
+  PLAYOFF_WEIGHT: 0.5,
+  OUTSIDE_LOOKBACK: 2,   // outside seasons used: the last N before the target
+  GAMES_PER_TEAM: 30,
+};
+const SCORING = {
+  skaters: { goals: 2, assists: 1, plusMinus: 0.5, ppp: 0.5, shp: 0.5, sog: 0.1, hits: 0.1, blocks: 0.5, defensePoints: 0.5 },
+  goalies: { wins: 4, otl: 1, ga: -2, saves: 0.2, shutouts: 3 },
+};
+const r2 = (x) => Math.round(x * 100) / 100;
+
+function ageMultiplier(birthdate, targetStart) {
+  let age = null;
+  const b = birthdate ? new Date(birthdate) : null;
+  const t = new Date(targetStart);
+  if (b && !Number.isNaN(b.getTime())) {
+    age = t.getFullYear() - b.getFullYear();
+    const m = t.getMonth() - b.getMonth();
+    if (m < 0 || (m === 0 && t.getDate() < b.getDate())) age--;
+  }
+  const a = age ?? 26;
+  return { age, multiplier: a < 24 ? 1.05 : a >= 29 ? 0.97 : 1.0 };
+}
+
+function blend(evidence, prior, stats, priorWeight) {
+  const out = {};
+  for (const s of stats) {
+    let num = prior ? (prior[s] || 0) * priorWeight : 0, den = prior ? priorWeight : 0;
+    for (const e of evidence) if (s in e.rates) { num += e.weight * e.rates[s]; den += e.weight; }
+    out[s] = den ? num / den : 0;
+  }
+  return out;
+}
+
+/**
+ * @param {{ pool: object[], lines: object[], rows: object[], links: Map, model: object,
+ *           target: {id, label, start}, options?: {external?: boolean, draftPrior?: boolean, constants?: object} }} input
+ * @returns {{ projections: object[], baselines: {forward, defense, goalie} }}
+ */
+function projectSeason({ pool, lines, rows, links, model, target, options = {} }) {
+  const C = { ...DEFAULTS, ...(options.constants || {}) };
+  const useExternal = options.external !== false;
+  const useDraft = options.draftPrior !== false;
+  const tYear = labelYear(target.label);
+  const lag = (label) => Math.max(0, tYear - labelYear(label) - 1);
+  const rowById = new Map(rows.map(r => [rowId(r), r]));
+
+  const linesByPid = new Map();
+  for (const l of lines) {
+    if (l.label >= target.label || l.type === "preseason" || l.gp <= 0) continue;
+    if (!linesByPid.has(l.playerId)) linesByPid.set(l.playerId, []);
+    linesByPid.get(l.playerId).push(l);
+  }
+  const lastRegularLabel = [...new Set(lines.filter(l => l.type === "regular" && l.label < target.label).map(l => l.label))].sort().pop();
+
+  // Goalie games share per PWHL team (as before): weight = max(last regular season GP, 6).
+  const goalieWeight = new Map(), teamWeight = new Map();
+  for (const p of pool) {
+    if (p.position !== "G") continue;
+    const last = (linesByPid.get(p.playerId) || []).find(l => l.type === "regular" && l.label === lastRegularLabel);
+    const w = Math.max(last?.gp || 0, 6);
+    goalieWeight.set(p.playerId, w);
+    teamWeight.set(p.teamId, (teamWeight.get(p.teamId) || 0) + w);
+  }
+
+  const projections = [];
+  for (const p of pool) {
+    const fam = p.position === "G" ? "G" : p.position === "D" ? "D" : "F";
+    const link = links.get(p.playerId) || {};
+    const own = linesByPid.get(p.playerId) || [];
+    const isRookie = !own.some(l => l.type === "regular");
+    const { age, multiplier } = ageMultiplier(p.birthdate, target.start);
+    const evidenceLog = [];
+
+    // Prior
+    const band = useDraft && link.draft ? pickBand(link.draft.pick) : "undrafted";
+    const prior = isRookie ? model.priors.rookie[fam]?.[band] : model.priors.veteran[fam];
+    const priorRates = prior?.rates || {};
+
+    // Outside rows usable for this target
+    const outside = [];
+    if (useExternal) {
+      for (const source of ["ncaa", "sdhl", "olympics", "worlds"]) {
+        for (const id of link[source] || []) {
+          const r = rowById.get(id);
+          if (!r || r.season >= target.label || lag(r.season) >= C.OUTSIDE_LOOKBACK || r.gp < 3) continue;
+          outside.push(r);
+        }
+      }
+    }
+
+    let stats, fpp;
+    if (fam === "G") {
+      const pg = own.filter(l => l.type === "regular").map(l => ({
+        weight: l.gp * Math.pow(C.DECAY, lag(l.label)),
+        rates: Object.fromEntries(GOALIE_STATS.map(s => [s, (s === "shotsAgainst" ? l.saves + l.ga : l[s] || 0) / l.gp])),
+      }));
+      const perGame = blend(pg, priorRates, GOALIE_STATS, C.PRIOR_GAMES);
+      // save percentage, weighted by shots
+      let num = (model.priors.veteran.G?.sv || 0.91) * C.PRIOR_SHOTS, den = C.PRIOR_SHOTS;
+      for (const l of own) {
+        const sa = l.saves + l.ga;
+        if (!sa) continue;
+        const w = sa * Math.pow(C.DECAY, lag(l.label)) * (l.type === "playoff" ? C.PLAYOFF_WEIGHT : 1);
+        num += w * (l.saves / sa); den += w;
+        evidenceLog.push({ source: "pwhl", season: l.label, type: l.type, gp: l.gp, weight: r2(w) });
+      }
+      for (const r of outside) {
+        if (r.position !== "G" || !r.shotsAgainst) continue;
+        const w = r.shotsAgainst * C.RELIABILITY[r.source] * Math.pow(C.DECAY, lag(r.season));
+        num += w * (r.saves / r.shotsAgainst + (model.svShift[r.source]?.value || 0)); den += w;
+        evidenceLog.push({ source: r.source, season: r.season, gp: r.gp, weight: r2(w) });
+      }
+      const svPct = num / den;
+      const tw = teamWeight.get(p.teamId) || 6;
+      const egp = Math.min(C.GAMES_PER_TEAM, C.GAMES_PER_TEAM * ((goalieWeight.get(p.playerId) || 6) / tw));
+      const sa = perGame.shotsAgainst;
+      stats = {
+        gamesPlayed: Math.round(egp),
+        wins: r2(perGame.wins * multiplier * egp),
+        losses: r2((perGame.losses / multiplier) * egp),
+        overtimeLosses: r2(perGame.otl * egp),
+        shotsSaved: r2(sa * svPct * multiplier * egp),
+        goalsAgainst: r2((sa * (1 - svPct) / multiplier) * egp),
+        shutouts: r2(perGame.shutouts * multiplier * egp),
+        timeOnIce: Math.round(60 * 60 * egp),
+        savePct: Math.round(svPct * 10000) / 10000,
+      };
+      const m = SCORING.goalies;
+      fpp = stats.wins * m.wins + stats.overtimeLosses * m.otl + stats.goalsAgainst * m.ga + stats.shotsSaved * m.saves + stats.shutouts * m.shutouts;
+      projections.push(finish(p, fam, age, egp, stats, fpp, evidenceLog, isRookie, band, target));
+      continue;
+    }
+
+    const evidence = [];
+    for (const l of own) {
+      if (l.position === "G") continue;
+      const w = l.gp * Math.pow(C.DECAY, lag(l.label)) * (l.type === "playoff" ? C.PLAYOFF_WEIGHT : 1);
+      evidence.push({ weight: w, rates: Object.fromEntries(SKATER_STATS.map(s => [s, (l[s] || 0) / l.gp])) });
+      evidenceLog.push({ source: "pwhl", season: l.label, type: l.type, gp: l.gp, weight: r2(w) });
+    }
+    for (const r of outside) {
+      if (r.position === "G") continue;
+      const rowFam = posFamily(r.position) === "D" ? "D" : "F";
+      const f = model.factors[r.source]?.[rowFam];
+      if (!f) continue;
+      const rates = {};
+      for (const [srcStat, info] of Object.entries(f)) {
+        if (srcStat === "n" || !info?.to) continue;
+        rates[info.to] = ((r[srcStat] || 0) / r.gp) * info.value;
+      }
+      const w = r.gp * C.RELIABILITY[r.source] * Math.pow(C.DECAY, lag(r.season));
+      evidence.push({ weight: w, rates });
+      evidenceLog.push({ source: r.source, season: r.season, gp: r.gp, weight: r2(w) });
+    }
+    const rate = blend(evidence, priorRates, SKATER_STATS, C.PRIOR_GAMES);
+
+    // power-play / short-handed goal–assist split from her PWHL seasons, else 40/60
+    const sum = (k) => own.reduce((t, l) => t + (l[k] || 0), 0);
+    const ppGoalShare = sum("ppp") > 0 ? sum("ppg") / sum("ppp") : 0.4;
+    const shGoalShare = sum("shp") > 0 ? sum("shg") / sum("shp") : 0.4;
+    const egp = C.GAMES_PER_TEAM;
+    const tot = (s) => r2(rate[s] * (s === "toi" ? 1 : multiplier) * egp);
+    stats = {
+      gamesPlayed: egp,
+      goals: tot("g"), assists: tot("a"), plusMinus: tot("plusMinus"),
+      powerPlayPoints: tot("ppp"), powerPlayGoals: r2(tot("ppp") * ppGoalShare), powerPlayAssists: r2(tot("ppp") * (1 - ppGoalShare)),
+      shortHandedPoints: tot("shp"), shortHandedGoals: r2(tot("shp") * shGoalShare), shortHandedAssists: r2(tot("shp") * (1 - shGoalShare)),
+      pim: tot("pim"), shotsOnGoal: tot("sog"), blockedShots: tot("blocks"), hits: tot("hits"),
+      timeOnIce: Math.round(rate.toi * egp),
+    };
+    const m = SCORING.skaters;
+    fpp = stats.goals * m.goals + stats.assists * m.assists + stats.plusMinus * m.plusMinus + stats.powerPlayPoints * m.ppp
+      + stats.shortHandedPoints * m.shp + stats.shotsOnGoal * m.sog + stats.hits * m.hits + stats.blockedShots * m.blocks;
+    if (fam === "D") fpp += (stats.goals + stats.assists) * m.defensePoints;
+    projections.push(finish(p, fam, age, egp, stats, fpp, evidenceLog, isRookie, band, target));
+  }
+
+  return rankProjections(projections);
+}
+
+function finish(p, fam, age, egp, stats, fpp, evidence, isRookie, band, target) {
+  return {
+    playerId: String(p.playerId), playerName: p.name, position: fam, seasonId: String(target.id), age,
+    expectedGamesPlayed: r2(egp), projected_season_stats: stats, projectedFPP: r2(fpp),
+    evidence, rookie: isRookie, priorBand: isRookie ? band : "veteran",
+  };
+}
+
+/** VORP against the 37th forward, 25th defender and 7th goalie; ranks as before. */
+function rankProjections(projections) {
+  const byPos = { F: [], D: [], G: [] };
+  for (const p of projections) byPos[p.position].push(p);
+  for (const k of Object.keys(byPos)) byPos[k].sort((a, b) => b.projectedFPP - a.projectedFPP);
+  const base = (arr, i) => arr[Math.min(i, arr.length - 1)]?.projectedFPP || 0;
+  const baselines = { forward: base(byPos.F, 36), defense: base(byPos.D, 24), goalie: base(byPos.G, 6) };
+  const lineOf = { F: baselines.forward, D: baselines.defense, G: baselines.goalie };
+  for (const p of projections) p.vorpScore = r2(p.projectedFPP - lineOf[p.position]);
+  projections.sort((a, b) => b.vorpScore - a.vorpScore || a.playerId.localeCompare(b.playerId));
+  projections.forEach((p, i) => { p.overallRank = i + 1; });
+  for (const k of Object.keys(byPos)) byPos[k].forEach((p, i) => { p.positionalRank = i + 1; });
+  return { projections, baselines };
+}
+
+module.exports = { projectSeason, rankProjections, ageMultiplier, DEFAULTS, SCORING };

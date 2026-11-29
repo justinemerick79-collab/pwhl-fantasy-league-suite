@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { db, functions } from '../firebase';
 import { collection, getDocs, doc, updateDoc, onSnapshot, setDoc } from 'firebase/firestore';
-import { autoGenerateMissingWeeks, generateSeasonProjectionsClient } from '../services/pwhlService';
+import { autoGenerateMissingWeeks } from '../services/pwhlService';
 import DataHub from './DataHub';
 import { useTimeTravel } from '../contexts/TimeTravelContext';
 import { httpsCallable } from 'firebase/functions';
@@ -209,6 +209,20 @@ export default function AdminPanel() {
     }
   }
 
+  const handleExternalSync = async () => {
+    setIsProcessing(true);
+    setProjectionsLog('Syncing outside-league stats (NCAA, SDHL, Olympics)... about 3 minutes.');
+    try {
+      const res = await httpsCallable(functions, 'runExternalSync', { timeout: 540000 })({ scope: 'all' });
+      const { rows, errors, log = [] } = res.data || {};
+      setProjectionsLog(`Outside stats: ${rows} rows saved, ${errors} page error(s).\n${log.filter(l => /failed|kept/.test(l)).join('\n')}`.trim());
+    } catch (err) {
+      setProjectionsLog(`Error: ${err.message}`);
+    } finally {
+      setIsProcessing(false);
+    }
+  };
+
   const handleGenerateProjections = async () => {
     if (!projectionsSeasonId) {
       alert("Please select a season first.");
@@ -217,25 +231,14 @@ export default function AdminPanel() {
     setIsProcessing(true);
     setProjectionsLog('Running projections engine...');
     try {
-      let resData = null;
-      try {
-        const generateSeasonProjectionsFunc = httpsCallable(functions, 'generateSeasonProjections');
-        const res = await generateSeasonProjectionsFunc({ seasonId: projectionsSeasonId });
-        if (res.data?.success && res.data?.processedCount > 0) {
-          resData = res.data;
-        }
-      } catch (cloudErr) {
-        console.warn("Cloud function execution skipped/failed, using client projections engine fallback:", cloudErr);
-      }
-
-      if (!resData) {
-        setProjectionsLog('Running projections calculation engine in client fallback mode...');
-        resData = await generateSeasonProjectionsClient(projectionsSeasonId);
-      }
-
+      // One engine, on the server (functions/projections). There is no browser fallback: a
+      // failure shows its error instead of silently writing different numbers.
+      const res = await httpsCallable(functions, 'generateSeasonProjections', { timeout: 300000 })({ seasonId: projectionsSeasonId });
+      const resData = res.data;
       if (resData?.success) {
-        const { processedCount, baselines } = resData;
-        const successMsg = `Successfully processed ${processedCount} players!\nBaselines - F: ${baselines.forward}, D: ${baselines.defense}, G: ${baselines.goalie}`;
+        const { processedCount, baselines, linked, unmatchedDraftees = [], ambiguousCount = 0 } = resData;
+        const gaps = unmatchedDraftees.length ? `\nDraftees with no PWHL player yet: ${unmatchedDraftees.map(d => d.name).join(', ')}` : '';
+        const successMsg = `Successfully processed ${processedCount} players (${linked} linked to outside data or a draft pick, ${ambiguousCount} ambiguous names).\nBaselines - F: ${baselines.forward}, D: ${baselines.defense}, G: ${baselines.goalie}${gaps}`;
         setProjectionsLog(successMsg);
         alert(`Projections Generated Successfully!\n\n${successMsg}`);
       } else {
@@ -480,10 +483,18 @@ export default function AdminPanel() {
                 >
                   {isProcessing ? 'Computing...' : 'Generate Projections'}
                 </button>
+                <button
+                  className="btn-secondary"
+                  onClick={handleExternalSync}
+                  disabled={isProcessing}
+                  title="Pull NCAA, SDHL and Olympic season totals used by the projections (about 3 minutes). Run it before Generate Projections."
+                >
+                  Sync outside stats
+                </button>
               </div>
 
               {projectionsLog && (
-                <div style={{ marginTop: '10px', padding: '8px 12px', background: projectionsLog.startsWith('Error') ? 'rgba(220, 38, 38, 0.08)' : 'rgba(74, 85, 104, 0.08)', color: projectionsLog.startsWith('Error') ? 'var(--accent-danger)' : 'var(--accent-primary)', borderRadius: '6px', fontSize: '0.78rem' }}>
+                <div style={{ marginTop: '10px', padding: '8px 12px', background: projectionsLog.startsWith('Error') ? 'rgba(220, 38, 38, 0.08)' : 'rgba(74, 85, 104, 0.08)', color: projectionsLog.startsWith('Error') ? 'var(--accent-danger)' : 'var(--accent-primary)', borderRadius: '6px', fontSize: '0.78rem', whiteSpace: 'pre-line' }}>
                   {projectionsLog}
                 </div>
               )}

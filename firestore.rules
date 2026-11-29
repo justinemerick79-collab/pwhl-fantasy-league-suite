@@ -72,6 +72,24 @@ service cloud.firestore {
       allow read: if isAuthenticated();
       allow write: if false;
     }
+    // Outside-league stats and the projection model's working data (functions/external,
+    // functions/projections). Server-written; admins may read them, managers never see them.
+    match /external_player_seasons/{id} {
+      allow read: if isAuthenticated() && isAdmin();
+      allow write: if false;
+    }
+    match /external_sources/{id} {
+      allow read: if isAuthenticated() && isAdmin();
+      allow write: if false;
+    }
+    match /player_links/{id} {
+      allow read: if isAuthenticated() && isAdmin();
+      allow write: if false;
+    }
+    match /pwhl_projection_models/{id} {
+      allow read: if isAuthenticated() && isAdmin();
+      allow write: if false;
+    }
 
     // PWHL Data Collections - Only admins can write, anyone can read
     match /daily_game_stats/{document=**} {

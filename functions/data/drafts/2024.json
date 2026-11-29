@@ -1,0 +1,427 @@
+{
+  "year": 2024,
+  "source": "https://en.wikipedia.org/wiki/2024_PWHL_Draft",
+  "retrieved": "2026-11-29",
+  "picks": [
+    {
+      "round": 1,
+      "pick": 1,
+      "name": "Sarah Fillier",
+      "position": "C",
+      "nationality": "CAN",
+      "team": "New York",
+      "formerTeam": "Princeton University",
+      "formerLeague": "NCAA"
+    },
+    {
+      "round": 1,
+      "pick": 2,
+      "name": "Danielle Serdachny",
+      "position": "C",
+      "nationality": "CAN",
+      "team": "Ottawa",
+      "formerTeam": "Colgate University",
+      "formerLeague": "NCAA"
+    },
+    {
+      "round": 1,
+      "pick": 3,
+      "name": "Claire Thompson",
+      "position": "D",
+      "nationality": "CAN",
+      "team": "Minnesota",
+      "formerTeam": "Did not play",
+      "formerLeague": ""
+    },
+    {
+      "round": 1,
+      "pick": 4,
+      "name": "Hannah Bilka",
+      "position": "LW",
+      "nationality": "USA",
+      "team": "Boston",
+      "formerTeam": "Ohio State University",
+      "formerLeague": "NCAA"
+    },
+    {
+      "round": 1,
+      "pick": 5,
+      "name": "Cayla Barnes",
+      "position": "D",
+      "nationality": "USA",
+      "team": "Montreal",
+      "formerTeam": "Ohio State University",
+      "formerLeague": "NCAA"
+    },
+    {
+      "round": 1,
+      "pick": 6,
+      "name": "Julia Gosling",
+      "position": "C",
+      "nationality": "CAN",
+      "team": "Toronto",
+      "formerTeam": "St. Lawrence University",
+      "formerLeague": "NCAA"
+    },
+    {
+      "round": 2,
+      "pick": 7,
+      "name": "Daniela Pejšová",
+      "position": "D",
+      "nationality": "CZE",
+      "team": "Boston",
+      "formerTeam": "Luleå HF/MSSK",
+      "formerLeague": "SDHL"
+    },
+    {
+      "round": 2,
+      "pick": 8,
+      "name": "Ronja Savolainen",
+      "position": "D",
+      "nationality": "FIN",
+      "team": "Ottawa",
+      "formerTeam": "Luleå HF/MSSK",
+      "formerLeague": "SDHL"
+    },
+    {
+      "round": 2,
+      "pick": 9,
+      "name": "Britta Curl",
+      "position": "F",
+      "nationality": "USA",
+      "team": "Minnesota",
+      "formerTeam": "University of Wisconsin",
+      "formerLeague": "NCAA"
+    },
+    {
+      "round": 2,
+      "pick": 10,
+      "name": "Maja Nylén Persson",
+      "position": "D",
+      "nationality": "SWE",
+      "team": "New York",
+      "formerTeam": "Brynäs IF",
+      "formerLeague": "SDHL"
+    },
+    {
+      "round": 2,
+      "pick": 11,
+      "name": "Jennifer Gardiner",
+      "position": "F",
+      "nationality": "CAN",
+      "team": "Montreal",
+      "formerTeam": "Ohio State University",
+      "formerLeague": "NCAA"
+    },
+    {
+      "round": 2,
+      "pick": 12,
+      "name": "Megan Carter",
+      "position": "D",
+      "nationality": "CAN",
+      "team": "Toronto",
+      "formerTeam": "Northeastern University",
+      "formerLeague": "NCAA"
+    },
+    {
+      "round": 3,
+      "pick": 13,
+      "name": "Noora Tulus",
+      "position": "F",
+      "nationality": "FIN",
+      "team": "New York",
+      "formerTeam": "Luleå HF/MSSK",
+      "formerLeague": "SDHL"
+    },
+    {
+      "round": 3,
+      "pick": 14,
+      "name": "Gwyneth Philips",
+      "position": "G",
+      "nationality": "USA",
+      "team": "Ottawa",
+      "formerTeam": "Northeastern University",
+      "formerLeague": "NCAA"
+    },
+    {
+      "round": 3,
+      "pick": 15,
+      "name": "Klára Hymlárová",
+      "position": "F",
+      "nationality": "CZE",
+      "team": "Minnesota",
+      "formerTeam": "St. Cloud State University",
+      "formerLeague": "NCAA"
+    },
+    {
+      "round": 3,
+      "pick": 16,
+      "name": "Allyson Simpson",
+      "position": "D",
+      "nationality": "USA",
+      "team": "New York",
+      "formerTeam": "Colgate University",
+      "formerLeague": "NCAA"
+    },
+    {
+      "round": 3,
+      "pick": 17,
+      "name": "Abigail Boreen",
+      "position": "F",
+      "nationality": "USA",
+      "team": "Montreal",
+      "formerTeam": "Minnesota",
+      "formerLeague": "PWHL"
+    },
+    {
+      "round": 3,
+      "pick": 18,
+      "name": "Izzy Daniel",
+      "position": "F",
+      "nationality": "USA",
+      "team": "Toronto",
+      "formerTeam": "Cornell University",
+      "formerLeague": "NCAA"
+    },
+    {
+      "round": 4,
+      "pick": 19,
+      "name": "Gabby Rosenthal",
+      "position": "F",
+      "nationality": "USA",
+      "team": "New York",
+      "formerTeam": "Ohio State University",
+      "formerLeague": "NCAA"
+    },
+    {
+      "round": 4,
+      "pick": 20,
+      "name": "Stephanie Markowski",
+      "position": "D",
+      "nationality": "CAN",
+      "team": "Ottawa",
+      "formerTeam": "Ohio State University",
+      "formerLeague": "NCAA"
+    },
+    {
+      "round": 4,
+      "pick": 21,
+      "name": "Brooke McQuigge",
+      "position": "F",
+      "nationality": "CAN",
+      "team": "Minnesota",
+      "formerTeam": "Clarkson University",
+      "formerLeague": "NCAA"
+    },
+    {
+      "round": 4,
+      "pick": 22,
+      "name": "Sydney Bard",
+      "position": "D",
+      "nationality": "USA",
+      "team": "Boston",
+      "formerTeam": "Colgate University",
+      "formerLeague": "NCAA"
+    },
+    {
+      "round": 4,
+      "pick": 23,
+      "name": "Dara Greig",
+      "position": "F",
+      "nationality": "CAN",
+      "team": "Montreal",
+      "formerTeam": "Colgate University",
+      "formerLeague": "NCAA"
+    },
+    {
+      "round": 4,
+      "pick": 24,
+      "name": "Lauren Bernard",
+      "position": "D",
+      "nationality": "USA",
+      "team": "Toronto",
+      "formerTeam": "Ohio State University",
+      "formerLeague": "NCAA"
+    },
+    {
+      "round": 5,
+      "pick": 25,
+      "name": "Elle Hartje",
+      "position": "F",
+      "nationality": "USA",
+      "team": "New York",
+      "formerTeam": "Yale University",
+      "formerLeague": "NCAA"
+    },
+    {
+      "round": 5,
+      "pick": 26,
+      "name": "Mannon McMahon",
+      "position": "F",
+      "nationality": "USA",
+      "team": "Ottawa",
+      "formerTeam": "University of Minnesota Duluth",
+      "formerLeague": "NCAA"
+    },
+    {
+      "round": 5,
+      "pick": 27,
+      "name": "Dominique Petrie",
+      "position": "F",
+      "nationality": "USA",
+      "team": "Minnesota",
+      "formerTeam": "Clarkson University",
+      "formerLeague": "NCAA"
+    },
+    {
+      "round": 5,
+      "pick": 28,
+      "name": "Kayle Osborne",
+      "position": "G",
+      "nationality": "CAN",
+      "team": "New York",
+      "formerTeam": "Colgate University",
+      "formerLeague": "NCAA"
+    },
+    {
+      "round": 5,
+      "pick": 29,
+      "name": "Anna Wilgren",
+      "position": "D",
+      "nationality": "USA",
+      "team": "Montreal",
+      "formerTeam": "University of Wisconsin",
+      "formerLeague": "NCAA"
+    },
+    {
+      "round": 5,
+      "pick": 30,
+      "name": "Noemi Neubauerová",
+      "position": "F",
+      "nationality": "CZE",
+      "team": "Toronto",
+      "formerTeam": "Brynäs IF",
+      "formerLeague": "SDHL"
+    },
+    {
+      "round": 6,
+      "pick": 31,
+      "name": "Emmy Fecteau",
+      "position": "F",
+      "nationality": "CAN",
+      "team": "New York",
+      "formerTeam": "Concordia University",
+      "formerLeague": "U Sports"
+    },
+    {
+      "round": 6,
+      "pick": 32,
+      "name": "Anna Meixner",
+      "position": "F",
+      "nationality": "AUT",
+      "team": "Ottawa",
+      "formerTeam": "Brynäs IF",
+      "formerLeague": "SDHL"
+    },
+    {
+      "round": 6,
+      "pick": 33,
+      "name": "Mae Batherson",
+      "position": "D",
+      "nationality": "CAN",
+      "team": "Minnesota",
+      "formerTeam": "St. Lawrence University",
+      "formerLeague": "NCAA"
+    },
+    {
+      "round": 6,
+      "pick": 34,
+      "name": "Shay Maloney",
+      "position": "F",
+      "nationality": "USA",
+      "team": "Boston",
+      "formerTeam": "Leksands IF",
+      "formerLeague": "SDHL"
+    },
+    {
+      "round": 6,
+      "pick": 35,
+      "name": "Anna Kjellbin",
+      "position": "D",
+      "nationality": "SWE",
+      "team": "Montreal",
+      "formerTeam": "Luleå HF/MSSK",
+      "formerLeague": "SDHL"
+    },
+    {
+      "round": 6,
+      "pick": 36,
+      "name": "Anneke Linser",
+      "position": "F",
+      "nationality": "USA",
+      "team": "Toronto",
+      "formerTeam": "Djurgårdens IF",
+      "formerLeague": "SDHL"
+    },
+    {
+      "round": 7,
+      "pick": 37,
+      "name": "Ilona Markova",
+      "position": "F",
+      "nationality": "RUS",
+      "team": "Boston",
+      "formerTeam": "Agidel Ufa",
+      "formerLeague": "ZhHL"
+    },
+    {
+      "round": 7,
+      "pick": 38,
+      "name": "Madeline Wethington",
+      "position": "D",
+      "nationality": "USA",
+      "team": "Ottawa",
+      "formerTeam": "University of Minnesota",
+      "formerLeague": "NCAA"
+    },
+    {
+      "round": 7,
+      "pick": 39,
+      "name": "Katy Knoll",
+      "position": "F",
+      "nationality": "USA",
+      "team": "Minnesota",
+      "formerTeam": "Northeastern University",
+      "formerLeague": "NCAA"
+    },
+    {
+      "round": 7,
+      "pick": 40,
+      "name": "Hadley Hartmetz",
+      "position": "D",
+      "nationality": "USA",
+      "team": "Boston",
+      "formerTeam": "Ohio State University",
+      "formerLeague": "NCAA"
+    },
+    {
+      "round": 7,
+      "pick": 41,
+      "name": "Amanda Kessel",
+      "position": "F",
+      "nationality": "USA",
+      "team": "Montreal",
+      "formerTeam": "Did not play",
+      "formerLeague": ""
+    },
+    {
+      "round": 7,
+      "pick": 42,
+      "name": "Raygan Kirk",
+      "position": "G",
+      "nationality": "CAN",
+      "team": "Toronto",
+      "formerTeam": "Ohio State University",
+      "formerLeague": "NCAA"
+    }
+  ]
+}

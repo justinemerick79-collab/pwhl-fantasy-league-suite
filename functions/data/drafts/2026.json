@@ -1,0 +1,727 @@
+{
+  "year": 2026,
+  "source": "https://en.wikipedia.org/wiki/2026_PWHL_Draft",
+  "retrieved": "2026-11-29",
+  "picks": [
+    {
+      "round": 1,
+      "pick": 1,
+      "name": "Caroline Harvey",
+      "position": "D",
+      "nationality": "USA",
+      "team": "Vancouver Goldeneyes",
+      "formerTeam": "Wisconsin",
+      "formerLeague": "NCAA"
+    },
+    {
+      "round": 1,
+      "pick": 2,
+      "name": "Abbey Murphy",
+      "position": "F",
+      "nationality": "USA",
+      "team": "Seattle Torrent",
+      "formerTeam": "Minnesota",
+      "formerLeague": "NCAA"
+    },
+    {
+      "round": 1,
+      "pick": 3,
+      "name": "Tessa Janecke",
+      "position": "F",
+      "nationality": "USA",
+      "team": "Vegas Vanguards",
+      "formerTeam": "Penn State",
+      "formerLeague": "NCAA"
+    },
+    {
+      "round": 1,
+      "pick": 4,
+      "name": "Laila Edwards",
+      "position": "D",
+      "nationality": "USA",
+      "team": "San Jose Sea Lions",
+      "formerTeam": "Wisconsin",
+      "formerLeague": "NCAA"
+    },
+    {
+      "round": 1,
+      "pick": 5,
+      "name": "Lacey Eden",
+      "position": "F",
+      "nationality": "USA",
+      "team": "Vegas Vanguards",
+      "formerTeam": "Wisconsin",
+      "formerLeague": "NCAA"
+    },
+    {
+      "round": 1,
+      "pick": 6,
+      "name": "Nelli Laitinen",
+      "position": "D",
+      "nationality": "FIN",
+      "team": "Hamilton Havoc",
+      "formerTeam": "Minnesota",
+      "formerLeague": "NCAA"
+    },
+    {
+      "round": 1,
+      "pick": 7,
+      "name": "Emma Peschel",
+      "position": "D",
+      "nationality": "USA",
+      "team": "New York Sirens",
+      "formerTeam": "Ohio State",
+      "formerLeague": "NCAA"
+    },
+    {
+      "round": 1,
+      "pick": 8,
+      "name": "Kirsten Simms",
+      "position": "F",
+      "nationality": "USA",
+      "team": "Toronto Sceptres",
+      "formerTeam": "Wisconsin",
+      "formerLeague": "NCAA"
+    },
+    {
+      "round": 1,
+      "pick": 9,
+      "name": "Sara Swiderski",
+      "position": "D",
+      "nationality": "CAN",
+      "team": "Minnesota Frost",
+      "formerTeam": "Ohio State",
+      "formerLeague": "NCAA"
+    },
+    {
+      "round": 1,
+      "pick": 10,
+      "name": "Grace Dwyer",
+      "position": "D",
+      "nationality": "USA",
+      "team": "Boston Fleet",
+      "formerTeam": "Cornell",
+      "formerLeague": "NCAA"
+    },
+    {
+      "round": 1,
+      "pick": 11,
+      "name": "Vivian Jungels",
+      "position": "D",
+      "nationality": "USA",
+      "team": "Ottawa Charge",
+      "formerTeam": "Wisconsin",
+      "formerLeague": "NCAA"
+    },
+    {
+      "round": 1,
+      "pick": 12,
+      "name": "Petra Nieminen",
+      "position": "F",
+      "nationality": "FIN",
+      "team": "Montreal Victoire",
+      "formerTeam": "Luleå",
+      "formerLeague": "SDHL"
+    },
+    {
+      "round": 2,
+      "pick": 13,
+      "name": "Issy Wunder",
+      "position": "F",
+      "nationality": "CAN",
+      "team": "Vegas Vanguards",
+      "formerTeam": "Princeton",
+      "formerLeague": "NCAA"
+    },
+    {
+      "round": 2,
+      "pick": 14,
+      "name": "Sydney Morrow",
+      "position": "D",
+      "nationality": "USA",
+      "team": "Seattle Torrent",
+      "formerTeam": "Minnesota",
+      "formerLeague": "NCAA"
+    },
+    {
+      "round": 2,
+      "pick": 15,
+      "name": "Andrea Brändli",
+      "position": "G",
+      "nationality": "SUI",
+      "team": "Detroit Clutch",
+      "formerTeam": "Frölunda HC",
+      "formerLeague": "SDHL"
+    },
+    {
+      "round": 2,
+      "pick": 16,
+      "name": "Sloane Matthews",
+      "position": "F",
+      "nationality": "USA",
+      "team": "San Jose Sea Lions",
+      "formerTeam": "Ohio State",
+      "formerLeague": "NCAA"
+    },
+    {
+      "round": 2,
+      "pick": 17,
+      "name": "Thea Johansson",
+      "position": "F",
+      "nationality": "SWE",
+      "team": "Vancouver Goldeneyes",
+      "formerTeam": "Minnesota Duluth",
+      "formerLeague": "NCAA"
+    },
+    {
+      "round": 2,
+      "pick": 18,
+      "name": "Jade Iginla",
+      "position": "F",
+      "nationality": "CAN",
+      "team": "Hamilton Havoc",
+      "formerTeam": "Brown",
+      "formerLeague": "NCAA"
+    },
+    {
+      "round": 2,
+      "pick": 19,
+      "name": "Elisa Holopainen",
+      "position": "F",
+      "nationality": "FIN",
+      "team": "New York Sirens",
+      "formerTeam": "Frölunda HC",
+      "formerLeague": "SDHL"
+    },
+    {
+      "round": 2,
+      "pick": 20,
+      "name": "Jamie Nelson",
+      "position": "F",
+      "nationality": "USA",
+      "team": "Toronto Sceptres",
+      "formerTeam": "Minnesota",
+      "formerLeague": "NCAA"
+    },
+    {
+      "round": 2,
+      "pick": 21,
+      "name": "Viivi Vainikka",
+      "position": "F",
+      "nationality": "FIN",
+      "team": "Minnesota Frost",
+      "formerTeam": "Brynäs",
+      "formerLeague": "SDHL"
+    },
+    {
+      "round": 2,
+      "pick": 22,
+      "name": "Casey Borgiel",
+      "position": "D",
+      "nationality": "USA",
+      "team": "Detroit Clutch",
+      "formerTeam": "Colgate",
+      "formerLeague": "NCAA"
+    },
+    {
+      "round": 2,
+      "pick": 23,
+      "name": "Jordan Ray",
+      "position": "F",
+      "nationality": "USA",
+      "team": "Ottawa Charge",
+      "formerTeam": "Yale",
+      "formerLeague": "NCAA"
+    },
+    {
+      "round": 2,
+      "pick": 24,
+      "name": "Avi Adam",
+      "position": "F",
+      "nationality": "CAN",
+      "team": "Montreal Victoire",
+      "formerTeam": "Cornell",
+      "formerLeague": "NCAA"
+    },
+    {
+      "round": 3,
+      "pick": 25,
+      "name": "Jules Constantinople",
+      "position": "D",
+      "nationality": "USA",
+      "team": "Vancouver Goldeneyes",
+      "formerTeam": "Northeastern",
+      "formerLeague": "NCAA"
+    },
+    {
+      "round": 3,
+      "pick": 26,
+      "name": "Emerson Jarvis",
+      "position": "F",
+      "nationality": "CAN",
+      "team": "Seattle Torrent",
+      "formerTeam": "Quinnipiac",
+      "formerLeague": "NCAA"
+    },
+    {
+      "round": 3,
+      "pick": 27,
+      "name": "Leah Stecker",
+      "position": "D",
+      "nationality": "USA",
+      "team": "Boston Fleet",
+      "formerTeam": "Penn State",
+      "formerLeague": "NCAA"
+    },
+    {
+      "round": 3,
+      "pick": 28,
+      "name": "Tia Chan",
+      "position": "G",
+      "nationality": "PRC",
+      "team": "San Jose Sea Lions",
+      "formerTeam": "Connecticut",
+      "formerLeague": "NCAA"
+    },
+    {
+      "round": 3,
+      "pick": 29,
+      "name": "Josefin Bouveng",
+      "position": "F",
+      "nationality": "SWE",
+      "team": "Vegas Vanguards",
+      "formerTeam": "Minnesota",
+      "formerLeague": "NCAA"
+    },
+    {
+      "round": 3,
+      "pick": 30,
+      "name": "Elyssa Biederman",
+      "position": "F",
+      "nationality": "USA",
+      "team": "Hamilton Havoc",
+      "formerTeam": "Colgate",
+      "formerLeague": "NCAA"
+    },
+    {
+      "round": 3,
+      "pick": 31,
+      "name": "Carina DiAntonio",
+      "position": "F",
+      "nationality": "CAN",
+      "team": "New York Sirens",
+      "formerTeam": "Yale",
+      "formerLeague": "NCAA"
+    },
+    {
+      "round": 3,
+      "pick": 32,
+      "name": "Brooke Disher",
+      "position": "D",
+      "nationality": "CAN",
+      "team": "Toronto Sceptres",
+      "formerTeam": "Ohio State",
+      "formerLeague": "NCAA"
+    },
+    {
+      "round": 3,
+      "pick": 33,
+      "name": "Maddy Christian",
+      "position": "F",
+      "nationality": "USA",
+      "team": "Minnesota Frost",
+      "formerTeam": "Penn State",
+      "formerLeague": "NCAA"
+    },
+    {
+      "round": 3,
+      "pick": 34,
+      "name": "MK O'Brien",
+      "position": "F",
+      "nationality": "USA",
+      "team": "Detroit Clutch",
+      "formerTeam": "Minnesota-Duluth",
+      "formerLeague": "NCAA"
+    },
+    {
+      "round": 3,
+      "pick": 35,
+      "name": "Tereza Pištěková",
+      "position": "F",
+      "nationality": "CZE",
+      "team": "Ottawa Charge",
+      "formerTeam": "SDE Hockey",
+      "formerLeague": "SDHL"
+    },
+    {
+      "round": 3,
+      "pick": 36,
+      "name": "Zoe Uens",
+      "position": "D",
+      "nationality": "CAN",
+      "team": "Montreal Victoire",
+      "formerTeam": "Quinnipiac",
+      "formerLeague": "NCAA"
+    },
+    {
+      "round": 4,
+      "pick": 37,
+      "name": "Katie DeSa",
+      "position": "G",
+      "nationality": "USA",
+      "team": "Vancouver Goldeneyes",
+      "formerTeam": "Penn State",
+      "formerLeague": "NCAA"
+    },
+    {
+      "round": 4,
+      "pick": 38,
+      "name": "Grace Elliott",
+      "position": "F",
+      "nationality": "CAN",
+      "team": "Seattle Torrent",
+      "formerTeam": "University of British Columbia",
+      "formerLeague": "U Sports"
+    },
+    {
+      "round": 4,
+      "pick": 39,
+      "name": "Kyla Josifovic",
+      "position": "F",
+      "nationality": "CAN",
+      "team": "Detroit Clutch",
+      "formerTeam": "Connecticut Huskies",
+      "formerLeague": "NCAA"
+    },
+    {
+      "round": 4,
+      "pick": 40,
+      "name": "Lily Shannon",
+      "position": "F",
+      "nationality": "USA",
+      "team": "San Jose Sea Lions",
+      "formerTeam": "Northeastern Huskies",
+      "formerLeague": "NCAA"
+    },
+    {
+      "round": 4,
+      "pick": 41,
+      "name": "Saskia Maurer",
+      "position": "G",
+      "nationality": "SUI",
+      "team": "Vegas Vanguards",
+      "formerTeam": "SC Bern",
+      "formerLeague": "Switzerland"
+    },
+    {
+      "round": 4,
+      "pick": 42,
+      "name": "Megan Woodworth",
+      "position": "F",
+      "nationality": "CAN",
+      "team": "Hamilton Havoc",
+      "formerTeam": "Connecticut Huskies",
+      "formerLeague": "NCAA"
+    },
+    {
+      "round": 4,
+      "pick": 43,
+      "name": "Katelyn Roberts",
+      "position": "F",
+      "nationality": "USA",
+      "team": "New York Sirens",
+      "formerTeam": "Penn State",
+      "formerLeague": "NCAA"
+    },
+    {
+      "round": 4,
+      "pick": 44,
+      "name": "Jane Kuehl",
+      "position": "F",
+      "nationality": "USA",
+      "team": "Toronto Sceptres",
+      "formerTeam": "Princeton Tigers",
+      "formerLeague": "NCAA"
+    },
+    {
+      "round": 4,
+      "pick": 45,
+      "name": "Tova Henderson",
+      "position": "D",
+      "nationality": "CAN",
+      "team": "Minnesota Frost",
+      "formerTeam": "Minnesota Duluth",
+      "formerLeague": "NCAA"
+    },
+    {
+      "round": 4,
+      "pick": 46,
+      "name": "Jaden Bogden",
+      "position": "F",
+      "nationality": "CAN",
+      "team": "Boston Fleet",
+      "formerTeam": "Northeastern Huskies",
+      "formerLeague": "NCAA"
+    },
+    {
+      "round": 4,
+      "pick": 47,
+      "name": "Tory Mariano",
+      "position": "D",
+      "nationality": "USA",
+      "team": "Ottawa Charge",
+      "formerTeam": "Northeastern",
+      "formerLeague": "NCAA"
+    },
+    {
+      "round": 4,
+      "pick": 48,
+      "name": "Hailey MacLeod",
+      "position": "G",
+      "nationality": "CAN",
+      "team": "Montreal Victoire",
+      "formerTeam": "Ohio State",
+      "formerLeague": "NCAA"
+    },
+    {
+      "round": 5,
+      "pick": 49,
+      "name": "Kendall Butze",
+      "position": "D",
+      "nationality": "USA",
+      "team": "Vegas Vanguards",
+      "formerTeam": "Penn State",
+      "formerLeague": "NCAA"
+    },
+    {
+      "round": 5,
+      "pick": 50,
+      "name": "Gracie Gilkyson",
+      "position": "D",
+      "nationality": "CAN",
+      "team": "Seattle Torrent",
+      "formerTeam": "Yale",
+      "formerLeague": "NCAA"
+    },
+    {
+      "round": 5,
+      "pick": 51,
+      "name": "Sena Catterall",
+      "position": "F",
+      "nationality": "CAN",
+      "team": "Detroit Clutch",
+      "formerTeam": "Clarkson",
+      "formerLeague": "NCAA"
+    },
+    {
+      "round": 5,
+      "pick": 52,
+      "name": "McKenna Van Gelder",
+      "position": "F",
+      "nationality": "CAN",
+      "team": "San Jose Sea Lions",
+      "formerTeam": "Cornell",
+      "formerLeague": "NCAA"
+    },
+    {
+      "round": 5,
+      "pick": 53,
+      "name": "Alexis Petford",
+      "position": "F",
+      "nationality": "CAN",
+      "team": "Vegas Vanguards",
+      "formerTeam": "Colgate",
+      "formerLeague": "NCAA"
+    },
+    {
+      "round": 5,
+      "pick": 54,
+      "name": "Emma-Sofie Nordstrøm",
+      "position": "G",
+      "nationality": "DEN",
+      "team": "Hamilton Havoc",
+      "formerTeam": "St. Lawrence",
+      "formerLeague": "NCAA"
+    },
+    {
+      "round": 5,
+      "pick": 55,
+      "name": "Grace Wolfe",
+      "position": "D",
+      "nationality": "USA",
+      "team": "New York Sirens",
+      "formerTeam": "St. Cloud State",
+      "formerLeague": "NCAA"
+    },
+    {
+      "round": 5,
+      "pick": 56,
+      "name": "Emerson O'Leary",
+      "position": "F",
+      "nationality": "USA",
+      "team": "Toronto Sceptres",
+      "formerTeam": "Princeton",
+      "formerLeague": "NCAA"
+    },
+    {
+      "round": 5,
+      "pick": 57,
+      "name": "Darya Gredzen",
+      "position": "G",
+      "nationality": "RUS",
+      "team": "Minnesota Frost",
+      "formerTeam": "Biryusa Krasnoyarsk",
+      "formerLeague": "ZhHL"
+    },
+    {
+      "round": 5,
+      "pick": 58,
+      "name": "Jenna Goodwin",
+      "position": "F",
+      "nationality": "CAN",
+      "team": "Boston Fleet",
+      "formerTeam": "Frölunda HC",
+      "formerLeague": "SDHL"
+    },
+    {
+      "round": 5,
+      "pick": 59,
+      "name": "Neena Brick",
+      "position": "F",
+      "nationality": "CAN",
+      "team": "Ottawa Charge",
+      "formerTeam": "MoDo",
+      "formerLeague": "SDHL"
+    },
+    {
+      "round": 5,
+      "pick": 60,
+      "name": "Erica Rieder",
+      "position": "D",
+      "nationality": "CAN",
+      "team": "Montreal Victoire",
+      "formerTeam": "Luleå",
+      "formerLeague": "SDHL"
+    },
+    {
+      "round": 6,
+      "pick": 61,
+      "name": "Ashley Messier",
+      "position": "D",
+      "nationality": "CAN",
+      "team": "Vancouver Goldeneyes",
+      "formerTeam": "Minnesota Duluth",
+      "formerLeague": "NCAA"
+    },
+    {
+      "round": 6,
+      "pick": 62,
+      "name": "Gabriella Durante",
+      "position": "G",
+      "nationality": "ITA",
+      "team": "Seattle Torrent",
+      "formerTeam": "Real Torino",
+      "formerLeague": "IHLW"
+    },
+    {
+      "round": 6,
+      "pick": 63,
+      "name": "Georgia Schiff",
+      "position": "F",
+      "nationality": "USA",
+      "team": "Detroit Clutch",
+      "formerTeam": "Cornell",
+      "formerLeague": "NCAA"
+    },
+    {
+      "round": 6,
+      "pick": 64,
+      "name": "Reichen Kirchmair",
+      "position": "F",
+      "nationality": "CAN",
+      "team": "San Jose Sea Lions",
+      "formerTeam": "Providence",
+      "formerLeague": "NCAA"
+    },
+    {
+      "round": 6,
+      "pick": 65,
+      "name": "Sydney Healey",
+      "position": "F",
+      "nationality": "CAN",
+      "team": "Vegas Vanguards",
+      "formerTeam": "Boston University",
+      "formerLeague": "NCAA"
+    },
+    {
+      "round": 6,
+      "pick": 66,
+      "name": "Mya Vaslet",
+      "position": "F",
+      "nationality": "CAN",
+      "team": "Hamilton Havoc",
+      "formerTeam": "Penn State",
+      "formerLeague": "NCAA"
+    },
+    {
+      "round": 6,
+      "pick": 67,
+      "name": "Naomi Boucher",
+      "position": "F",
+      "nationality": "CAN",
+      "team": "New York Sirens",
+      "formerTeam": "Yale",
+      "formerLeague": "NCAA"
+    },
+    {
+      "round": 6,
+      "pick": 68,
+      "name": "Alyssa Regalado",
+      "position": "D",
+      "nationality": "CAN",
+      "team": "Toronto Sceptres",
+      "formerTeam": "Cornell",
+      "formerLeague": "NCAA"
+    },
+    {
+      "round": 6,
+      "pick": 69,
+      "name": "Lara Beecher",
+      "position": "F",
+      "nationality": "USA",
+      "team": "Minnesota Frost",
+      "formerTeam": "Clarkson",
+      "formerLeague": "NCAA"
+    },
+    {
+      "round": 6,
+      "pick": 70,
+      "name": "Maeve Kelly",
+      "position": "D",
+      "nationality": "USA",
+      "team": "Boston Fleet",
+      "formerTeam": "Boston University",
+      "formerLeague": "NCAA"
+    },
+    {
+      "round": 6,
+      "pick": 71,
+      "name": "Taylor Otremba",
+      "position": "F",
+      "nationality": "USA",
+      "team": "Ottawa Charge",
+      "formerTeam": "Minnesota State",
+      "formerLeague": "NCAA"
+    },
+    {
+      "round": 6,
+      "pick": 72,
+      "name": "Émilie Lavoie",
+      "position": "F",
+      "nationality": "CAN",
+      "team": "Montreal Victoire",
+      "formerTeam": "Concordia",
+      "formerLeague": "U Sports"
+    }
+  ]
+}

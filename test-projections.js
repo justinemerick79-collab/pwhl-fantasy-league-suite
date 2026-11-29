@@ -1,0 +1,149 @@
+/**
+ * test-projections.js
+ *
+ * The projection model (functions/projections): learned conversion factors, the draft-pick prior,
+ * the credibility blend, and the end-to-end callable path (writes, links, stale clean-up).
+ * Parts 1–2 are pure (synthetic data); part 3 runs runProjections against the emulator.
+ *
+ *   firebase emulators:exec --only functions,firestore,auth "npx tsx test-projections.js"
+ */
+import { createRequire } from "module";
+import { requireEmulator } from "./test-support.js";
+
+requireEmulator("test-projections.js");
+process.env.GCLOUD_PROJECT = process.env.GCLOUD_PROJECT || "pwhl-fantasy-mobile-26";
+const require = createRequire(import.meta.url);
+const { learnModel } = require("./functions/projections/model.js");
+const { projectSeason } = require("./functions/projections/engine.js");
+const { runProjections } = require("./functions/projections/run.js");
+const { rowId } = require("./functions/external/parsers.js");
+const fnRequire = createRequire(new URL("./functions/index.js", import.meta.url));
+const { initializeApp } = fnRequire("firebase-admin/app");
+const { getFirestore } = fnRequire("firebase-admin/firestore");
+const db = getFirestore(initializeApp({ projectId: "pwhl-fantasy-mobile-26" }, "test-projections"));
+
+let failures = 0;
+const check = (ok, label) => { console.log(`${ok ? "✅" : "❌"} ${label}`); if (!ok) failures++; };
+const near = (a, b, tol = 1e-3) => Math.abs(a - b) <= tol;
+
+// ── Synthetic league ────────────────────────────────────────────────────────────
+const line = (pid, label, pos, gp, s = {}) => ({
+  playerId: pid, seasonId: label, label, type: "regular", name: pid, birthdate: "1998-01-01", position: pos, teamId: "1", gp,
+  g: 0, a: 0, plusMinus: 0, ppg: 0, ppa: 0, ppp: 0, shg: 0, sha: 0, shp: 0, pim: 0, sog: 0, blocks: 0, hits: 0, toi: 0,
+  wins: 0, losses: 0, otl: 0, ga: 0, saves: 0, shutouts: 0, ...s,
+});
+const ncaaRow = (id, season, pos, gp, s) => ({ source: "ncaa", league: "NCAA", season, team: "U", name: id, normName: id, position: pos, sourcePlayerId: id, gp, g: 0, a: 0, pim: 0, sog: 0, plusMinus: 0, ppg: 0, shg: 0, blocks: 0, ...s });
+
+const lines = [], rows = [], links = new Map(), pool = [];
+// 10 forwards: NCAA 2023-24 (30 GP, 15 G, 18 A) → PWHL 2024-25 (30 GP, 9 G, 9 A): raw factors G 0.6, A 0.5.
+for (let i = 0; i < 10; i++) {
+  const pid = `pair${i}`;
+  const r = ncaaRow(`n${i}`, "2023-24", "F", 30, { g: 15, a: 18, sog: 100, pim: 10, blocks: 10, ppg: 3, shg: 1 });
+  rows.push(r);
+  links.set(pid, { draft: null, ncaa: [rowId(r)], olympics: [], sdhl: [], worlds: [], method: {} });
+  lines.push(line(pid, "2024-25", "F", 30, { g: 9, a: 9, sog: 70, pim: 10, blocks: 9, ppp: 4, shp: 1, hits: 20, toi: 30 * 900 }));
+}
+// 40 veteran forwards with 2025-26 seasons (0.3 G, 0.4 A per game) — the veteran prior and the VORP field.
+for (let i = 0; i < 40; i++) {
+  const pid = `vet${i}`;
+  lines.push(line(pid, "2025-26", "F", 30, { g: 9 + (i % 5), a: 12, plusMinus: 2, sog: 60, pim: 8, blocks: 10, hits: 25, ppp: 4, shp: 0, toi: 30 * 950 }));
+  lines.push(line(pid, "2023-24", "F", 24, { g: 8, a: 10, plusMinus: 1, sog: 50, pim: 6, blocks: 8, hits: 20, ppp: 3, toi: 24 * 950 })); // not a rookie in 2025-26
+  pool.push({ playerId: pid, name: `Vet ${i}`, position: "F", birthdate: "1997-01-01", teamId: "1" });
+}
+// Two 2025-26 rookie forwards drafted 1st (strong first season) and 30th (weak), for the band prior.
+lines.push(line("r_top", "2025-26", "F", 30, { g: 12, a: 12, sog: 75, hits: 20, toi: 30 * 950 }));
+lines.push(line("r_late", "2025-26", "F", 30, { g: 2, a: 3, sog: 30, hits: 10, toi: 30 * 700 }));
+links.set("r_top", { draft: { year: 2025, pick: 1, round: 1 }, ncaa: [], olympics: [], sdhl: [], worlds: [], method: {} });
+links.set("r_late", { draft: { year: 2025, pick: 30, round: 5 }, ncaa: [], olympics: [], sdhl: [], worlds: [], method: {} });
+// Three undrafted 2025-26 rookies (camp signings) with modest seasons: the undrafted band.
+for (const u of ["u1", "u2", "u3"]) lines.push(line(u, "2025-26", "F", 20, { g: 1, a: 2, sog: 15, hits: 8, toi: 20 * 650 }));
+
+// The 2026-27 subjects.
+const star = ncaaRow("star", "2025-26", "F", 30, { g: 30, a: 36, sog: 200, pim: 10, blocks: 12, ppg: 8, shg: 2 });
+rows.push(star);
+links.set("rookie_star", { draft: { year: 2026, pick: 2, round: 1 }, ncaa: [rowId(star)], olympics: [], sdhl: [], worlds: [], method: {} });
+pool.push({ playerId: "rookie_star", name: "Rookie Star", position: "F", birthdate: "2003-03-03", teamId: "2" });
+pool.push({ playerId: "nobody", name: "Camp Invitee", position: "F", birthdate: "2002-02-02", teamId: "2" });
+
+const target = { id: "T", label: "2026-27", start: "2026-12-04" };
+
+function part1() {
+  console.log("\nPART 1 — learned conversion and priors");
+  const model = learnModel({ lines, rows, links, targetLabel: target.label });
+  const f = model.factors.ncaa.F;
+  // pooled raw: G (270/300)/(150/300)... per player 9/30 ÷ 15/30 = 0.6; A 9/30 ÷ 18/30 = 0.5; shrunk with K=8 toward 0.6.
+  check(f.n === 10 && near(f.g.raw, 0.6) && near(f.a.raw, 0.5), `raw pooled factors from 10 pairs: goals ${f.g.raw}, assists ${f.a.raw}`);
+  check(near(f.g.value, (10 * 0.6 + 8 * 0.6) / 18) && near(f.a.value, (10 * 0.5 + 8 * 0.6) / 18, 1e-4), `shrunk toward the prior: goals ${f.g.value}, assists ${f.a.value}`);
+  check(model.factors.ncaa.D.n === 0 && model.factors.ncaa.D.g.value === 0.6, "no defender pairs: the prior factor is used");
+  const top = model.priors.rookie.F["1-6"], late = model.priors.rookie.F["25+"];
+  check(top.rates.g > late.rates.g && top.n === 1 && late.n === 1, `draft band prior: picks 1–6 rookie goals/game ${top.rates.g} > picks 25+ ${late.rates.g}`);
+  return model;
+}
+
+function part2(model) {
+  console.log("\nPART 2 — the blend");
+  const run = (opts) => projectSeason({ pool, lines, rows, links, model, target, options: opts }).projections;
+  const full = run({});
+  const base = run({ external: false, draftPrior: false });
+  const p = (arr, id) => arr.find(x => x.playerId === id);
+  const vetMedian = full.filter(x => x.playerId.startsWith("vet")).map(x => x.projectedFPP).sort((a, b) => a - b)[20];
+  const star = p(full, "rookie_star"), starBase = p(base, "rookie_star"), nobody = p(full, "nobody");
+  check(star.projectedFPP > vetMedian * 0.85, `a top pick with strong college numbers projects near a mid-level veteran (${star.projectedFPP} vs median ${vetMedian})`);
+  check(star.projectedFPP > starBase.projectedFPP * 1.4, `…and far above the PWHL-only baseline (${starBase.projectedFPP})`);
+  check(nobody.projectedFPP < star.projectedFPP * 0.6 && nobody.priorBand === "undrafted", `an undrafted player with no outside data stays low (${nobody.projectedFPP})`);
+  check(star.evidence.some(e => e.source === "ncaa" && e.season === "2025-26") && star.priorBand === "1-6" && star.rookie, "the rookie's evidence lists her college season and her draft band");
+
+  // A veteran gains an Olympic line: her projection moves, but by less than 10 %.
+  const olyRow = { source: "olympics", league: "Olympics", season: "2025-26", team: "CAN", name: "v", normName: "v", position: "F", sourcePlayerId: "o1", gp: 7, g: 6, a: 5, pim: 2, sog: 25, plusMinus: 6, ppg: 0, shg: 0, blocks: 0 };
+  const links2 = new Map(links); links2.set("vet0", { draft: null, ncaa: [], olympics: [rowId(olyRow)], sdhl: [], worlds: [], method: {} });
+  const withOly = projectSeason({ pool, lines, rows: [...rows, olyRow], links: links2, model, target }).projections;
+  const before = p(full, "vet0").projectedFPP, after = p(withOly, "vet0").projectedFPP;
+  check(after !== before && Math.abs(after - before) / before < 0.1, `a veteran's Olympic line moves her projection by under 10% (${before} → ${after})`);
+
+  const again = run({});
+  check(JSON.stringify(again) === JSON.stringify(full), "the same inputs give identical output");
+  check(full.every((x, i) => x.overallRank === i + 1) && full.some(x => x.vorpScore < 0) && full.every(x => Number.isFinite(x.projectedFPP)), "ranks and VORP are assigned to every player");
+}
+
+// ── Part 3: the callable path in the emulator ─────────────────────────────────────
+const S = "9931", PREV = "9930";
+const created = [];
+async function part3() {
+  console.log("\nPART 3 — runProjections end to end (emulator)");
+  const set = async (ref, data) => { await ref.set(data); created.push(ref); };
+  await set(db.collection("pwhl_seasons").doc(PREV), { season_id: PREV, season_name: "Test 2025-26", career: "1", playoff: "0", start_date: "2025-11-21" });
+  await set(db.collection("pwhl_seasons").doc(S), { season_id: S, season_name: "Test 2026-27", career: "1", playoff: "0", start_date: "2026-12-04" });
+  // Laila Edwards (a real 2026 draftee in functions/data/drafts/2026.json) and one veteran.
+  await set(db.collection("pwhl_players").doc(`${S}_330`), { player_id: "330", season_id: S, first_name: "Laila", last_name: "Edwards", position: "D", birthdate: "2004-01-15", current_team_id: "12" });
+  await set(db.collection("pwhl_players").doc(`${S}_7`), { player_id: "7", season_id: S, first_name: "Test", last_name: "Veteran", position: "F", birthdate: "1996-01-01", current_team_id: "1" });
+  await set(db.collection("pwhl_player_stats").doc(`${PREV}_7`), { player_id: "7", season_id: PREV, name: "Test Veteran", position: "F", games_played: "30", goals: "10", assists: "12", shots: "70", hits: "20", shots_blocked_by_player: "8", plus_minus: "3", power_play_points: "5", ice_time: "27000" });
+  const ncaa = { source: "ncaa", league: "NCAA", season: "2025-26", team: "Wisconsin", name: "Laila Edwards", normName: "laila edwards", position: "D", rawPosition: "D", class: "Sr", sourcePlayerId: "2680", gp: 28, g: 12, a: 33, pim: 8, sog: 87, plusMinus: 27, ppg: 4, shg: 0, blocks: 25, pageKey: "test" };
+  await set(db.collection("external_player_seasons").doc(rowId(ncaa)), ncaa);
+  // A stale projection doc for a player who is not in the pool any more.
+  await set(db.collection("pwhl_projections").doc(S).collection("player_projections").doc("999"), { playerId: "999", projectedFPP: 50 });
+
+  const res = await runProjections(db, S, { log: () => {} });
+  const projCol = db.collection("pwhl_projections").doc(S).collection("player_projections");
+  const edwards = (await projCol.doc("330").get()).data();
+  check(res.success && res.processedCount === 2 && res.removedStale === 1 && !(await projCol.doc("999").get()).exists, "2 players projected; the stale projection doc is deleted");
+  check(edwards.rookie && edwards.priorBand === "1-6" && edwards.evidence.some(e => e.source === "ncaa") && edwards.projected_season_stats.goals > 0, `Edwards: rookie, draft band 1–6 (pick 4 from the 2026 draft file), college evidence; ${edwards.projectedFPP} pts`);
+  const link = (await db.collection("player_links").doc("330").get()).data();
+  check(link?.draft?.pick === 4 && link.ncaa.length === 1, "player_links/330 records the draft pick and the college row");
+  const model = (await db.collection("pwhl_projection_models").doc(S).get()).data();
+  check(model?.factors?.ncaa?.D && model.summary.rookiesWithOutsideData === 1, "pwhl_projection_models/{season} stores the factors and the run summary");
+  check(["projectedFPP", "vorpScore", "overallRank", "positionalRank", "expectedGamesPlayed"].every(k => k in edwards) && "projected_season_stats" in edwards, "the projection doc keeps every field the draft ranking and the app read");
+  created.push(db.collection("player_links").doc("330"), db.collection("player_links").doc("7"), db.collection("pwhl_projection_models").doc(S), projCol.doc("330"), projCol.doc("7"));
+}
+
+try {
+  const model = part1();
+  part2(model);
+  await part3();
+} catch (err) {
+  console.error("❌ unexpected error:", err.stack || err);
+  failures++;
+} finally {
+  for (const ref of created.reverse()) { try { await db.recursiveDelete(ref); } catch { await ref.delete().catch(() => {}); } }
+}
+console.log(failures ? `\n${failures} check(s) failed.` : "\nAll checks passed.");
+process.exit(failures ? 1 : 0);

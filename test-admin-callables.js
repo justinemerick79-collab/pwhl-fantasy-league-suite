@@ -42,6 +42,7 @@ const ADMIN_ONLY = [
   "triggerSimulationDailySync",
   "generateSeasonProjections",
   "runDataSync",
+  "runExternalSync",
 ];
 const TEST_EMAIL = "admin_callables_temp@example.com";
 const TEST_PASSWORD = "TempPassword123!";
