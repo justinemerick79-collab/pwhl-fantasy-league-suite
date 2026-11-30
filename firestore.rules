@@ -131,14 +131,78 @@ service cloud.firestore {
     }
     
     // Fantasy Leagues
+    //
+    // Only a league's members (and admins) can read it or anything under it.
+    // Leagues are created and joined on the server (functions/leagueMembership.js,
+    // `createLeague` / `joinLeague` callables), because a non-member cannot look a
+    // league up by invite code. Cloud Functions use the Admin SDK and are not bound
+    // by these rules.
+    //
+    // Still open (members are trusted inside their own league): a manager can write
+    // their own roster directly, and members can write the draft, waiver and trade
+    // documents. Moving add/drop, picks and trades to callables closes that.
+    function leagueDoc(leagueId) {
+      return get(/databases/$(database)/documents/fantasy_leagues/$(leagueId)).data;
+    }
+    function leagueMembers(data) {
+      return data.get('members', data.get('userIds', []));
+    }
+    function isLeagueMember(leagueId) {
+      return request.auth.uid in leagueMembers(leagueDoc(leagueId));
+    }
+    function isLeagueCommissioner(leagueId) {
+      let d = leagueDoc(leagueId);
+      return request.auth.uid == d.get('commissionerId', d.get('ownerId', null));
+    }
+    function canReadLeague(leagueId) {
+      return isAuthenticated() && (isLeagueMember(leagueId) || isAdmin());
+    }
+    function canManageLeague(leagueId) {
+      return isAuthenticated() && (isLeagueCommissioner(leagueId) || isAdmin());
+    }
+    function draftIsActive(leagueId) {
+      let path = /databases/$(database)/documents/fantasy_leagues/$(leagueId)/draft/state;
+      return exists(path) && get(path).data.status == 'active';
+    }
+    function changedKeys() {
+      return request.resource.data.diff(resource.data).affectedKeys();
+    }
+
     match /fantasy_leagues/{leagueId} {
-      allow read, write: if isAuthenticated();
-      
+      allow get: if isAuthenticated() && (request.auth.uid in leagueMembers(resource.data) || isAdmin());
+      // The app lists leagues with where('members', 'array-contains', uid).
+      allow list: if isAuthenticated() && (request.auth.uid in resource.data.members || isAdmin());
+      allow create: if isAuthenticated() && isAdmin();
+      allow update: if isAuthenticated() && (
+        isAdmin()
+        // Commissioner: settings, name, draft date and order, team owner changes.
+        // Not the invite code, the season or the creation time.
+        || (request.auth.uid == resource.data.get('commissionerId', resource.data.get('ownerId', null))
+            && !changedKeys().hasAny(['inviteCode', 'season_id', 'createdAt']))
+        // Any member: only the last draft pick's "league is now active" write.
+        || (request.auth.uid in leagueMembers(resource.data)
+            && changedKeys().hasOnly(['status'])
+            && request.resource.data.status == 'active'
+            && getAfter(/databases/$(database)/documents/fantasy_leagues/$(leagueId)/draft/state).data.status == 'completed')
+      );
+      allow delete: if canManageLeague(leagueId);
+
       match /teams/{teamId} {
-        allow read, write: if isAuthenticated();
-        
+        allow read: if canReadLeague(leagueId);
+        allow create: if isAuthenticated() && isAdmin();
+        allow update: if isAuthenticated() && (
+          canManageLeague(leagueId)
+          // The owner: anything except who owns it.
+          || (resource.data.ownerId == request.auth.uid && !changedKeys().hasAny(['ownerId']))
+          // During the draft any member records a pick for the team on the clock
+          // (a timed-out pick is made by whichever client notices). Roster fields only.
+          || (isLeagueMember(leagueId) && draftIsActive(leagueId)
+              && changedKeys().hasOnly(['players', 'activePlayers', 'benchPlayers']))
+        );
+        allow delete: if canManageLeague(leagueId);
+
         match /daily_lineups/{date} {
-          allow read: if isAuthenticated();
+          allow read: if canReadLeague(leagueId);
           // The document id is a date ("YYYY-MM-DD"), while current_simulated_date
           // may carry a time ("YYYY-MM-DDTHH:mm:ss-ZZ:ZZ") — getSimulatedDate() in
           // TimeTravelContext explicitly accepts both. A plain string compare makes
@@ -153,24 +217,29 @@ service cloud.firestore {
             );
         }
       }
-      
+
+      // Written only by Cloud Functions (schedule, settlement, playoffs).
       match /matchups/{document=**} {
-        allow read, write: if isAuthenticated();
+        allow read: if canReadLeague(leagueId);
+        allow write: if isAuthenticated() && isAdmin();
       }
+      // The commissioner starts the draft; members then write picks and auto-draft flags.
       match /draft/{document=**} {
-        allow read, write: if isAuthenticated();
+        allow read: if canReadLeague(leagueId);
+        allow create, delete: if canManageLeague(leagueId);
+        allow update: if canReadLeague(leagueId);
       }
       match /waivers/{document=**} {
-        allow read, write: if isAuthenticated();
+        allow read, write: if canReadLeague(leagueId);
       }
       match /waiver_claims/{document=**} {
-        allow read, write: if isAuthenticated();
+        allow read, write: if canReadLeague(leagueId);
       }
       match /trades/{document=**} {
-        allow read, write: if isAuthenticated();
+        allow read, write: if canReadLeague(leagueId);
       }
     }
-    
+
     // App Settings
     match /app_settings/{document=**} {
       allow read: if isAuthenticated();

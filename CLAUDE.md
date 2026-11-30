@@ -99,8 +99,9 @@ Current state when run against the emulator with the repo's own rules:
 | `test-draft-rankings.js` | **passes** |
 | `test-external-sources.js` | **passes** (saved pages in `test-fixtures/external/`; no network) |
 | `test-projections.js` | **passes** |
+| `test-league-rules.js` | **passes** (league read/write rules as real users; create/join callables; old letter codes) |
 
-All nineteen pass. Tests that run the real sync must wait for the background `onGameSummaryWritten` writes to
+All twenty pass. Tests that run the real sync must wait for the background `onGameSummaryWritten` writes to
 stop before cleanup (see `test-season-weeks.js`), or leftover players leak into later tests (`test-bot-draft.js`). `test-admin-callables.js` also needs the Functions emulator on port 5001, so start all three
 emulators — or run any of these via `firebase emulators:exec --only functions,firestore,auth "npx tsx <script>"`,
 which starts the emulators, sets both env vars, runs the script and shuts down.
@@ -353,12 +354,36 @@ league stores its PWHL season as `season_id` (the app's active season, `app_sett
 server job keys off it. Before 2026-11-28 creation never stored it, so a real league drafted and then got no
 schedule; `functions/leagueSeason.js#resolveLeagueSeasonId` is the server safety net (adopts the active season,
 saves it, warns — never a hardcoded default). `waiverOrder` holds **team** ids, and each joining team is appended.
-Invite codes are **6 digits** from `crypto.getRandomValues` (`generateInviteCode`), checked unique before use.
+**Both run on the server** — the `createLeague` / `joinLeague` callables in `functions/leagueMembership.js`;
+the `leagueService` functions are thin wrappers. They must: `firestore.rules` lets only a league's members read it,
+so a non-member cannot find a league by invite code from the browser, and the browser may no longer write league
+or team documents it does not own (see "League security rules" below).
+Invite codes are **6 digits** (`crypto.randomInt`), checked unique before use.
 Leagues created before 2026-11-30 keep 6-character letter+digit codes; `normalizeInviteCode` (strip spaces/dashes,
-upper-case) lets both kinds join. Get Started creates a league with only a team count and a default name
-("<first name>'s League"); the commissioner renames it in League → LM Toolset → League Name. It reads
-`app_settings/active_season` directly at create time, because `TimeTravelContext.activeSeasonId` starts as a
-placeholder `'5'` until its listener loads.
+upper-case; one copy each side) lets both kinds join. A join whose code matches two leagues is refused, not guessed.
+Get Started creates a league with only a team count and a default name ("<first name>'s League"); the commissioner
+renames it in League → LM Toolset → League Name. With no season passed, the server uses `app_settings/active_season`
+(never `TimeTravelContext.activeSeasonId`, which is a placeholder `'5'` until its listener loads); a passed season
+must exist in `pwhl_seasons`.
+
+### League security rules
+
+`firestore.rules`, `fantasy_leagues/**` (since 2026-11-30; before, any signed-in user could read and write every
+league). `test-league-rules.js` checks each line below as real signed-in users.
+
+- **Read:** members (`members`, falling back to legacy `userIds`) and admins only — the league and everything under it.
+  The league list query must stay `where('members', 'array-contains', uid)`; the rule is written to match it.
+- **League doc:** created only by the server. The commissioner may change anything except `inviteCode`, `season_id`,
+  `createdAt`. Other members may only set `status: 'active'` in the same write that completes the draft (`getAfter`).
+- **Teams:** created only by the server. The owner edits their own team except `ownerId`; the commissioner and admins
+  edit any. While `draft/state.status == 'active'` any member may change another team's `players` / `activePlayers` /
+  `benchPlayers` only — a timed-out pick is written by whichever client notices.
+- **matchups:** server only. **draft:** commissioner creates/deletes, members update. **waivers, waiver_claims,
+  trades:** members.
+- **Known gap:** members are still trusted inside their own league — a manager can write their own roster directly,
+  and members can write draft, waiver and trade docs. Closing it means moving add/drop, picks and trades to callables.
+- A new client write under `fantasy_leagues` must fit one of these rules, or go through a callable. Add a check to
+  `test-league-rules.js` for it.
 
 `initializeDraft` takes "who is a bot" from the league's **team** docs (`isBot`). It must not read other managers'
 `users/{uid}` docs inside its transaction: the rules allow only the owner or an admin, so a non-admin commissioner
