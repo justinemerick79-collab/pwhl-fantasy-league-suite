@@ -42,6 +42,11 @@ export default function League({ activeLeagueId, initialTab, setActiveLeagueId }
   const [teamAvatarInput, setTeamAvatarInput] = useState('🏒');
   const [savingTeam, setSavingTeam] = useState(false);
 
+  // Commissioner: league name (Get Started creates the league with a default name)
+  const [leagueNameInput, setLeagueNameInput] = useState('');
+  const [savingLeagueName, setSavingLeagueName] = useState(false);
+  const [leagueNameStatus, setLeagueNameStatus] = useState(''); // '' | 'saved' | error text
+
   // Commissioner Settings Editor Form states
   const [matchupWeeksInput, setMatchupWeeksInput] = useState(1);
   const [playoffTeamsInput, setPlayoffTeamsInput] = useState(4);
@@ -133,6 +138,7 @@ export default function League({ activeLeagueId, initialTab, setActiveLeagueId }
       if (snap.exists()) {
         const data = snap.data();
         setLeagueData(data);
+        setLeagueNameInput(data.name || '');
         if (data.scheduleSettings) {
           setMatchupWeeksInput(data.scheduleSettings.matchupDuration || 1);
           setPlayoffTeamsInput(data.scheduleSettings.playoffTeams || 4);
@@ -384,6 +390,27 @@ export default function League({ activeLeagueId, initialTab, setActiveLeagueId }
       setActivateError("Failed to schedule draft.");
     } finally {
       setActivating(false);
+    }
+  };
+
+  // Commissioner renames the league. Allowed at any time (it changes no rules).
+  const handleSaveLeagueName = async (e) => {
+    e.preventDefault();
+    const name = leagueNameInput.trim();
+    if (!name || name === leagueData?.name) return;
+    setSavingLeagueName(true);
+    setLeagueNameStatus('');
+    try {
+      await updateDoc(doc(db, 'fantasy_leagues', activeLeagueId), { name });
+      setLeagueData(prev => (prev ? { ...prev, name } : prev));
+      setLeagueNameStatus('saved');
+      // Updates the league name in the header switcher.
+      if (setActiveLeagueId) setActiveLeagueId(activeLeagueId, name);
+    } catch (err) {
+      console.error(err);
+      setLeagueNameStatus('Could not save the league name. Try again.');
+    } finally {
+      setSavingLeagueName(false);
     }
   };
 
@@ -940,6 +967,33 @@ export default function League({ activeLeagueId, initialTab, setActiveLeagueId }
             
             {/* LEFT COLUMN: Configurations & Scheduling (lg:col-span-7) */}
             <div className="lg:col-span-7 space-y-6">
+
+              {/* League Name */}
+              <form onSubmit={handleSaveLeagueName} className="bg-white border border-slate-200/80 p-6 rounded-2xl shadow-sm space-y-3">
+                <div className="border-b border-slate-200 pb-3">
+                  <h3 className="text-xs font-black uppercase tracking-wider text-slate-900">League Name</h3>
+                  <p className="text-[10px] text-slate-500 font-medium mt-0.5">All managers see this name. You can change it at any time.</p>
+                </div>
+                <div className="flex gap-3">
+                  <input
+                    type="text"
+                    aria-label="League name"
+                    value={leagueNameInput}
+                    onChange={e => { setLeagueNameInput(e.target.value); setLeagueNameStatus(''); }}
+                    maxLength={60}
+                    className="flex-1 min-w-0 bg-slate-50 border border-slate-200 rounded-xl px-4 py-3 text-xs text-slate-900 font-bold focus:outline-none focus:border-indigo-600"
+                  />
+                  <button
+                    type="submit"
+                    disabled={savingLeagueName || !leagueNameInput.trim() || leagueNameInput.trim() === leagueData.name}
+                    className="px-5 py-3 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-[10px] font-black uppercase tracking-wider disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
+                  >
+                    {savingLeagueName ? 'Saving…' : 'Save'}
+                  </button>
+                </div>
+                {leagueNameStatus === 'saved' && <p className="text-[10px] font-bold text-emerald-700">League name saved.</p>}
+                {leagueNameStatus && leagueNameStatus !== 'saved' && <p role="alert" className="text-[10px] font-bold text-rose-700">{leagueNameStatus}</p>}
+              </form>
               
               {/* Rules & Scoring Configurations Form */}
               <form onSubmit={handleSaveLeagueSettings} className="bg-white border border-slate-200/80 p-6 rounded-2xl shadow-sm space-y-5">

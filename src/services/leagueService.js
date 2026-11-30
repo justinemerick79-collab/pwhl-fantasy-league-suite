@@ -27,19 +27,43 @@ function parseDateSafe(dateStr) {
   return new Date(s);
 }
 
+export const INVITE_CODE_LENGTH = 6;
+
 /**
- * Generates a random 6-character invite code.
+ * Generates a random 6-digit invite code (numeric, so it is easy to type on a
+ * phone keypad). Leagues created before 2026-11-30 have 6-character letter and
+ * digit codes; joinLeague still accepts those.
  */
-function generateInviteCode() {
-  const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
-  // Cryptographic randomness: invite codes must not be guessable.
-  const bytes = globalThis.crypto.getRandomValues(new Uint8Array(6));
-  return Array.from(bytes, b => chars[b % chars.length]).join('');
+export function generateInviteCode() {
+  // Cryptographic randomness: invite codes must not be guessable. Bytes of 250
+  // and above are rejected so that each digit is equally likely.
+  const digits = [];
+  while (digits.length < INVITE_CODE_LENGTH) {
+    for (const b of globalThis.crypto.getRandomValues(new Uint8Array(INVITE_CODE_LENGTH))) {
+      if (b < 250 && digits.length < INVITE_CODE_LENGTH) digits.push(b % 10);
+    }
+  }
+  return digits.join('');
+}
+
+/** Normalizes a typed invite code: removes spaces and dashes, upper-cases letters (old codes). */
+export function normalizeInviteCode(code) {
+  return String(code || '').replace(/[^0-9a-z]/gi, '').toUpperCase();
+}
+
+/** A new code that no league uses yet (6 digits gives 1,000,000 codes, so a clash is possible). */
+async function generateUniqueInviteCode() {
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const code = generateInviteCode();
+    const clash = await getDocs(query(collection(db, "fantasy_leagues"), where("inviteCode", "==", code)));
+    if (clash.empty) return code;
+  }
+  throw new Error("Could not make a unique invite code. Try again.");
 }
 
 /**
  * Creates a fantasy league and the commissioner's team — the one creation path
- * (LeagueHub and the beta rehearsal test both call it).
+ * (the Get Started screen and the beta rehearsal test both call it).
  *
  * The league stores its PWHL season (`season_id`): every server job — schedule
  * generation, settlement, playoffs, the player universe — keys off it.
@@ -63,7 +87,7 @@ export async function createLeague(name, maxTeams, userId, teamName, seasonId) {
 
   const leagueRef = doc(collection(db, "fantasy_leagues"));
   const teamRef = doc(collection(leagueRef, "teams"));
-  const inviteCode = generateInviteCode();
+  const inviteCode = await generateUniqueInviteCode();
 
   await runTransaction(db, async (transaction) => {
     transaction.set(leagueRef, {
@@ -110,12 +134,13 @@ export async function createLeague(name, maxTeams, userId, teamName, seasonId) {
  * @returns {Promise<{leagueId: string, teamId: string, leagueName: string}>}
  */
 export async function joinLeague(inviteCode, userId, teamName) {
-  if (!inviteCode) {
+  const code = normalizeInviteCode(inviteCode);
+  if (!code) {
     throw new Error("Invite code is required.");
   }
 
   // Queries are not allowed inside a transaction: find the league first.
-  const q = query(collection(db, "fantasy_leagues"), where("inviteCode", "==", inviteCode.toUpperCase()));
+  const q = query(collection(db, "fantasy_leagues"), where("inviteCode", "==", code));
   const snap = await getDocs(q);
   if (snap.empty) {
     throw new Error("League not found.");

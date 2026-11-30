@@ -1,13 +1,13 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { 
   Trophy, Users, Calendar, Zap, RotateCw, LogOut, Shield, Activity, 
-  ChevronDown, Check, Plus, Ticket, Play, Home, Settings, BarChart3
+  ChevronDown, Check, Plus, Play, Home, Settings, BarChart3
 } from 'lucide-react';
 import { isOptedOut, setOptOut } from './services/analytics';
 import './index.css';
 import AuthModal from './components/AuthModal';
 import AdminPanel from './components/AdminPanel';
-import LeagueHub from './components/LeagueHub';
+import GetStarted from './components/GetStarted';
 import Matchup from './components/Matchup';
 import Roster from './components/Roster';
 import Players from './components/Players';
@@ -38,9 +38,9 @@ function App() {
   const [isAccountMenuOpen, setIsAccountMenuOpen] = useState(false);
   const [shareUsageData, setShareUsageData] = useState(() => !isOptedOut());
   
-  // Creation/Join launcher popups
-  const [showCreateModal, setShowCreateModal] = useState(false);
-  const [showJoinModal, setShowJoinModal] = useState(false);
+  // Shows the inline Get Started screen (create / join) while a league is open.
+  // With no league open it always shows.
+  const [showGetStarted, setShowGetStarted] = useState(false);
 
   const { currentUser, isAdmin, logout } = useAuth();
 
@@ -242,12 +242,15 @@ function App() {
 
   // Load user leagues list
   const handleSetActiveLeague = useCallback(async (id, name) => {
+    setShowGetStarted(false);
     setActiveLeagueId(id);
     // Sync per-league simulation context
     if (setTimeTravelLeagueId) setTimeTravelLeagueId(id);
     if (id) {
       localStorage.setItem('pwhl_active_league', id);
       setActiveLeagueName(name);
+      // Keeps the switcher list current after a rename (League → LM Toolset).
+      if (name) setMyLeagues(prev => prev.map(l => (l.id === id && l.name !== name ? { ...l, name } : l)));
       try {
         const lSnap = await withTimeout(getDoc(doc(db, 'fantasy_leagues', id)), 5000);
         if (lSnap.exists()) {
@@ -354,6 +357,14 @@ function App() {
   useEffect(() => {
     fetchUserLeagues();
   }, [currentUser, activeLeagueId, fetchUserLeagues]);
+
+  // After a create or join on the Get Started screen: open the new league on
+  // Matchup, which shows the invite code while the league fills.
+  const handleLeagueReady = useCallback((leagueId, leagueName) => {
+    setShowGetStarted(false);
+    setCurrentTab('matchup');
+    handleSetActiveLeague(leagueId, leagueName);
+  }, [handleSetActiveLeague]);
 
   const handleSignOut = async () => {
     await logout();
@@ -468,16 +479,10 @@ function App() {
                   <div className="border-t my-1" style={{ borderColor: '#F0F0EE' }}></div>
                   
                   <button 
-                    onClick={() => { setShowCreateModal(true); setIsSwitchMenuOpen(false); }}
+                    onClick={() => { setShowGetStarted(true); setIsSwitchMenuOpen(false); }}
                     className="w-full text-left px-3 py-2 text-xs font-medium text-slate-600 hover:bg-slate-50 rounded-lg transition-colors flex items-center gap-2 cursor-pointer"
                   >
-                    <Plus className="w-3.5 h-3.5 text-slate-400" /> Create New League
-                  </button>
-                  <button 
-                    onClick={() => { setShowJoinModal(true); setIsSwitchMenuOpen(false); }}
-                    className="w-full text-left px-3 py-2 text-xs font-medium text-slate-600 hover:bg-slate-50 rounded-lg transition-colors flex items-center gap-2 cursor-pointer"
-                  >
-                    <Ticket className="w-3.5 h-3.5 text-slate-400" /> Join Another League
+                    <Plus className="w-3.5 h-3.5 text-slate-400" /> Create or Join a League
                   </button>
                   
                   <div className="border-t my-1" style={{ borderColor: '#F0F0EE' }}></div>
@@ -498,7 +503,7 @@ function App() {
         <div className="flex items-center gap-2">
           {currentUser && activeLeagueId && (
             <button 
-              onClick={() => setCurrentTab('settings')}
+              onClick={() => { setShowGetStarted(false); setCurrentTab('settings'); }}
               className={`w-8 h-8 rounded-lg flex items-center justify-center transition-colors cursor-pointer ${currentTab === 'settings' || currentTab === 'manager' ? 'bg-slate-200 text-slate-700' : 'hover:bg-slate-100 text-slate-400'}`}
               title="League Settings"
             >
@@ -558,7 +563,7 @@ function App() {
       </nav>
 
       {/* ── SUB-HEADER NAVIGATION BAR (5 CORE TABS) ── */}
-      {currentUser && activeLeagueId && !isAdminView && currentTab !== 'draft_room' && currentTab !== 'settings' && currentTab !== 'manager' && (
+      {currentUser && activeLeagueId && !isAdminView && !showGetStarted && currentTab !== 'draft_room' && currentTab !== 'settings' && currentTab !== 'manager' && (
         <div className="bg-white border-b px-4 flex overflow-x-auto scrollbar-none select-none justify-center" style={{ borderColor: '#E5E5E3' }}>
           <div className="flex gap-0">
             {[
@@ -636,54 +641,22 @@ function App() {
       {/* ── 3. STAGE 2: ADMIN PANEL OVERRIDE ── */}
       {currentUser && isAdminView && <AdminPanel />}
 
-      {/* ── 4. STAGE 3: LOGGED IN - NO LEAGUES ONBOARDING ── */}
-      {currentUser && !isAdminView && !activeLeagueId && (
+      {/* ── 4. STAGE 3: GET STARTED (no league open, or "Create or Join a League" chosen) ── */}
+      {currentUser && !isAdminView && (!activeLeagueId || showGetStarted) && (
         <div className="px-4 py-16 max-w-3xl mx-auto min-h-[80vh] flex flex-col justify-center select-none">
-          {loadingLeagues ? (
+          {loadingLeagues && !activeLeagueId ? (
             <div className="py-20 text-center text-slate-400 text-xs font-medium tracking-wider animate-pulse">Loading leagues...</div>
           ) : (
-            <div className="space-y-10">
-              <header className="text-center mb-4 max-w-md mx-auto">
-                <h2 className="font-sports text-3xl font-extrabold text-slate-800 leading-tight">Get Started</h2>
-                <p className="text-sm text-slate-500 font-medium mt-2">Create a league as commissioner or join an existing one with an invite code.</p>
-              </header>
-
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                <div className="bg-white border p-8 rounded-xl text-center flex flex-col justify-between hover:border-slate-300 transition-colors" style={{ borderColor: '#E5E5E3' }}>
-                  <div>
-                    <Trophy className="w-7 h-7 text-slate-400 mx-auto mb-4" />
-                    <h3 className="text-base font-bold text-slate-800">Start a League</h3>
-                    <p className="text-xs text-slate-500 mt-2 max-w-[240px] mx-auto">Define custom rules, configure scoring, and draft rosters.</p>
-                  </div>
-                  <button 
-                    onClick={() => setShowCreateModal(true)}
-                    className="w-full py-3 rounded-lg text-xs font-semibold text-white active:scale-95 transition-transform mt-8 cursor-pointer" style={{ backgroundColor: '#4A5568' }}
-                  >
-                    Create New League
-                  </button>
-                </div>
-
-                <div className="bg-white border p-8 rounded-xl text-center flex flex-col justify-between hover:border-slate-300 transition-colors" style={{ borderColor: '#E5E5E3' }}>
-                  <div>
-                    <Ticket className="w-7 h-7 text-slate-400 mx-auto mb-4" />
-                    <h3 className="text-base font-bold text-slate-800">Join a League</h3>
-                    <p className="text-xs text-slate-500 mt-2 max-w-[240px] mx-auto">Enter an invite code to join an active recruitment lobby.</p>
-                  </div>
-                  <button 
-                    onClick={() => setShowJoinModal(true)}
-                    className="w-full py-3 bg-white border rounded-lg text-xs font-semibold text-slate-600 active:scale-95 transition-transform mt-8 cursor-pointer" style={{ borderColor: '#E5E5E3' }}
-                  >
-                    Join Existing League
-                  </button>
-                </div>
-              </div>
-            </div>
+            <GetStarted
+              onLeagueReady={handleLeagueReady}
+              onBack={activeLeagueId ? () => setShowGetStarted(false) : undefined}
+            />
           )}
         </div>
       )}
 
       {/* ── 5. STAGE 4: SELECTED LEAGUE ACTIVE VIEW & TAB CONTROLS ── */}
-      {currentUser && !isAdminView && activeLeagueId && (
+      {currentUser && !isAdminView && activeLeagueId && !showGetStarted && (
         <main className="max-w-6xl mx-auto px-4 py-8">
           
           {/* Tab Routing */}
@@ -705,39 +678,6 @@ function App() {
 
           {/* Bottom nav bar removed for web-first top navigation styling */}
         </main>
-      )}
-
-      {/* ── 6. FLOATING MODAL OVERLAYS (CREATE / JOIN LOBBIES) ── */}
-      {showCreateModal && (
-        <div className="fixed inset-0 bg-black/30 backdrop-blur-sm flex items-center justify-center p-4 z-50 overflow-y-auto">
-          <div className="w-full max-w-sm my-8 animate-scale-up">
-            <div className="bg-white border rounded-2xl p-6 relative shadow-xl" style={{ borderColor: '#E5E5E3' }}>
-              <button 
-                onClick={() => setShowCreateModal(false)}
-                className="absolute top-4 right-4 text-slate-400 text-lg hover:text-slate-600 transition-colors cursor-pointer"
-              >
-                &times;
-              </button>
-              <LeagueHub activeLeagueId={null} setActiveLeagueId={handleSetActiveLeague} />
-            </div>
-          </div>
-        </div>
-      )}
-
-      {showJoinModal && (
-        <div className="fixed inset-0 bg-black/30 backdrop-blur-sm flex items-center justify-center p-4 z-50">
-          <div className="w-full max-w-sm animate-scale-up">
-            <div className="bg-white border rounded-2xl p-6 relative shadow-xl" style={{ borderColor: '#E5E5E3' }}>
-              <button 
-                onClick={() => setShowJoinModal(false)}
-                className="absolute top-4 right-4 text-slate-400 text-lg hover:text-slate-600 transition-colors cursor-pointer"
-              >
-                &times;
-              </button>
-              <LeagueHub activeLeagueId={null} setActiveLeagueId={handleSetActiveLeague} />
-            </div>
-          </div>
-        </div>
       )}
 
       {/* Authentication Dialog */}

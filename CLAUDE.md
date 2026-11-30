@@ -22,7 +22,7 @@ Issues. Write for the CEO with `.claude/team/WRITING_STANDARD.md` (ASD-STE100 ba
 ```bash
 npm run dev        # Vite dev server — REQUIRED for any live PWHL API work (see API proxy below)
 npm run build      # Vite build to dist/
-npm run lint       # eslint (8 findings, all accepted — see Linting below)
+npm run lint       # eslint (7 findings, all accepted — see Linting below)
 
 node check-pwhl-feed.js   # upstream PWHL feed health check — read-only, no emulator needed
 ```
@@ -347,12 +347,18 @@ Services that need simulation state outside React re-read it from Firestore via 
 
 ### League lifecycle and the beta rehearsal
 
-`leagueService.createLeague` / `joinLeague` are the **only** create and join paths (LeagueHub calls them). A
+`leagueService.createLeague` / `joinLeague` are the **only** create and join paths (`src/components/GetStarted.jsx`
+calls them — the inline Get Started screen; there are no create/join popups). A
 league stores its PWHL season as `season_id` (the app's active season, `app_settings/active_season`) — every
 server job keys off it. Before 2026-11-28 creation never stored it, so a real league drafted and then got no
 schedule; `functions/leagueSeason.js#resolveLeagueSeasonId` is the server safety net (adopts the active season,
 saves it, warns — never a hardcoded default). `waiverOrder` holds **team** ids, and each joining team is appended.
-Invite codes use `crypto.getRandomValues`.
+Invite codes are **6 digits** from `crypto.getRandomValues` (`generateInviteCode`), checked unique before use.
+Leagues created before 2026-11-30 keep 6-character letter+digit codes; `normalizeInviteCode` (strip spaces/dashes,
+upper-case) lets both kinds join. Get Started creates a league with only a team count and a default name
+("<first name>'s League"); the commissioner renames it in League → LM Toolset → League Name. It reads
+`app_settings/active_season` directly at create time, because `TimeTravelContext.activeSeasonId` starts as a
+placeholder `'5'` until its listener loads.
 
 `initializeDraft` takes "who is a bot" from the league's **team** docs (`isBot`). It must not read other managers'
 `users/{uid}` docs inside its transaction: the rules allow only the owner or an admin, so a non-admin commissioner
@@ -563,22 +569,22 @@ Getting this wrong is what previously made lint unusable: browser globals were a
 Node scripts produced a flood of spurious `'process' is not defined`. `no-unused-vars` is tuned project-wide
 to allow an unused `catch (e)` binding and `_`-prefixed parameters.
 
-**`npm run lint` reports 8 findings, down from 415, and all 8 are accepted (below). Treat lint as a clean
+**`npm run lint` reports 7 findings, down from 415, and all 7 are accepted (below). Treat lint as a clean
 gate: any new finding is yours.** Every other rule is at zero, and several mean a real bug if they fire —
 `no-undef` (a `ReferenceError` waiting to happen), `react-hooks/rules-of-hooks` (hook-order corruption),
 `react-hooks/refs` (impure render), `react-hooks/immutability` (use before declaration),
 `react-hooks/exhaustive-deps` (stale closure).
 
-**The 8 `set-state-in-effect` findings are accepted, not outstanding.** They are all the fetch-in-effect
+**The 7 `set-state-in-effect` findings are accepted, not outstanding.** They are all the fetch-in-effect
 pattern — setting a loading flag before an `await`, or calling a function that does. The rule's prescribed
 fix is to stop fetching in effects, which needs a data-fetching library (TanStack Query/SWR) or React 19
 `use()` + Suspense; there is no local edit that satisfies it. Do not scatter `eslint-disable` lines to
 lower the number, and do not "fix" one of these in isolation. If a fetching library is ever adopted, these
-are the call sites to migrate: `App.jsx` (2), `Matchup.jsx` (2), `Players.jsx` (2), `Roster.jsx`,
+are the call sites to migrate: `App.jsx`, `Matchup.jsx` (2), `Players.jsx` (2), `Roster.jsx`,
 `PlayerCardModal.jsx`.
 
 **Do not grow this list.** A refresh indicator was briefly added to Matchup as a flag set inside its effect,
-taking the count to 9; it was reworked into derived state instead (see below) to keep the gate at 8. When new
+taking the count to 9; it was reworked into derived state instead (see below) to keep the gate at 8 (now 7). When new
 work seems to need a loading flag in an effect, derive it from a stamp rather than adding to this group.
 
 `react-refresh/only-export-components` is switched off for `src/contexts/**`. Those files pair a provider
@@ -609,11 +615,11 @@ second pass. `Matchup.jsx`'s date-sync effect depends on `selectedMatchupDate`, 
 
 Several screens have the same latent bug shape: state fetched for league A is still in state when
 `activeLeagueId` has already become B, so the UI serves the previous league's data until the new read
-lands — and if the new read finds nothing, it serves it indefinitely. `TimeTravelContext` and `LeagueHub` both stamp the
+lands — and if the new read finds nothing, it serves it indefinitely. `TimeTravelContext` (and, until its removal on 2026-11-30, `LeagueHub`) stamps the
 fetched data with the league it came from and derive the exposed values, discarding anything that does not
 match the active league; copy that shape rather than resetting state in a guard clause.
 
-Two things that shape carries with it, both handled in `LeagueHub`: write **every** field on each fetch
+Two things that shape carries with it (see `LeagueHub.jsx` in git history before 2026-11-30): write **every** field on each fetch
 (assigning only when found is what let a stale value persist indefinitely), and stamp the attempt in the
 `catch` too — otherwise a derived "still loading" flag never clears. Clearing stale data also means a
 selected-but-unloaded league needs its own loading state, distinct from "nothing selected".
