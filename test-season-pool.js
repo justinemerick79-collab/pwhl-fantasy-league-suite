@@ -23,7 +23,8 @@ import { createRequire } from "node:module";
 import { connectAuthEmulator, signInWithEmailAndPassword, createUserWithEmailAndPassword, deleteUser } from "firebase/auth";
 import { connectFirestoreEmulator } from "firebase/firestore";
 import { requireEmulator, emulatorHosts, createAdminFixtures } from "./test-support.js";
-import { db as clientDb, auth } from "./src/firebase.js";
+import { db as clientDb, auth, functions as clientFunctions } from "./src/firebase.js";
+import { connectFunctionsEmulator } from "firebase/functions";
 import { submitDraftPick } from "./src/services/leagueService.js";
 import { resolveUniverseSeason } from "./src/services/pwhlService.js";
 
@@ -34,6 +35,8 @@ requireEmulator("test-season-pool.js");
 
 const hosts = emulatorHosts();
 connectFirestoreEmulator(clientDb, hosts.firestore.host, hosts.firestore.port);
+// submitDraftPick is a callable (functions/rosterActions.js).
+connectFunctionsEmulator(clientFunctions, "127.0.0.1", 5001);
 connectAuthEmulator(auth, hosts.authUrl);
 
 const { doc, setDoc, getDoc, deleteDoc, Timestamp } =

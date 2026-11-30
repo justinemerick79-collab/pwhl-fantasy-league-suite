@@ -144,8 +144,11 @@ try {
     const want = plan[picksBy[uid]++];
     const p = PLAYERS.find(x => x.position === want && !taken.has(x.id));
     taken.add(p.id);
+    // Each manager picks for themselves: the server acts only as the signed-in user.
+    await signInAs(USERS.find(u => u.uid === uid));
     await svc.submitDraftPick(L.id, uid, p.id);
   }
+  await signInAs(USERS[0]);
   lg = await leagueDoc();
   const ts = await teams();
   check(lg.status === "active" && ts.every(t => (t.players || []).length === 15), `draft completes; league active; every team has 15 players`);

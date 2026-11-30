@@ -19,6 +19,7 @@ const { loadSeasonPlayerPool } = require("./universeSeason");
 const { runProjections } = require("./projections/run");
 const { runExternalSync } = require("./external/sync");
 const { createLeagueForUser, joinLeagueForUser, requireSignedIn } = require("./leagueMembership");
+const rosterActions = require("./rosterActions");
 
 // Re-export the live poller
 exports.liveGamePoller = liveGamePoller;
@@ -39,6 +40,30 @@ exports.joinLeague = onCall({ region: "us-central1" }, async (request) => {
   const uid = requireSignedIn(request);
   return joinLeagueForUser(db, uid, request.data || {});
 });
+
+/**
+ * Roster-changing actions (functions/rosterActions.js): draft picks, auto-draft,
+ * add/drop, waiver claims, trades, active/bench moves. Server-only so that
+ * firestore.rules can keep rosters, draft, waiver and trade documents read-only
+ * for the browser. Callable names match the leagueService functions.
+ */
+for (const [name, fn] of Object.entries({
+  submitDraftPick: rosterActions.submitDraftPick,
+  toggleAutoDraftStatus: rosterActions.toggleAutoDraft,
+  submitAddDrop: rosterActions.submitAddDrop,
+  submitWaiverClaim: rosterActions.submitWaiverClaim,
+  cancelWaiverClaim: rosterActions.cancelWaiverClaim,
+  submitTradeProposal: rosterActions.submitTradeProposal,
+  respondToTrade: rosterActions.respondToTrade,
+  vetoTrade: rosterActions.vetoTrade,
+  cancelTradeProposal: rosterActions.cancelTradeProposal,
+  moveRosterPlayer: rosterActions.moveRosterPlayer,
+})) {
+  exports[name] = onCall({ region: "us-central1" }, async (request) => {
+    requireSignedIn(request);
+    return fn(db, request.auth, request.data || {});
+  });
+}
 
 /**
  * Throws unless the callable request comes from a signed-in admin.
