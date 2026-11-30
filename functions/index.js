@@ -18,12 +18,27 @@ const { loadRankLines, projectedPoints } = require("./draftRanking");
 const { loadSeasonPlayerPool } = require("./universeSeason");
 const { runProjections } = require("./projections/run");
 const { runExternalSync } = require("./external/sync");
+const { createLeagueForUser, joinLeagueForUser, requireSignedIn } = require("./leagueMembership");
 
 // Re-export the live poller
 exports.liveGamePoller = liveGamePoller;
 
 initializeApp();
 const db = getFirestore();
+
+/**
+ * League create / join (functions/leagueMembership.js). Server-side because
+ * firestore.rules lets only members read a league, so a non-member cannot find
+ * one by invite code from the browser. Any signed-in user may call them.
+ */
+exports.createLeague = onCall({ region: "us-central1" }, async (request) => {
+  const uid = requireSignedIn(request);
+  return createLeagueForUser(db, uid, request.data || {});
+});
+exports.joinLeague = onCall({ region: "us-central1" }, async (request) => {
+  const uid = requireSignedIn(request);
+  return joinLeagueForUser(db, uid, request.data || {});
+});
 
 /**
  * Throws unless the callable request comes from a signed-in admin.

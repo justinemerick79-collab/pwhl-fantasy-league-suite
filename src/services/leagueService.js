@@ -1,4 +1,5 @@
-import { db, auth } from '../firebase.js';
+import { db, auth, functions } from '../firebase.js';
+import { httpsCallable } from 'firebase/functions';
 import { track } from './analytics';
 import { 
   collection, 
@@ -30,150 +31,56 @@ function parseDateSafe(dateStr) {
 export const INVITE_CODE_LENGTH = 6;
 
 /**
- * Generates a random 6-digit invite code (numeric, so it is easy to type on a
- * phone keypad). Leagues created before 2026-11-30 have 6-character letter and
- * digit codes; joinLeague still accepts those.
+ * Normalizes a typed invite code: removes spaces and dashes, upper-cases letters.
+ * New codes are 6 digits; leagues created before 2026-11-30 keep 6-character
+ * letter-and-digit codes, which still join. Same rule as functions/leagueMembership.js.
  */
-export function generateInviteCode() {
-  // Cryptographic randomness: invite codes must not be guessable. Bytes of 250
-  // and above are rejected so that each digit is equally likely.
-  const digits = [];
-  while (digits.length < INVITE_CODE_LENGTH) {
-    for (const b of globalThis.crypto.getRandomValues(new Uint8Array(INVITE_CODE_LENGTH))) {
-      if (b < 250 && digits.length < INVITE_CODE_LENGTH) digits.push(b % 10);
-    }
-  }
-  return digits.join('');
-}
-
-/** Normalizes a typed invite code: removes spaces and dashes, upper-cases letters (old codes). */
 export function normalizeInviteCode(code) {
   return String(code || '').replace(/[^0-9a-z]/gi, '').toUpperCase();
 }
 
-/** A new code that no league uses yet (6 digits gives 1,000,000 codes, so a clash is possible). */
-async function generateUniqueInviteCode() {
-  for (let attempt = 0; attempt < 5; attempt++) {
-    const code = generateInviteCode();
-    const clash = await getDocs(query(collection(db, "fantasy_leagues"), where("inviteCode", "==", code)));
-    if (clash.empty) return code;
-  }
-  throw new Error("Could not make a unique invite code. Try again.");
-}
-
 /**
  * Creates a fantasy league and the commissioner's team — the one creation path
- * (the Get Started screen and the beta rehearsal test both call it).
- *
- * The league stores its PWHL season (`season_id`): every server job — schedule
- * generation, settlement, playoffs, the player universe — keys off it.
- * `waiverOrder` holds TEAM ids (functions/transactions.js ranks claims by team id).
+ * (the Get Started screen and the beta rehearsal test both call it). Runs on the
+ * server (`createLeague` callable, functions/leagueMembership.js): it makes a unique
+ * 6-digit invite code and writes the league with its PWHL season (`season_id`) —
+ * every server job keys off it. `waiverOrder` holds TEAM ids.
  *
  * @param {string} name
  * @param {number} maxTeams 4-10
- * @param {string} userId the commissioner's uid
+ * @param {string} userId the commissioner's uid (must be the signed-in user)
  * @param {string} teamName
- * @param {string} seasonId the PWHL season this league plays (the app's active season)
- * @returns {Promise<{leagueId: string, teamId: string, inviteCode: string}>}
+ * @param {string} [seasonId] the PWHL season; omitted → the server uses app_settings/active_season
+ * @returns {Promise<{leagueId: string, teamId: string, inviteCode: string, seasonId: string, name: string}>}
  */
 export async function createLeague(name, maxTeams, userId, teamName, seasonId) {
-  maxTeams = parseInt(maxTeams, 10);
-  if (!(maxTeams >= 4 && maxTeams <= 10)) {
-    throw new Error("A league must have between 4 and 10 teams.");
-  }
-  if (!seasonId) {
-    throw new Error("No active PWHL season is set. An admin must choose one in the Admin Console first.");
-  }
-
-  const leagueRef = doc(collection(db, "fantasy_leagues"));
-  const teamRef = doc(collection(leagueRef, "teams"));
-  const inviteCode = await generateUniqueInviteCode();
-
-  await runTransaction(db, async (transaction) => {
-    transaction.set(leagueRef, {
-      name,
-      ownerId: userId,
-      commissionerId: userId,
-      maxTeams,
-      inviteCode,
-      members: [userId],
-      userIds: [userId], // backward compatibility
-      season_id: String(seasonId),
-      status: 'pending', // pending until the commissioner fills the league and starts the draft
-      createdAt: serverTimestamp(),
-      rosterSettings: {
-        forwards: { starters: 6, max: 10 },
-        defense: { starters: 4, max: 8 },
-        goalies: { starters: 1, max: 3 },
-        bench: 4
-      },
-      scoringSettings: {
-        skaters: { goals: 2, assists: 1, plusMinus: 0.5, ppp: 0.5, shp: 0.5, sog: 0.1, hits: 0.1, blocks: 0.5, defensePoints: 0.5 },
-        goalies: { wins: 4, otl: 1, ga: -2, saves: 0.2, shutouts: 3 }
-      },
-      scheduleSettings: { matchupDuration: 1, playoffTeams: 4, playoffDuration: 1 },
-      waiverOrder: [teamRef.id]
-    });
-
-    transaction.set(teamRef, {
-      ownerId: userId,
-      teamName,
-      joinedAt: serverTimestamp(),
-      players: []
-    });
-  });
-
-  return { leagueId: leagueRef.id, teamId: teamRef.id, inviteCode };
+  assertSignedInAs(userId);
+  const { data } = await httpsCallable(functions, 'createLeague')({ name, maxTeams, teamName, seasonId: seasonId ?? null });
+  return data;
 }
 
 /**
- * Joins a league by invite code — the one join path. A transaction stops two
- * people taking the last spot at once. The new team goes to the end of the
- * waiver order.
+ * Joins a league by invite code — the one join path. Runs on the server
+ * (`joinLeague` callable): a non-member cannot read a league under firestore.rules.
+ * Errors keep their old messages: "League not found.", "League full.", "Already joined.".
  *
  * @returns {Promise<{leagueId: string, teamId: string, leagueName: string}>}
  */
 export async function joinLeague(inviteCode, userId, teamName) {
-  const code = normalizeInviteCode(inviteCode);
-  if (!code) {
+  if (!normalizeInviteCode(inviteCode)) {
     throw new Error("Invite code is required.");
   }
+  assertSignedInAs(userId);
+  const { data } = await httpsCallable(functions, 'joinLeague')({ inviteCode, teamName });
+  return data;
+}
 
-  // Queries are not allowed inside a transaction: find the league first.
-  const q = query(collection(db, "fantasy_leagues"), where("inviteCode", "==", code));
-  const snap = await getDocs(q);
-  if (snap.empty) {
-    throw new Error("League not found.");
+// The callables act for the signed-in user; a different userId would be ignored silently.
+function assertSignedInAs(userId) {
+  const uid = auth.currentUser?.uid;
+  if (!uid || uid !== userId) {
+    throw new Error("Sign in first.");
   }
-
-  const leagueRef = doc(db, "fantasy_leagues", snap.docs[0].id);
-  const teamRef = doc(collection(leagueRef, "teams"));
-  let leagueName = '';
-
-  await runTransaction(db, async (transaction) => {
-    const leagueSnap = await transaction.get(leagueRef);
-    if (!leagueSnap.exists()) throw new Error("League not found.");
-    const leagueData = leagueSnap.data();
-    leagueName = leagueData.name || '';
-    const members = leagueData.members || leagueData.userIds || [];
-    if (members.includes(userId)) throw new Error("Already joined.");
-    if (members.length >= leagueData.maxTeams) throw new Error("League full.");
-
-    const updatedMembers = [...members, userId];
-    transaction.update(leagueRef, {
-      members: updatedMembers,
-      userIds: updatedMembers,
-      waiverOrder: [...(leagueData.waiverOrder || []), teamRef.id]
-    });
-    transaction.set(teamRef, {
-      ownerId: userId,
-      teamName,
-      joinedAt: serverTimestamp(),
-      players: []
-    });
-  });
-
-  return { leagueId: leagueRef.id, teamId: teamRef.id, leagueName };
 }
 
 /**

@@ -17,13 +17,16 @@
 import { createRequire } from "module";
 import { connectAuthEmulator, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut } from "firebase/auth";
 import { connectFirestoreEmulator, doc as cDoc, getDoc as cGetDoc } from "firebase/firestore";
+import { connectFunctionsEmulator } from "firebase/functions";
 import { requireEmulator, emulatorHosts } from "./test-support.js";
 
 requireEmulator("test-beta-rehearsal.js");
 process.env.GCLOUD_PROJECT = process.env.GCLOUD_PROJECT || "pwhl-fantasy-mobile-26";
 const hosts = emulatorHosts();
-const { db: clientDb, auth } = await import("./src/firebase.js");
+const { db: clientDb, auth, functions: clientFunctions } = await import("./src/firebase.js");
 connectFirestoreEmulator(clientDb, hosts.firestore.host, hosts.firestore.port);
+// createLeague / joinLeague are callables (functions/leagueMembership.js).
+connectFunctionsEmulator(clientFunctions, "127.0.0.1", 5001);
 connectAuthEmulator(auth, hosts.authUrl);
 const svc = await import("./src/services/leagueService.js");
 

@@ -1,7 +1,5 @@
 import { useState } from 'react';
 import { Trophy, Ticket } from 'lucide-react';
-import { doc, getDoc } from 'firebase/firestore';
-import { db } from '../firebase.js';
 import { useAuth } from '../contexts/AuthContext';
 import { createLeague, joinLeague, normalizeInviteCode, INVITE_CODE_LENGTH } from '../services/leagueService.js';
 import { track } from '../services/analytics';
@@ -74,13 +72,9 @@ export default function GetStarted({ onLeagueReady, onBack }) {
     setCreateError('');
     setBusy('create');
     try {
-      // Read the active season now, not from context: the context starts with a
-      // placeholder season until its listener loads, and a league must store the
-      // real one (every server job keys off season_id).
-      const seasonSnap = await getDoc(doc(db, 'app_settings', 'active_season'));
-      const seasonId = seasonSnap.exists() ? seasonSnap.data().active_season_id : null;
+      // No season passed: the server uses app_settings/active_season (functions/leagueMembership.js).
       const name = defaultLeagueName(currentUser);
-      const { leagueId } = await createLeague(name, teamCount, currentUser.uid, randomTeamName(), seasonId);
+      const { leagueId } = await createLeague(name, teamCount, currentUser.uid, randomTeamName());
       track('league_create', { league_id: leagueId, max_teams: teamCount });
       onLeagueReady(leagueId, name);
     } catch (err) {
