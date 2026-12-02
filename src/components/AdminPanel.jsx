@@ -5,8 +5,17 @@ import { autoGenerateMissingWeeks } from '../services/pwhlService';
 import DataHub from './DataHub';
 import { useTimeTravel } from '../contexts/TimeTravelContext';
 import { httpsCallable } from 'firebase/functions';
+import { useToast, useConfirm } from '../contexts/FeedbackContext';
+
+// 'YYYY-MM-DD' (or ISO) → 'Dec 6'. Noon avoids a UTC-midnight day shift.
+const shortDate = (str) => {
+  const d = new Date(`${String(str).slice(0, 10)}T12:00:00`);
+  return isNaN(d) ? String(str) : d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+};
 
 export default function AdminPanel() {
+  const toast = useToast();
+  const confirm = useConfirm();
   const [mainTab, setMainTab] = useState('controls'); // 'controls' | 'datahub'
   const [users, setUsers] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -57,19 +66,20 @@ export default function AdminPanel() {
   const selectedProjectionsSeasonId = projectionsSeasonId || String(activeSeasonId || seasons[0]?.season_id || '');
 
   const handleApplyActiveSeason = async () => {
+    const selected = seasons.find(s => String(s.season_id) === String(localActiveSeasonId));
+    const sName = selected ? selected.season_name : `Season ${localActiveSeasonId}`;
+    const ok = await confirm({ title: `Make ${sName} the active season?`, confirmLabel: 'Apply' });
+    if (!ok) return;
     setIsApplyingSeason(true);
     try {
-      const selected = seasons.find(s => String(s.season_id) === String(localActiveSeasonId));
-      const sName = selected ? selected.season_name : `Season ${localActiveSeasonId}`;
-      
       await setDoc(doc(db, 'app_settings', 'active_season'), {
         active_season_id: localActiveSeasonId,
         active_season_name: sName
       }, { merge: true });
       
-      alert(`App-wide active PWHL season updated to: ${sName}`);
+      toast('Active season set');
     } catch (err) {
-      alert("Failed to update active season: " + err.message);
+      toast("Couldn't change the season. Try again.", { tone: 'error' });
       console.error("Active Season Save Error:", err);
     } finally {
       setIsApplyingSeason(false);
@@ -132,15 +142,20 @@ export default function AdminPanel() {
     fetchUsersAndSeasons();
   }, []);
 
-  async function toggleRole(userId, currentRole) {
+  async function toggleRole(userId, currentRole, email) {
     const newRole = currentRole === 'admin' ? 'user' : 'admin';
+    const ok = await confirm(newRole === 'admin'
+      ? { title: `Make ${email} an admin?`, confirmLabel: 'Make admin' }
+      : { title: `Remove admin from ${email}?`, confirmLabel: 'Remove admin', tone: 'danger' });
+    if (!ok) return;
     try {
       await updateDoc(doc(db, "users", userId), { role: newRole });
       setUsers(users.map(user => 
         user.id === userId ? { ...user, role: newRole } : user
       ));
     } catch (err) {
-      alert('Failed to update role. ' + err.message);
+      console.error(err);
+      toast("Couldn't change the role. Try again.", { tone: 'error' });
     }
   }
 
@@ -152,10 +167,11 @@ export default function AdminPanel() {
       setSyncLog(prev => prev + '\nRunning on the server — this can take a few minutes...');
       const res = await httpsCallable(functions, 'runDataSync', { timeout: 1800000 })({ seasonId: syncTargetSeason });
       setSyncLog(prev => prev + '\n' + (res.data?.log || []).join('\n'));
-      alert('PWHL Data Sync Completed Successfully!');
+      toast('Sync done');
     } catch (err) {
       setSyncLog(prev => prev + '\nError: ' + err.message);
       console.error(err);
+      toast("Couldn't sync. Try again.", { tone: 'error' });
     } finally {
       setIsSyncing(false);
     }
@@ -171,7 +187,7 @@ export default function AdminPanel() {
       if (res.data?.success) {
         const newLeagueId = res.data.active_test_league_id;
         setSimLog(`Success! Test League Created: ${newLeagueId}`);
-        alert(`Simulation Sandbox Successfully Active!\nLeague: ${res.data.leagueName || "Simulation Test League"}\nID: ${newLeagueId}`);
+        toast('Sandbox ready');
         localStorage.setItem('pwhl_active_league', newLeagueId);
         window.location.reload();
       } else {
@@ -179,7 +195,7 @@ export default function AdminPanel() {
       }
     } catch (err) {
       setSimLog(`Error: ${err.message}`);
-      alert(`Simulation Mode Initialization Failed:\n${err.message}`);
+      toast("Couldn't start the sandbox. Try again.", { tone: 'error' });
       console.error("Simulation Initialization Error:", err);
     } finally {
       setIsSimulating(false);
@@ -187,10 +203,13 @@ export default function AdminPanel() {
   }
 
   async function handleJumpToDate() {
-    if (!jumpDate) {
-      alert("Please select a date first.");
-      return;
-    }
+    if (!jumpDate) return; // the Jump button is disabled without a date
+    const ok = await confirm({
+      title: 'Set the clock for all leagues?',
+      body: shortDate(jumpDate),
+      confirmLabel: 'Set clock',
+    });
+    if (!ok) return;
     setIsUpdatingDate(true);
     try {
       const simStateRef = doc(db, "admin_settings", "simulation_state");
@@ -198,9 +217,9 @@ export default function AdminPanel() {
         testModeActive: true,
         current_simulated_date: jumpDate
       }, { merge: true });
-      alert(`Central system clock warped to: ${jumpDate}`);
+      toast(`Clock set to ${shortDate(jumpDate)}`);
     } catch (err) {
-      alert("Failed to warp central system clock: " + err.message);
+      toast("Couldn't set the clock. Try again.", { tone: 'error' });
       console.error(err);
     } finally {
       setIsUpdatingDate(false);
@@ -223,7 +242,7 @@ export default function AdminPanel() {
 
   const handleGenerateProjections = async () => {
     if (!selectedProjectionsSeasonId) {
-      alert("Please select a season first.");
+      toast('Pick a season first.', { tone: 'error' });
       return;
     }
     setIsProcessing(true);
@@ -239,13 +258,13 @@ export default function AdminPanel() {
           + (draftedNotOnRoster.length ? `\nDrafted but on no roster (free agent, projected 0): ${draftedNotOnRoster.map(d => `${d.name}${d.playingElsewhere ? ` — playing in ${d.playingElsewhere}` : ' — not playing elsewhere'}`).join('; ')}` : '');
         const successMsg = `Successfully processed ${processedCount} players (${linked} linked to outside data or a draft pick, ${ambiguousCount} ambiguous names).\nBaselines - F: ${baselines.forward}, D: ${baselines.defense}, G: ${baselines.goalie}${gaps}`;
         setProjectionsLog(successMsg);
-        alert(`Projections Generated Successfully!\n\n${successMsg}`);
+        toast('Projections saved');
       } else {
         throw new Error(resData?.error || 'Failed to generate projections.');
       }
     } catch (err) {
       setProjectionsLog(`Error: ${err.message}`);
-      alert(`Projections Generation Failed: ${err.message}`);
+      toast("Couldn't make projections. Try again.", { tone: 'error' });
       console.error("Projections Generation Error:", err);
     } finally {
       setIsProcessing(false);
@@ -447,7 +466,7 @@ export default function AdminPanel() {
                   className="btn-secondary" 
                   style={{ whiteSpace: 'nowrap' }}
                   onClick={handleJumpToDate}
-                  disabled={isUpdatingDate}
+                  disabled={isUpdatingDate || !jumpDate}
                 >
                   {isUpdatingDate ? 'Warping...' : 'Jump'}
                 </button>
@@ -531,7 +550,7 @@ export default function AdminPanel() {
                     <td>
                       {user.email !== 'justinemerick79@gmail.com' ? (
                         <button 
-                          onClick={() => toggleRole(user.id, user.role)}
+                          onClick={() => toggleRole(user.id, user.role, user.email)}
                           className="btn-secondary" 
                           style={{ padding: '6px 14px', fontSize: '0.8rem' }}
                         >

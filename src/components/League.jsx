@@ -7,6 +7,8 @@ import { doc, getDoc, updateDoc, collection, getDocs, deleteDoc, query, where } 
 import PlayoffBracket from './PlayoffBracket';
 import StatCorrectionsFeed from './StatCorrectionsFeed';
 import { useAuth } from '../contexts/AuthContext';
+import { useToast, useConfirm } from '../contexts/FeedbackContext';
+import { userErrorMessage } from '../services/userErrors';
 import { 
   randomizeDraftOrder, submitTradeProposal, respondToTrade, cancelTradeProposal, cancelWaiverClaim, vetoTrade 
 } from '../services/leagueService.js';
@@ -21,6 +23,9 @@ function ordinal(n) {
 
 export default function League({ activeLeagueId, initialTab, setActiveLeagueId }) {
   const { currentUser } = useAuth();
+  const toast = useToast();
+  const confirm = useConfirm();
+  const [inviteCopied, setInviteCopied] = useState(false);
   const [leagueData, setLeagueData] = useState(null);
   const [teams, setTeams] = useState([]);
   const [playoffMatchups, setPlayoffMatchups] = useState([]);
@@ -99,11 +104,11 @@ export default function League({ activeLeagueId, initialTab, setActiveLeagueId }
     setRandomizing(true);
     try {
       await randomizeDraftOrder(activeLeagueId);
-      alert("Draft order randomized successfully!");
+      toast("Draft order shuffled");
       await fetchLeagueDetails();
     } catch (err) {
       console.error(err);
-      alert("Failed to randomize draft order: " + err.message);
+      toast("Couldn't shuffle. Try again.", { tone: 'error' });
     } finally {
       setRandomizing(false);
     }
@@ -125,7 +130,8 @@ export default function League({ activeLeagueId, initialTab, setActiveLeagueId }
         tradeReceives,
         proposerDrops
       );
-      alert("Trade proposal sent!");
+      const partnerName = teams.find(t => t.id === tradePartnerId)?.teamName;
+      toast(partnerName ? `Trade sent to ${partnerName}` : "Trade sent");
       setShowProposeModal(false);
       setTradePartnerId('');
       setTradeSends([]);
@@ -133,7 +139,8 @@ export default function League({ activeLeagueId, initialTab, setActiveLeagueId }
       setProposerDrops([]);
       await fetchLeagueDetails();
     } catch (err) {
-      alert(err.message);
+      console.error(err);
+      toast(userErrorMessage(err, "Couldn't send trade. Try again."), { tone: 'error' });
     } finally {
       setTradeSubmitting(false);
     }
@@ -370,11 +377,11 @@ export default function League({ activeLeagueId, initialTab, setActiveLeagueId }
           notifyAcceptedTrades: notifyAcceptedTrades
         }
       });
-      alert("League configurations updated successfully!");
+      toast("Rules saved");
       fetchLeagueDetails();
     } catch (err) {
       console.error(err);
-      alert("Failed to update league rules.");
+      toast("Couldn't save rules. Try again.", { tone: 'error' });
     } finally {
       setSavingSettings(false);
     }
@@ -383,20 +390,20 @@ export default function League({ activeLeagueId, initialTab, setActiveLeagueId }
   // Handle unscheduling the draft
   const handleUnscheduleDraft = async () => {
     if (!isPending || isDraftUnderway) {
-      alert("Draft has already started or completed and cannot be unscheduled.");
+      toast("Draft already started.", { tone: 'error' });
       return;
     }
-    if (window.confirm("Are you sure you want to unschedule this draft? This will clear the schedule date and unlock rules settings.")) {
+    if (await confirm({ title: 'Unschedule draft?', body: 'Rules unlock.', confirmLabel: 'Unschedule', tone: 'danger' })) {
       try {
         const docRef = doc(db, 'fantasy_leagues', activeLeagueId);
         await updateDoc(docRef, {
           draftDate: null
         });
-        alert("Draft successfully unscheduled. Roster and Scoring settings are now unlocked!");
+        toast("Draft unscheduled");
         fetchLeagueDetails();
       } catch (err) {
         console.error(err);
-        alert("Failed to unschedule draft.");
+        toast("Couldn't unschedule. Try again.", { tone: 'error' });
       }
     }
   };
@@ -420,7 +427,7 @@ export default function League({ activeLeagueId, initialTab, setActiveLeagueId }
       await updateDoc(docRef, {
         draftDate: new Date(draftDate).toISOString()
       });
-      alert("Draft scheduled successfully! Scoring and Schedule settings are now locked.");
+      toast(`Draft set for ${new Date(draftDate).toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}`);
       fetchLeagueDetails();
     } catch (err) {
       console.error(err);
@@ -462,11 +469,11 @@ export default function League({ activeLeagueId, initialTab, setActiveLeagueId }
         teamName: teamNameInput.trim(),
         avatar: teamAvatarInput
       });
-      alert("Team profile updated successfully!");
+      toast("Team saved");
       fetchLeagueDetails();
     } catch (err) {
       console.error(err);
-      alert("Failed to update team profile.");
+      toast("Couldn't save team. Try again.", { tone: 'error' });
     } finally {
       setSavingTeam(false);
     }
@@ -474,17 +481,22 @@ export default function League({ activeLeagueId, initialTab, setActiveLeagueId }
 
   // Handle Deleting the league
   const handleDeleteLeague = async () => {
-    if (window.confirm("🔴 DANGER ZONE: Are you absolutely sure you want to delete this league? This will permanently wipe all team sheets, rosters, and schedules. This action is irreversible.")) {
+    if (await confirm({
+      title: `Delete ${leagueData?.name || 'this league'}?`,
+      body: 'All teams and rosters are removed. This cannot be undone.',
+      confirmLabel: 'Delete league',
+      tone: 'danger'
+    })) {
       try {
         const docRef = doc(db, 'fantasy_leagues', activeLeagueId);
         await deleteDoc(docRef);
-        alert("League deleted successfully.");
+        toast("League deleted");
         if (setActiveLeagueId) {
           setActiveLeagueId(null, '');
         }
       } catch (err) {
         console.error(err);
-        alert("Failed to delete league.");
+        toast("Couldn't delete league. Try again.", { tone: 'error' });
       }
     }
   };
@@ -696,13 +708,13 @@ export default function League({ activeLeagueId, initialTab, setActiveLeagueId }
                             </span>
                             <button 
                               onClick={async () => {
-                                if (window.confirm(`Cancel waiver claim for ${addP.name}?`)) {
+                                if (await confirm({ title: `Cancel claim for ${addP.name}?`, confirmLabel: 'Cancel claim', cancelLabel: 'Keep', tone: 'danger' })) {
                                   try {
                                     await cancelWaiverClaim(activeLeagueId, myTeam.id, currentUser.uid, claim.playerId);
                                     fetchLeagueDetails();
                                   } catch (err) {
                                     console.error(err);
-                                    alert("Couldn't cancel. Try again.");
+                                    toast(userErrorMessage(err, "Couldn't cancel claim. Try again."), { tone: 'error' });
                                   }
                                 }
                               }}
@@ -774,10 +786,11 @@ export default function League({ activeLeagueId, initialTab, setActiveLeagueId }
                                   } else {
                                     try {
                                       await respondToTrade(activeLeagueId, trade.id, currentUser.uid, 'accept');
-                                      alert("Trade Accepted!");
+                                      toast("Trade accepted");
                                       fetchLeagueDetails();
                                     } catch (err) {
-                                      alert(err.message);
+                                      console.error(err);
+                                      toast(userErrorMessage(err, "Couldn't accept trade. Try again."), { tone: 'error' });
                                     }
                                   }
                                 }}
@@ -787,12 +800,14 @@ export default function League({ activeLeagueId, initialTab, setActiveLeagueId }
                               </button>
                               <button 
                                 onClick={async () => {
+                                  if (!(await confirm({ title: 'Reject this trade?', confirmLabel: 'Reject', cancelLabel: 'Keep', tone: 'danger' }))) return;
                                   try {
                                     await respondToTrade(activeLeagueId, trade.id, currentUser.uid, 'reject');
-                                    alert("Trade Rejected.");
+                                    toast("Trade rejected");
                                     fetchLeagueDetails();
                                   } catch (err) {
-                                    alert(err.message);
+                                    console.error(err);
+                                    toast(userErrorMessage(err, "Couldn't reject trade. Try again."), { tone: 'error' });
                                   }
                                 }}
                                 className="flex-1 py-1.5 bg-slate-100 hover:bg-slate-200 border border-slate-200 text-[9px] font-black uppercase text-slate-700 rounded-lg cursor-pointer"
@@ -859,13 +874,14 @@ export default function League({ activeLeagueId, initialTab, setActiveLeagueId }
                                 <button
                                   disabled={hasVetoed}
                                   onClick={async () => {
-                                    if (window.confirm(`Cast a veto vote against this trade? (${vetoesCount + 1}/${vetoThreshold} votes will be logged)`)) {
+                                    if (await confirm({ title: 'Veto this trade?', body: `${vetoesCount + 1} of ${vetoThreshold} votes`, confirmLabel: 'Veto', tone: 'danger' })) {
                                       try {
                                         await vetoTrade(activeLeagueId, trade.id, currentUser.uid);
-                                        alert("Veto vote logged successfully.");
+                                        toast("Veto counted");
                                         fetchLeagueDetails();
                                       } catch (err) {
-                                        alert(err.message);
+                                        console.error(err);
+                                        toast(userErrorMessage(err, "Couldn't veto. Try again."), { tone: 'error' });
                                       }
                                     }
                                   }}
@@ -901,12 +917,14 @@ export default function League({ activeLeagueId, initialTab, setActiveLeagueId }
                               <span>Sent to {receiverTeam?.teamName || 'Rival Team'}</span>
                               <button 
                                 onClick={async () => {
+                                  if (!(await confirm({ title: 'Cancel this trade?', confirmLabel: 'Cancel trade', cancelLabel: 'Keep', tone: 'danger' }))) return;
                                   try {
                                     await cancelTradeProposal(activeLeagueId, trade.id, currentUser.uid);
-                                    alert("Trade Proposal Cancelled.");
+                                    toast("Trade cancelled");
                                     fetchLeagueDetails();
                                   } catch (err) {
-                                    alert(err.message);
+                                    console.error(err);
+                                    toast(userErrorMessage(err, "Couldn't cancel trade. Try again."), { tone: 'error' });
                                   }
                                 }}
                                 className="text-[9px] font-black text-rose-600 hover:underline cursor-pointer"
@@ -1428,12 +1446,17 @@ export default function League({ activeLeagueId, initialTab, setActiveLeagueId }
                     <span className="text-lg font-black tracking-widest text-indigo-600">{leagueData.inviteCode}</span>
                     <button 
                       onClick={() => {
-                        navigator.clipboard.writeText(leagueData.inviteCode);
-                        alert("Recruitment Key copied successfully!");
+                        navigator.clipboard.writeText(leagueData.inviteCode).then(() => {
+                          setInviteCopied(true);
+                          setTimeout(() => setInviteCopied(false), 2000);
+                        }).catch((err) => {
+                          console.error(err);
+                          toast("Couldn't copy. Try again.", { tone: 'error' });
+                        });
                       }}
                       className="text-[10px] font-black uppercase text-indigo-600 hover:text-indigo-700 bg-indigo-50 border border-indigo-100 px-3 py-1.5 rounded-xl transition-all"
                     >
-                      Copy
+                      {inviteCopied ? 'Copied' : 'Copy'}
                     </button>
                   </div>
                 </div>
@@ -1704,12 +1727,13 @@ export default function League({ activeLeagueId, initialTab, setActiveLeagueId }
                   setAcceptSubmitting(true);
                   try {
                     await respondToTrade(activeLeagueId, acceptTradeTarget.id, currentUser.uid, 'accept', receiverDrops);
-                    alert("Trade Accepted with designated drop players!");
+                    toast("Trade accepted");
                     setAcceptTradeTarget(null);
                     setReceiverDrops([]);
                     fetchLeagueDetails();
                   } catch (err) {
-                    alert(err.message);
+                    console.error(err);
+                    toast(userErrorMessage(err, "Couldn't accept trade. Try again."), { tone: 'error' });
                   } finally {
                     setAcceptSubmitting(false);
                   }

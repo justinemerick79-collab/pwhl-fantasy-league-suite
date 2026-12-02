@@ -121,14 +121,16 @@ Invite codes are 6 digits. Show them as `123 456` in large `tabular-nums`; copy 
 
 | Need | Pattern |
 |---|---|
-| Action worked | Toast at the bottom (above the tab bar), 3 s, with Undo when possible |
+| Action worked | Toast at the top (below the safe area; never covers a sheet or bottom bar), 3 s, with Undo when possible |
 | Field is wrong | Inline message under the field, red, with how to fix it |
 | Action failed | Inline error card in place of the content, with Retry. Say what failed in plain words, not the Firebase code |
 | Are you sure? | Bottom sheet on mobile / small modal on desktop. Title = the action, body = what changes, buttons = "Drop Sarah Fillier" + "Cancel" |
 | Long job | Button shows a spinner and stays disabled; the rest of the screen works |
 
-There is no shared toast or confirm component yet. Build each **once** (e.g. `src/components/ui/Toast.jsx`,
-`ConfirmSheet.jsx`), then replace `alert()` calls screen by screen — not all 70 in one PR.
+Use the kit (built 2026-12-01, #74): `useToast()` / `useConfirm()` from `src/contexts/FeedbackContext.jsx`;
+`Sheet`, `ConfirmSheet` (`src/components/ui/Sheet.jsx`); `Button`, `IconButton`; `ErrorState`, `EmptyState`,
+`InlineError`, `Skeleton`, `SkeletonRows`, `UpdatingIndicator` (`src/components/ui/States.jsx`). Show server errors
+through `userErrorMessage(err, fallback)` (`src/services/userErrors.js`): known reasons get short text, never ids.
 
 ## Admin and simulation UI
 

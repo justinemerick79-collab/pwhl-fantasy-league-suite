@@ -14,6 +14,8 @@ import {
 import { useAuth } from '../contexts/AuthContext';
 import { useTimeTravel } from '../contexts/TimeTravelContext';
 import { useData } from '../contexts/DataContext';
+import { useToast } from '../contexts/FeedbackContext';
+import { userErrorMessage } from '../services/userErrors';
 import { initializeDraft, submitDraftPick, toggleAutoDraftStatus } from '../services/leagueService';
 import { fetchDraftEligiblePlayers } from '../services/pwhlService';
 import PwhlTeamLabel from './PwhlTeamLabel';
@@ -24,6 +26,7 @@ export default function DraftRoom({ activeLeagueId, setCurrentTab }) {
   const { currentUser } = useAuth();
   const { activeSeasonId, getSimulatedDate, simulationState } = useTimeTravel();
   const { seasons, seasonsLoading } = useData();
+  const toast = useToast();
 
   const [leagueData, setLeagueData] = useState(null);
   const [teams, setTeams] = useState([]);
@@ -427,7 +430,7 @@ export default function DraftRoom({ activeLeagueId, setCurrentTab }) {
   const handleSelectPlayer = async (playerId) => {
     if (isSubmitting || !draftState) return;
     if (draftState.currentTeamOnClock !== currentUser?.uid) {
-      alert("It is not your turn to pick!");
+      toast('Not your pick', { tone: 'error' });
       return;
     }
 
@@ -447,7 +450,7 @@ export default function DraftRoom({ activeLeagueId, setCurrentTab }) {
                        player.pos === 'D' ? (rosterSettings.defense?.max ?? 8) :
                        (rosterSettings.goalies?.max ?? 3);
       if (posCounts[player.pos] >= maxLimit) {
-        alert(`Draft Pick Failed: Roster limit exceeded for position ${player.pos}. Maximum allowed is ${maxLimit}.`);
+        toast(`${player.pos} is full`, { tone: 'error' });
         return;
       }
     }
@@ -457,7 +460,7 @@ export default function DraftRoom({ activeLeagueId, setCurrentTab }) {
       await submitDraftPick(activeLeagueId, currentUser.uid, playerId);
     } catch (err) {
       console.error(err);
-      alert("Draft Pick Failed: " + err.message);
+      toast(userErrorMessage(err, 'Pick failed. Try again.'), { tone: 'error' });
     } finally {
       setIsSubmitting(false);
     }
@@ -473,10 +476,10 @@ export default function DraftRoom({ activeLeagueId, setCurrentTab }) {
     setIsSubmitting(true);
     try {
       await submitDraftPick(activeLeagueId, pickerUid, topPlayer.id, true);
-      alert(`Forced pick of ${topPlayer.name} for team.`);
+      toast(`Auto-picked ${topPlayer.name} for ${getTeamName(pickerUid)}`);
     } catch (err) {
       console.error(err);
-      alert("Force Pick Failed: " + err.message);
+      toast(userErrorMessage(err, 'Auto-pick failed. Try again.'), { tone: 'error' });
     } finally {
       setIsSubmitting(false);
     }

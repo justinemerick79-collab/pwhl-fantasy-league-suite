@@ -15,6 +15,7 @@ import { useLiveDay } from '../hooks/useLiveStats';
 import LiveBadge from './LiveBadge';
 import PwhlTeamLabel from './PwhlTeamLabel';
 import { isLeaguePreDraft } from '../services/leagueStatus';
+import { useToast } from '../contexts/FeedbackContext';
 
 const getActiveStatsText = (player, stats) => {
   if (!stats) return '';
@@ -56,6 +57,7 @@ export default function Roster({ activeLeagueId }) {
   const { currentUser } = useAuth();
   const { activeSeasonId, getSimulatedDate } = useTimeTravel();
   const { seasons, seasonsLoading, seasonCache, loadingStates, loadSeasonData } = useData();
+  const toast = useToast();
   
   const [loading, setLoading] = useState(true);
   const [loadingLeague, setLoadingLeague] = useState(true);
@@ -469,7 +471,7 @@ export default function Roster({ activeLeagueId }) {
     
     const emptySlot = slots.find(s => !dailyLineup.activeLineup[s]);
     if (!emptySlot) {
-      alert(`No empty active slots for position ${p.pos}.`);
+      toast(`No open ${p.pos} slot`, { tone: 'error' });
       return;
     }
 
@@ -482,7 +484,7 @@ export default function Roster({ activeLeagueId }) {
       setDailyLineup({ activeLineup: newActiveLineup, bench: newBench });
     } catch (err) {
       console.error("Error moving player:", err);
-      alert(err.message);
+      toast('Lineup not saved. Try again.', { tone: 'error' });
     } finally {
       setIsUpdating(false);
     }
@@ -496,14 +498,14 @@ export default function Roster({ activeLeagueId }) {
     // Verify position eligibility
     const slotPos = activeSlot.charAt(0); // 'F', 'D', or 'G'
     if (bp.pos !== slotPos) {
-      alert(`Cannot place non-${slotPos === 'F' ? 'Forward' : slotPos === 'D' ? 'Defenseman' : 'Goalie'} ${bp.name} in slot ${activeSlot}.`);
+      toast(`${slotPos === 'F' ? 'Only forwards fit F slots' : slotPos === 'D' ? 'Only defenders fit D slots' : 'Only goalies fit G slots'}`, { tone: 'error' });
       return;
     }
 
     const activePlayerId = dailyLineup.activeLineup[activeSlot];
     const ap = playersMap[activePlayerId];
     if (ap && isPlayerLocked(ap)) {
-      alert(`Cannot swap: ${ap.name}'s game has already started.`);
+      toast(`Locked — ${ap.name}'s game started`, { tone: 'error' });
       return;
     }
 
@@ -519,7 +521,7 @@ export default function Roster({ activeLeagueId }) {
       setDailyLineup({ activeLineup: newActiveLineup, bench: newBench });
     } catch (err) {
       console.error("Error swapping player:", err);
-      alert(err.message);
+      toast('Lineup not saved. Try again.', { tone: 'error' });
     } finally {
       setIsUpdating(false);
     }
@@ -540,7 +542,7 @@ export default function Roster({ activeLeagueId }) {
       setDailyLineup({ activeLineup: newActiveLineup, bench: newBench });
     } catch (err) {
       console.error("Error moving player to bench:", err);
-      alert(err.message);
+      toast('Lineup not saved. Try again.', { tone: 'error' });
     } finally {
       setIsUpdating(false);
     }
@@ -579,7 +581,7 @@ export default function Roster({ activeLeagueId }) {
       const p = playersMap[playerToMove];
       const slotPos = target.slot.charAt(0); // 'F', 'D', or 'G'
       if (p.pos !== slotPos) {
-        alert(`Cannot place non-${slotPos === 'F' ? 'Forward' : slotPos === 'D' ? 'Defenseman' : 'Goalie'} ${p.name} in slot ${target.slot}.`);
+        toast(`${slotPos === 'F' ? 'Only forwards fit F slots' : slotPos === 'D' ? 'Only defenders fit D slots' : 'Only goalies fit G slots'}`, { tone: 'error' });
         return;
       }
     }
@@ -588,7 +590,7 @@ export default function Roster({ activeLeagueId }) {
       const p = playersMap[playerAtTarget];
       const slotPos = draggingSource.slot.charAt(0); // 'F', 'D', or 'G'
       if (p.pos !== slotPos) {
-        alert(`Cannot place non-${slotPos === 'F' ? 'Forward' : slotPos === 'D' ? 'Defenseman' : 'Goalie'} ${p.name} in slot ${draggingSource.slot}.`);
+        toast(`${slotPos === 'F' ? 'Only forwards fit F slots' : slotPos === 'D' ? 'Only defenders fit D slots' : 'Only goalies fit G slots'}`, { tone: 'error' });
         return;
       }
     }
@@ -596,7 +598,7 @@ export default function Roster({ activeLeagueId }) {
     // Verify target player is not locked
     const targetPlayer = playersMap[playerAtTarget];
     if (isPlayerLocked(targetPlayer)) {
-      alert("Cannot swap: the other player's game has already started.");
+      toast('Locked — game already started', { tone: 'error' });
       return;
     }
 
@@ -628,7 +630,7 @@ export default function Roster({ activeLeagueId }) {
       setDailyLineup({ activeLineup: newActiveLineup, bench: newBench });
     } catch (err) {
       console.error("Failed to save daily lineup:", err);
-      alert(err.message);
+      toast('Lineup not saved. Try again.', { tone: 'error' });
     } finally {
       setIsUpdating(false);
       setDraggingPlayerId(null);

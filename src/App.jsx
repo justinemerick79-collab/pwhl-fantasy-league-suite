@@ -15,9 +15,16 @@ import League from './components/League';
 import DraftRoom from './components/DraftRoom';
 import { useAuth } from './contexts/AuthContext';
 import { useTimeTravel } from './contexts/TimeTravelContext';
+import { useToast, useConfirm } from './contexts/FeedbackContext';
 import { db, functions } from './firebase.js';
 import { collection, query, where, getDocs, doc, getDoc, updateDoc } from 'firebase/firestore';
 import { httpsCallable } from 'firebase/functions';
+
+// 'YYYY-MM-DD' (or ISO) → 'Dec 3'. Noon avoids a UTC-midnight day shift.
+const shortDate = (str) => {
+  const d = new Date(`${String(str).slice(0, 10)}T12:00:00`);
+  return isNaN(d) ? String(str) : d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+};
 
 function App() {
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
@@ -44,6 +51,8 @@ function App() {
   const [showGetStarted, setShowGetStarted] = useState(false);
 
   const { currentUser, isAdmin, logout } = useAuth();
+  const toast = useToast();
+  const confirm = useConfirm();
 
   const { simulationState, leagueSimState, activeSeasonName, setActiveLeagueId: setTimeTravelLeagueId } = useTimeTravel();
   const [isDayAdvancing, setIsDayAdvancing] = useState(false);
@@ -98,7 +107,7 @@ function App() {
       await advanceSimulationDate(getDateStr(baseDate));
     } catch (err) {
       console.error("Failed to advance simulated date:", err);
-      alert("Failed to advance simulated date: " + err.message);
+      toast("Couldn't change the date. Try again.", { tone: 'error' });
     } finally {
       setIsDayAdvancing(false);
     }
@@ -143,14 +152,20 @@ function App() {
       await advanceSimulationDate(weekEndStr);
     } catch (err) {
       console.error("Failed to skip to end of week:", err);
-      alert("Failed to skip to end of week: " + err.message);
+      toast("Couldn't change the date. Try again.", { tone: 'error' });
     } finally {
       setIsSkippingWeek(false);
     }
   };
 
   const handleDeactivateSimulation = async () => {
-    if (!window.confirm("Are you sure you want to deactivate simulation mode? This will delete all generated bot users, remove the simulation league, and reset the simulated date.")) {
+    const ok = await confirm({
+      title: 'End simulation?',
+      body: 'Deletes bots and the test league.',
+      confirmLabel: 'End simulation',
+      tone: 'danger',
+    });
+    if (!ok) {
       return;
     }
     setIsTeardownLoading(true);
@@ -158,7 +173,7 @@ function App() {
       const deactivateSimulationFn = httpsCallable(functions, 'deactivateSimulation');
       const res = await deactivateSimulationFn();
       if (res.data?.success) {
-        alert("Simulation deactivated successfully! Cleaned up sandbox environment.");
+        toast('Simulation ended');
         localStorage.removeItem('pwhl_active_league');
         window.location.reload();
       } else {
@@ -166,7 +181,7 @@ function App() {
       }
     } catch (err) {
       console.error("Simulation teardown failed:", err);
-      alert("Simulation Deactivation Failed:\n" + err.message);
+      toast("Couldn't end the simulation. Try again.", { tone: 'error' });
     } finally {
       setIsTeardownLoading(false);
     }
@@ -178,14 +193,14 @@ function App() {
       const triggerFn = httpsCallable(functions, 'triggerSimulationDailySync');
       const res = await triggerFn({ leagueId: activeLeagueId });
       if (res.data?.success) {
-        alert(`Successfully sync'd game stats for date: ${res.data.dateStr}`);
+        toast(`Stats synced · ${shortDate(res.data.dateStr)}`);
         window.location.reload();
       } else {
         throw new Error(res.data?.error || "Unknown error during daily sync.");
       }
     } catch (err) {
       console.error("Simulation sync failed:", err);
-      alert("Simulation Sync Failed:\n" + err.message);
+      toast('Sync failed. Try again.', { tone: 'error' });
     } finally {
       setIsSyncingStats(false);
     }
@@ -260,7 +275,7 @@ function App() {
       } catch (e) {
         console.error(e);
         if (e.message && e.message.includes("timed out")) {
-          alert(e.message);
+          toast("Can't reach the server. Reload to try again.", { tone: 'error' });
         }
       }
     } else {
@@ -269,7 +284,7 @@ function App() {
       setActiveLeagueData(null);
     }
     setIsSwitchMenuOpen(false);
-  }, [setTimeTravelLeagueId]);
+  }, [setTimeTravelLeagueId, toast]);
 
   const fetchUserLeagues = useCallback(async () => {
     if (!currentUser) {
@@ -307,12 +322,12 @@ function App() {
       console.error("Error loading leagues:", err);
       setLeaguesError(true);
       if (err.message && err.message.includes("timed out")) {
-        alert(err.message);
+        toast("Can't reach the server. Reload to try again.", { tone: 'error' });
       }
     } finally {
       setLoadingLeagues(false);
     }
-  }, [currentUser, activeLeagueId, handleSetActiveLeague]);
+  }, [currentUser, activeLeagueId, handleSetActiveLeague, toast]);
 
   // Sync state to URL changes
   useEffect(() => {
