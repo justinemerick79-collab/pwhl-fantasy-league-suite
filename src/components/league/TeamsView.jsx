@@ -2,7 +2,7 @@ import LeagueTeamsList from '../shared/LeagueTeamsList';
 import { getLeagueStage } from '../../services/leagueStage';
 import InviteCard from './InviteCard';
 
-// League → Teams (before the draft): who has joined, and the invite code for every member while the
+// League info, before the draft: who has joined, and the invite code for every member while the
 // league is filling. Display only: copying is League's handler.
 export default function TeamsView({ leagueData, teams, myUid, inviteCopied, onCopyInvite }) {
   const filling = getLeagueStage(leagueData) === 'filling';

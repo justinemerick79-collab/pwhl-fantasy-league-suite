@@ -1,33 +1,31 @@
-// Tabs that render the League screen; the "League" tab is active for any of them.
-// Home views (in the League segmented control): 'teams' (pre-draft: who has joined), 'standings' and
-// 'transactions' (in season), 'league_menu' (links to the pages below).
-// Pages (opened from the menu, with a back link): League info, Schedule, Activity, Draft recap, LM Tools.
-export const LEAGUE_HOME_TABS = ['teams', 'standings', 'transactions', 'league_menu'];
-export const LEAGUE_PAGE_TABS = ['league_info', 'schedule', 'activity', 'draft_recap', 'manager'];
-export const LEAGUE_TABS = [...LEAGUE_HOME_TABS, ...LEAGUE_PAGE_TABS];
+// League pages, in icon-bar order (CEO, 2026-12-01). The League tab opens on League info; the icon bar
+// (shell/LeagueNav.jsx) switches between the pages. 'transactions' is Moves, 'manager' is LM Tools.
+export const LEAGUE_TABS = ['league_info', 'schedule', 'standings', 'transactions', 'activity', 'draft_recap', 'manager'];
 
-// Where the "League" tab lands for the league's stage.
-export const leagueLandingTab = (preDraft) => (preDraft ? 'teams' : 'standings');
+// Where the "League" tab lands, at every stage.
+export const LEAGUE_LANDING_TAB = 'league_info';
+
+// Pages with nothing to show before the draft.
+const IN_SEASON_ONLY = ['schedule', 'standings', 'transactions', 'activity'];
 
 /**
- * The League menu's links for a stage. Pre-draft there is no schedule or activity yet; the draft recap appears
- * once the draft has started. LM Tools only for the commissioner.
+ * The icon bar's pages for a stage. Before the draft: League info, Draft recap once the draft starts, and LM Tools.
+ * LM Tools only for the commissioner.
  */
-export function leagueMenuLinks({ preDraft, drafting, isCommissioner }) {
-  return [
-    { tab: 'league_info', label: 'League info' },
-    ...(!preDraft ? [{ tab: 'schedule', label: 'Schedule' }, { tab: 'activity', label: 'Activity' }] : []),
-    ...(!preDraft || drafting ? [{ tab: 'draft_recap', label: 'Draft recap' }] : []),
-    ...(isCommissioner ? [{ tab: 'manager', label: 'LM Tools' }] : []),
-  ];
+export function leaguePages({ preDraft, drafting, isCommissioner }) {
+  return LEAGUE_TABS.filter(tab => {
+    if (tab === 'manager') return isCommissioner;
+    if (preDraft && IN_SEASON_ONLY.includes(tab)) return false;
+    if (preDraft && tab === 'draft_recap') return drafting;
+    return true;
+  });
 }
 
-// Pre-draft, the in-season League tabs show Teams instead (derived during render, never stored).
-// 'settings' is the old name of League info (kept so saved URLs still open it).
+// The page to show for a stored tab (derived during render, never stored). Old names ('settings', 'teams',
+// 'league_menu') and pages not available at this stage open League info.
 export function resolveDisplayTab(tab, preDraft, stageKnown, { drafting = false } = {}) {
-  if (tab === 'settings') return 'league_info';
-  if (preDraft && (tab === 'standings' || tab === 'transactions' || tab === 'schedule' || tab === 'activity')) return 'teams';
-  if (preDraft && !drafting && tab === 'draft_recap') return 'teams';
-  if (stageKnown && !preDraft && tab === 'teams') return 'standings';
+  if (tab === 'settings' || tab === 'teams' || tab === 'league_menu') return LEAGUE_LANDING_TAB;
+  if (stageKnown && preDraft && IN_SEASON_ONLY.includes(tab)) return LEAGUE_LANDING_TAB;
+  if (stageKnown && preDraft && !drafting && tab === 'draft_recap') return LEAGUE_LANDING_TAB;
   return tab;
 }
