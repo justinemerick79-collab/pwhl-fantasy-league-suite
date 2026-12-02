@@ -33,6 +33,8 @@ export default function AdminPanel() {
   
   const [syncLog, setSyncLog] = useState('');
   const [isSyncing, setIsSyncing] = useState(false);
+  const [newsLog, setNewsLog] = useState('');
+  const [isRefreshingNews, setIsRefreshingNews] = useState(false);
   
   const [seasons, setSeasons] = useState([]);
   const [syncTargetSeason, setSyncTargetSeason] = useState('all');
@@ -236,6 +238,21 @@ export default function AdminPanel() {
     }
   }
 
+  // Home news (functions/news.js). The server also runs this every 30 minutes.
+  const handleRefreshNews = async () => {
+    setIsRefreshingNews(true);
+    try {
+      const res = await httpsCallable(functions, 'runNewsSync', { timeout: 120000 })();
+      const { added = 0, updated = 0, removed = 0, errors = {} } = res.data || {};
+      const failed = Object.entries(errors).map(([source, msg]) => `${source}: ${msg}`);
+      setNewsLog([`${added} new, ${updated} updated, ${removed} removed.`, ...failed].join('\n'));
+    } catch (err) {
+      setNewsLog(`Error: ${err.message}`);
+    } finally {
+      setIsRefreshingNews(false);
+    }
+  };
+
   const handleExternalSync = async () => {
     setIsProcessing(true);
     setProjectionsLog('Syncing outside-league stats (NCAA, SDHL, Olympics)... about 3 minutes.');
@@ -334,6 +351,18 @@ export default function AdminPanel() {
                 {isSyncing ? 'Syncing…' : 'Sync'}
               </Button>
             </div>
+          </AdminCard>
+
+          <AdminCard
+            title="News"
+            hint="Home news. Refreshes every 30 minutes."
+            log={newsLog}
+            logPlaceholder="No runs yet"
+            logTone={newsLog.startsWith('Error') || newsLog.includes(': ') ? 'danger' : 'neutral'}
+          >
+            <Button onClick={handleRefreshNews} loading={isRefreshingNews} className="self-start">
+              {isRefreshingNews ? 'Refreshing…' : 'Refresh news'}
+            </Button>
           </AdminCard>
 
           <AdminCard title="Active season" hint="Used by all leagues.">

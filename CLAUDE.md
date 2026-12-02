@@ -705,7 +705,7 @@ League info no longer has a My team form. The logo is one field on the team doc:
 
 ### Home news
 
-`functions/news.js` (CEO, 2026-12-02). `newsSyncScheduled` (every 30 min) and the admin `runNewsSync` callable read RSS
+`functions/news.js` (CEO, 2026-12-02). `newsSyncScheduled` (every 30 min) and the admin `runNewsSync` callable (Admin Console → News → Refresh news) read RSS
 feeds and write `news_items/{id}` (id = sha1 of the link): title, link, source, date, image — **never article text**.
 Sources: The IX Sports' PWHL feed (all items) and Daily Faceoff's main feed (only items matching `PWHL_RE`: the league or
 a team name — add a new team there). The PWHL site has no RSS; Google News is not used.
