@@ -56,6 +56,22 @@ These are the rules a review fails on. Each one maps to a real problem in the au
 11. **Fit 375 px with no sideways page scroll.** A wide stats table scrolls inside its own container, with the player column sticky.
 12. **Say it the same way everywhere.** Use the project words (`TEAM_RULES.md` §7) and the UI words in `fantasy-patterns.md`.
 
+## Minimal copy (CEO, 2026-12-01)
+
+The design must make use obvious. Words are the last resort, not the first.
+
+- **No marketing or explainer text in the app.** No taglines, eyebrow labels ("Professional Fantasy Sports
+  Platform"), hero paragraphs, or "This screen lets you…" sentences. The landing screen is the logo, one line at most, and the buttons.
+- **No body paragraphs.** An empty state is a title (≤ 5 words) and one action. A helper line only when the
+  action is not clear without it, ≤ 10 words.
+- **Labels only where needed.** A number in a scoreboard needs no "Score:" label. A column of numbers needs its
+  header. An icon that is not universal (lock, live dot, trade arrows) needs its word or an `aria-label` + tooltip.
+- **No "Label: value" pairs** when the value explains itself (a date, a team name, a record `5-2-1`).
+- **Buttons are verbs, 1–2 words:** Draft, Add, Drop, Save, Trade, Join. Not "Click here to join a league".
+- **Errors and confirms:** say what happened and what to do, ≤ 12 words. No Firebase codes, no apologies.
+- **Explain fantasy terms once, on demand:** a small info button or the first-time empty state — not permanent text.
+- Before adding a sentence, try: a better layout, an icon with label, a default value, or a disabled state with a reason.
+
 ## Taste rules (from the original skill, adjusted)
 
 - **Hierarchy by size, weight and colour — not by more boxes.** Remove a border before you add one.
@@ -76,6 +92,7 @@ UI checklist — pwhl-ui-design
 [ ] Loading, empty, error and read-only states shown
 [ ] Icon buttons labelled; contrast AA; colour not the only signal
 [ ] Fits with 30% longer text (French)
+[ ] No marketing, explainer or body paragraphs; labels only where needed
 [ ] npm run lint still at 7
 ```
 
