@@ -6,7 +6,8 @@
  * name; leagues are created and joined through the `createLeague` / `joinLeague`
  * callables (functions/leagueMembership.js); rosters, picks, waivers and trades
  * change only through the callables in functions/rosterActions.js, which act for
- * the caller and nobody else. Writes go through the real client SDK
+ * the caller and nobody else. `deleteLeague` (commissioner or admin) removes a league
+ * and every subcollection under it. Writes go through the real client SDK
  * as signed-in users, so the rules are what is tested. Fixtures use the Admin SDK.
  *
  *   firebase emulators:exec --only functions,firestore,auth "npx tsx test-league-rules.js"
@@ -193,6 +194,33 @@ try {
   await signInAs("B");
   err = null; try { await svc.joinLeague("AB12CD", uids.B, "Late"); } catch (e) { err = e.message; }
   check(err === "League full.", `full league → "${err}"`);
+
+  console.log("\n10. DELETE LEAGUE (callable)");
+  // Seed one document in every subcollection a league has, so the check proves none is left behind.
+  const subDocs = [
+    `teams/${teamA.id}/daily_lineups/${day}`, "matchups/del-test", "draft/state", "waivers/del-test",
+    "waiver_claims/del-test", "trades/del-test",
+  ];
+  for (const p of subDocs) await adb.doc(`fantasy_leagues/${lg.leagueId}/${p}`).set({ seeded: true });
+  err = await callErr(() => svc.deleteLeague(lg.leagueId)); // signed in as B, a member but not the commissioner
+  check(/commissioner or an admin/i.test(err || ""), `a member who is not the commissioner cannot delete ("${err}")`);
+  check((await adb.doc(`fantasy_leagues/${lg.leagueId}`).get()).exists, "the league is still there after the refused delete");
+  await signInAs("A");
+  await allowed("commissioner deletes the league (server)", () => svc.deleteLeague(lg.leagueId));
+  check(!(await adb.doc(`fantasy_leagues/${lg.leagueId}`).get()).exists, "the league document is gone");
+  const left = [];
+  for (const sub of ["teams", "matchups", "draft", "waivers", "waiver_claims", "trades"]) {
+    const n = (await adb.collection(`fantasy_leagues/${lg.leagueId}/${sub}`).get()).size;
+    if (n) left.push(`${sub}: ${n}`);
+  }
+  const lineupsLeft = (await adb.collection(`fantasy_leagues/${lg.leagueId}/teams/${teamA.id}/daily_lineups`).get()).size;
+  check(left.length === 0 && lineupsLeft === 0, `no subcollection document is left (${left.join(", ") || "none"}; lineups ${lineupsLeft})`);
+  // An admin who is not the commissioner may delete any league.
+  await adb.doc(`users/${uids.C}`).set({ role: "admin", email: USERS.C });
+  await signInAs("C");
+  await allowed("admin deletes another commissioner's league (server)", () => svc.deleteLeague(legacy.id));
+  check(!(await adb.doc(`fantasy_leagues/${legacy.id}`).get()).exists, "the admin-deleted league is gone");
+  await adb.doc(`users/${uids.C}`).delete();
 } catch (e) {
   console.error("Unexpected error:", e);
   failures++;
@@ -202,6 +230,7 @@ try {
   await adb.doc(`pwhl_seasons/${SEASON}`).delete().catch(() => {});
   for (const pid of ["8801", "8802", "8803", "8804", "8805", "8806"]) await adb.doc(`pwhl_players/${SEASON}_${pid}`).delete().catch(() => {});
   await adb.doc("app_settings/active_season").delete().catch(() => {});
+  for (const uid of Object.values(uids)) await adb.doc(`users/${uid}`).delete().catch(() => {});
   for (const uid of Object.values(uids)) await getAdminAuth(adminApp).deleteUser(uid).catch(() => {});
 }
 

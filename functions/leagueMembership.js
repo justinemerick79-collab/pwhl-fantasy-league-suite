@@ -157,6 +157,27 @@ async function joinLeagueForUser(db, uid, data = {}) {
   return { leagueId: leagueRef.id, teamId: teamRef.id, leagueName };
 }
 
+/**
+ * Deletes a league and everything under it: teams (and their daily_lineups), matchups,
+ * draft, waivers, waiver_claims, trades and any other subcollection. Only the league's
+ * commissioner or an admin may do it. A browser delete removed only the league document
+ * and left every subcollection behind.
+ */
+async function deleteLeagueForUser(db, auth, data, { isAdmin }) {
+  const leagueId = typeof data.leagueId === "string" ? data.leagueId.trim() : "";
+  if (!leagueId || leagueId.includes("/")) throw new HttpsError("invalid-argument", "League id is required.");
+  const leagueRef = db.collection("fantasy_leagues").doc(leagueId);
+  const snap = await leagueRef.get();
+  if (!snap.exists) throw new HttpsError("not-found", "League not found.");
+  const league = snap.data();
+  const commissionerId = league.commissionerId || league.ownerId || null;
+  if (commissionerId !== auth.uid && !(await isAdmin(auth))) {
+    throw new HttpsError("permission-denied", "Only the commissioner or an admin can delete this league.");
+  }
+  await db.recursiveDelete(leagueRef);
+  return { leagueId, deleted: true };
+}
+
 function requireSignedIn(request) {
   if (!request.auth) throw new HttpsError("unauthenticated", "Sign in first.");
   return request.auth.uid;
@@ -168,5 +189,6 @@ module.exports = {
   normalizeInviteCode,
   createLeagueForUser,
   joinLeagueForUser,
+  deleteLeagueForUser,
   requireSignedIn,
 };

@@ -104,7 +104,7 @@ Current state when run against the emulator with the repo's own rules:
 | `test-draft-rankings.js` | **passes** |
 | `test-external-sources.js` | **passes** (saved pages in `test-fixtures/external/`; no network) |
 | `test-projections.js` | **passes** |
-| `test-league-rules.js` | **passes** (league read/write rules as real users; create/join callables; old letter codes) |
+| `test-league-rules.js` | **passes** (league read/write rules as real users; create/join/delete callables; old letter codes) |
 
 All twenty pass. Tests that run the real sync must wait for the background `onGameSummaryWritten` writes to
 stop before cleanup (see `test-season-weeks.js`), or leftover players leak into later tests (`test-bot-draft.js`). `test-admin-callables.js` also needs the Functions emulator on port 5001, so start all three
@@ -403,6 +403,9 @@ league). `test-league-rules.js` checks each line below as real signed-in users.
 - **Daily lineups:** the team owner, for today or later (date rule below), and every player in `activeLineup` and
   `bench` must be on the team's `players` (empty slots `''` / `null` allowed). Never deleted from the browser.
 - **draft:** commissioner (start/restart). **matchups, waivers, waiver_claims, trades:** server only.
+- **Delete:** through the `deleteLeague` callable (`functions/leagueMembership.js`, commissioner or admin), which
+  recursively deletes every subcollection. A browser `deleteDoc` on the league removed only the league doc and orphaned
+  teams, lineups, matchups, draft, waivers, claims and trades.
 - A new client write under `fantasy_leagues` must fit one of these rules, or go through a callable. Add a check to
   `test-league-rules.js` for it.
 

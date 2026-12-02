@@ -1,13 +1,14 @@
 import { useState, useEffect, useCallback } from 'react';
 import { db } from '../firebase.js';
-import { doc, getDoc, updateDoc, collection, getDocs, deleteDoc, query, where } from 'firebase/firestore';
+import { doc, getDoc, updateDoc, collection, getDocs, query, where } from 'firebase/firestore';
 import PlayoffBracket from './PlayoffBracket';
 import { useAuth } from '../contexts/AuthContext';
 import { useToast, useConfirm } from '../contexts/FeedbackContext';
 import { userErrorMessage } from '../services/userErrors';
 import { 
-  randomizeDraftOrder, submitTradeProposal, respondToTrade, cancelTradeProposal, cancelWaiverClaim, vetoTrade 
+  randomizeDraftOrder, deleteLeague, submitTradeProposal, respondToTrade, cancelTradeProposal, cancelWaiverClaim, vetoTrade 
 } from '../services/leagueService.js';
+import { loadPlayersById } from '../services/playerLookup.js';
 import { isLeaguePreDraft, leagueMemberIds } from '../services/leagueStatus.js';
 import { EmptyState, ErrorState, SkeletonRows, UpdatingIndicator } from './ui/States';
 import StandingsTable from './league/StandingsTable';
@@ -227,31 +228,22 @@ function LeagueScreen({ activeLeagueId, initialTab, setActiveLeagueId }) {
       const playoffSnap = await getDocs(query(collection(db, `fantasy_leagues/${activeLeagueId}/matchups`), where('isPlayoff', '==', true)));
       setPlayoffMatchups(playoffSnap.docs.map(d => ({ id: d.id, ...d.data() })));
 
-      // Fetch Players dictionary for mapping names in transactions
-      const playersSnap = await getDocs(collection(db, "pwhl_players"));
-      // Player docs carry the PWHL team id, not its code; PWHL team ids are stable across seasons, so map them
-      // through the (small) team list. A player with no team shows the dashed "FA" chip (PwhlTeamLabel).
-      const teamsSnap = await getDocs(collection(db, "pwhl_teams"));
-      const teamCodeById = {};
-      teamsSnap.forEach(tDoc => {
-        const t = tDoc.data();
-        const tid = String(t.id ?? t.team_id ?? tDoc.id.split('_').pop());
-        if (t.code) teamCodeById[tid] = t.code;
-      });
-      const pMap = {};
-      playersSnap.forEach(pDoc => {
-        const pData = pDoc.data();
-        const id = pData.player_id || pData.id || pDoc.id.split('_')[1];
-        if (id) {
-          const teamId = pData.current_team_id ?? pData.team_id;
-          pMap[String(id)] = {
-            id: String(id),
-            name: pData.name || `${pData.first_name || ''} ${pData.last_name || ''}`.trim(),
-            pos: pData.position || 'F',
-            teamCode: pData.team_code || (teamId != null ? teamCodeById[String(teamId)] : '') || 'FA'
-          };
-        }
-      });
+      // Names / positions / PWHL teams for the players this screen shows: rosters (trade builder, stat
+      // corrections), trades and waiver claims. Read by id from the league's season (then any season), never
+      // the whole pwhl_players collection.
+      const loadedTrades = tradesSnap.docs.map(d => d.data());
+      const loadedClaims = claimsSnap.docs.map(d => d.data());
+      const referencedIds = [
+        ...loadedTeams.flatMap(t => t.players || []),
+        ...loadedTrades.flatMap(t => [...(t.proposerSends || []), ...(t.receiverSends || [])]),
+        ...loadedClaims.flatMap(c => [c.playerId, c.dropPlayerId])
+      ];
+      let seasonId = data.season_id;
+      if (seasonId === undefined || seasonId === null || seasonId === '') {
+        const activeSnap = await getDoc(doc(db, 'app_settings', 'active_season'));
+        seasonId = activeSnap.exists() ? activeSnap.data().active_season_id : null;
+      }
+      const pMap = await loadPlayersById(seasonId != null ? String(seasonId) : null, referencedIds);
       setPlayersMap(pMap);
     } catch (err) {
       console.error("Error fetching league details:", err);
@@ -476,8 +468,7 @@ function LeagueScreen({ activeLeagueId, initialTab, setActiveLeagueId }) {
       tone: 'danger'
     })) {
       try {
-        const docRef = doc(db, 'fantasy_leagues', activeLeagueId);
-        await deleteDoc(docRef);
+        await deleteLeague(activeLeagueId);
         toast("League deleted");
         if (setActiveLeagueId) {
           setActiveLeagueId(null, '');
