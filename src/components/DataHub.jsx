@@ -573,6 +573,10 @@ export default function DataHub() {
     return t ? t.team_logo_url || '' : '';
   };
 
+  // Team filter values are the bare feed team id, which is what player, stat and
+  // projection rows store (pwhl_teams doc ids are `<season>_<team>`).
+  const bareTeamId = (t) => String(t.team_id || t.id || '').split('_').pop();
+
   // Player Filtering
   const filteredPlayers = players.filter(p => {
     if (teamFilter !== 'all' && String(p.current_team_id) !== String(teamFilter)) return false;
@@ -878,7 +882,7 @@ export default function DataHub() {
                 </div>
                 <select className="input-field" style={{ width: '180px' }} value={teamFilter} onChange={e => setTeamFilter(e.target.value)}>
                   <option value="all">All Teams</option>
-                  {teams.map(t => <option key={t.id} value={t.id}>{t.city} {t.name}</option>)}
+                  {teams.map(t => <option key={t.id} value={bareTeamId(t)}>{t.city} {t.name}</option>)}
                 </select>
                 <select className="input-field" style={{ width: '160px' }} value={posFilter} onChange={e => setPosFilter(e.target.value)}>
                   <option value="all">All Positions</option>
@@ -1032,7 +1036,7 @@ export default function DataHub() {
                 </div>
                 <select className="input-field" style={{ width: '200px' }} value={teamFilter} onChange={e => setTeamFilter(e.target.value)}>
                   <option value="all">All Teams</option>
-                  {teams.map(t => <option key={t.id} value={t.id}>{t.city} {t.name}</option>)}
+                  {teams.map(t => <option key={t.id} value={bareTeamId(t)}>{t.city} {t.name}</option>)}
                 </select>
               </div>
 
@@ -1092,7 +1096,7 @@ export default function DataHub() {
                 </div>
                 <select className="input-field" style={{ width: '180px' }} value={teamFilter} onChange={e => setTeamFilter(e.target.value)}>
                   <option value="all">All Teams</option>
-                  {teams.map(t => <option key={t.id} value={t.id}>{t.city} {t.name}</option>)}
+                  {teams.map(t => <option key={t.id} value={bareTeamId(t)}>{t.city} {t.name}</option>)}
                 </select>
                 <select className="input-field" style={{ width: '160px' }} value={posFilter} onChange={e => setPosFilter(e.target.value)}>
                   <option value="all">All Positions</option>
@@ -1176,7 +1180,7 @@ export default function DataHub() {
                       <td>{s.end_date || '-'}</td>
                       <td>
                         <span className="badge badge-neutral">
-                          {Array.isArray(s.calendarWeeks) ? `${s.calendarWeeks.length} Weeks` : 'Auto-Generated'}
+                          {Array.isArray(s.weeks) ? `${s.weeks.length} Weeks` : '—'}
                         </span>
                       </td>
                       <td>

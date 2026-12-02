@@ -32,6 +32,7 @@ function App() {
   const [activeLeagueData, setActiveLeagueData] = useState(null);
   const [myLeagues, setMyLeagues] = useState([]);
   const [loadingLeagues, setLoadingLeagues] = useState(false);
+  const [leaguesError, setLeaguesError] = useState(false);
   
   // Dropdown States
   const [isSwitchMenuOpen, setIsSwitchMenuOpen] = useState(false);
@@ -273,9 +274,11 @@ function App() {
   const fetchUserLeagues = useCallback(async () => {
     if (!currentUser) {
       setMyLeagues([]);
+      setLeaguesError(false);
       return;
     }
     setLoadingLeagues(true);
+    setLeaguesError(false);
     try {
       const q = query(collection(db, 'fantasy_leagues'), where('members', 'array-contains', currentUser.uid));
       const snap = await withTimeout(getDocs(q), 5000);
@@ -302,6 +305,7 @@ function App() {
       }
     } catch (err) {
       console.error("Error loading leagues:", err);
+      setLeaguesError(true);
       if (err.message && err.message.includes("timed out")) {
         alert(err.message);
       }
@@ -646,6 +650,16 @@ function App() {
         <div className="px-4 py-16 max-w-3xl mx-auto min-h-[80vh] flex flex-col justify-center select-none">
           {loadingLeagues && !activeLeagueId ? (
             <div className="py-20 text-center text-slate-400 text-xs font-medium tracking-wider animate-pulse">Loading leagues...</div>
+          ) : leaguesError && !activeLeagueId ? (
+            <div className="py-20 text-center">
+              <h2 className="text-lg font-sports font-black text-slate-800">Couldn't load your leagues</h2>
+              <button
+                onClick={fetchUserLeagues}
+                className="mt-4 px-5 py-2 bg-indigo-600 text-white text-xs font-black uppercase tracking-wider rounded-xl hover:bg-indigo-500 shadow-sm cursor-pointer"
+              >
+                Retry
+              </button>
+            </div>
           ) : (
             <GetStarted
               onLeagueReady={handleLeagueReady}

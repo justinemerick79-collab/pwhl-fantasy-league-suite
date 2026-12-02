@@ -50,13 +50,14 @@ export default function AuthModal({ isOpen, onClose, initialMode = 'login' }) {
       onClick={onClose}
     >
       <div 
-        className="w-full max-w-sm bg-white border border-slate-200/80 p-6.5 rounded-2xl shadow-xl relative select-none animate-scale-up text-slate-800"
+        className="w-full max-w-sm bg-white border border-slate-200/80 p-6 rounded-2xl shadow-xl relative select-none animate-scale-up text-slate-800"
         onClick={e => e.stopPropagation()}
       >
         {/* Close Button */}
         <button 
-          className="absolute top-4.5 right-4.5 text-slate-400 hover:text-slate-700 transition-colors cursor-pointer"
+          className="absolute top-4 right-4 text-slate-400 hover:text-slate-700 transition-colors cursor-pointer"
           onClick={onClose}
+          aria-label="Close"
         >
           <X className="w-5 h-5" />
         </button>

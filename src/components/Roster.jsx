@@ -14,6 +14,7 @@ import PlayerCardModal from './PlayerCardModal';
 import { useLiveDay } from '../hooks/useLiveStats';
 import LiveBadge from './LiveBadge';
 import PwhlTeamLabel from './PwhlTeamLabel';
+import { isLeaguePreDraft } from '../services/leagueStatus';
 
 const getActiveStatsText = (player, stats) => {
   if (!stats) return '';
@@ -114,7 +115,11 @@ export default function Roster({ activeLeagueId }) {
   const [dailyLineup, setDailyLineup] = useState({ activeLineup: {}, bench: [] });
   const [pwhlGamesToday, setPwhlGamesToday] = useState([]);
   const [dailyPointsMap, setDailyPointsMap] = useState({});
-  const [lineupLoading, setLineupLoading] = useState(false);
+  // Stamp of the last finished lineup load: { lineupKey: league|team|day, fetchKey: lineupKey|liveVersion }.
+  // Set after the awaits, so "loading" and "updating" are derived, not set in the effect.
+  const [loadedLineup, setLoadedLineup] = useState(null);
+  // True when the season has no week map: no days are shown (week boundaries are never invented).
+  const [scheduleMissing, setScheduleMissing] = useState(false);
 
   // Drag and drop states
   const [draggingPlayerId, setDraggingPlayerId] = useState(null);
@@ -210,18 +215,16 @@ export default function Roster({ activeLeagueId }) {
         }
         setResolvedCurrentWeek(cw);
 
-        let weekStartStr = "2024-01-01";
+        // Week boundaries come only from the season's week map (CLAUDE.md). No map, no days.
         const wk = weeks.find(w => w.week === cw);
-        if (wk) {
-          weekStartStr = wk.start;
-        } else {
-          const baseTime = parseDateStr("2024-01-01").getTime();
-          const weekMs = 7 * 24 * 60 * 60 * 1000;
-          const start = new Date(baseTime + (cw - 1) * weekMs);
-          weekStartStr = getLocalDateStr(start);
+        if (!wk) {
+          setScheduleMissing(true);
+          setWeekDates([]);
+          return;
         }
+        setScheduleMissing(false);
 
-        const weekStart = parseDateStr(weekStartStr.split('T')[0]);
+        const weekStart = parseDateStr(String(wk.start).split('T')[0]);
         weekStart.setHours(12, 0, 0, 0);
         const days = [];
         for (let i = 0; i < 7; i++) {
@@ -244,8 +247,11 @@ export default function Roster({ activeLeagueId }) {
   useEffect(() => {
     if (!activeLeagueId || !leagueData || !selectedDateStr || seasonsLoading || seasonDataLoading) return;
     
+    let cancelled = false;
+    const lineupKey = `${activeLeagueId}|${myTeam?.id || ''}|${selectedDateStr}`;
+    const fetchKey = `${lineupKey}|${liveVersion}`;
+
     async function loadDynamicPlayersAndStats() {
-      setLineupLoading(true);
       try {
         const seasonId = leagueData?.season_id 
           ? String(leagueData.season_id) 
@@ -257,6 +263,7 @@ export default function Roster({ activeLeagueId }) {
           if (!gDateStr) return false;
           return (gDateStr || '').split('T')[0].split(' ')[0] === selectedDateStr;
         });
+        if (cancelled) return;
         setPwhlGamesToday(dailyGames);
         
         // Fetch daily stats and points for the selected date
@@ -276,6 +283,7 @@ export default function Roster({ activeLeagueId }) {
           const result = await fetchDailyPlayerPointsFromSnapshot(seasonId, dayStart, dayEnd, simDate, leagueData?.scoringSettings, activeLeagueId);
           pointsMap = result.pointsMap[selectedDateStr] || {};
           statsMap = result.statsMap[selectedDateStr] || {};
+          if (cancelled) return;
           setDailyPointsMap(pointsMap);
         }
         
@@ -352,16 +360,19 @@ export default function Roster({ activeLeagueId }) {
           };
         });
 
+        if (cancelled) return;
         setPlayersMap(map);
         if (lineup) setDailyLineup(lineup);
       } catch (err) {
         console.error("Error loading dynamic players and stats:", err);
       } finally {
-        setLineupLoading(false);
+        // Stamp in finally so a failed load does not leave the screen loading forever.
+        if (!cancelled) setLoadedLineup({ lineupKey, fetchKey });
       }
     }
     
     loadDynamicPlayersAndStats();
+    return () => { cancelled = true; };
   // myTeam rather than myTeam?.id: the effect also branches on the object
   // itself. It is set by the league-loading effect above, never here, so
   // tracking its identity cannot loop.
@@ -375,7 +386,7 @@ export default function Roster({ activeLeagueId }) {
            skating
         </div>
         <h2 className="text-xl font-sports font-black text-gray-900 tracking-tight">No Active League</h2>
-        <p className="text-xs text-gray-505 mt-2 max-w-sm font-semibold leading-relaxed">
+        <p className="text-xs text-slate-500 mt-2 max-w-sm font-semibold leading-relaxed">
           Unlock your roster deck! Join a league to start drafting or managing your active athletes.
         </p>
       </div>
@@ -397,7 +408,7 @@ export default function Roster({ activeLeagueId }) {
       <div className="min-h-[80vh] flex flex-col items-center justify-center px-6 text-center">
         <div className="text-3xl mb-4">🏒</div>
         <h2 className="text-lg font-sports font-black text-gray-900 leading-tight">No Team Found</h2>
-        <p className="text-xs text-gray-550 mt-2 max-w-xs font-semibold leading-relaxed">
+        <p className="text-xs text-slate-500 mt-2 max-w-xs font-semibold leading-relaxed">
           You are a member of this league but do not own a team sheet. Please contact the commissioner to configure your rosters.
         </p>
       </div>
@@ -409,11 +420,13 @@ export default function Roster({ activeLeagueId }) {
   const dLimit = rosterSettings.defense?.starters ?? 4;
   const gLimit = rosterSettings.goalies?.starters ?? 1;
 
-  const isPending = leagueData && (
-    leagueData.status === 'pending' || 
-    (leagueData.members && leagueData.members.length < leagueData.maxTeams) || 
-    !leagueData.draftDate
-  );
+  const isPending = isLeaguePreDraft(leagueData);
+
+  // First load for this team/day: no rows to show yet. A reload of the same day
+  // (live points update) keeps the rows on screen and shows "Updating".
+  const lineupKey = `${activeLeagueId}|${myTeam?.id || ''}|${selectedDateStr}`;
+  const lineupFirstLoad = !!leagueData && !!selectedDateStr && loadedLineup?.lineupKey !== lineupKey;
+  const lineupUpdating = !lineupFirstLoad && loadedLineup?.fetchKey !== `${lineupKey}|${liveVersion}`;
 
   const simDate = getSimulatedDate();
   const simDateStr = getLocalDateStr(simDate);
@@ -421,7 +434,7 @@ export default function Roster({ activeLeagueId }) {
 
 
   const handlePlayerClick = (p) => {
-    setSelectedCardPlayer(p);
+    setSelectedCardPlayer({ ...p, isUndroppable: (leagueData?.undroppable_players || []).includes(String(p.id)) });
   };
 
   // Lock checking function
@@ -700,7 +713,7 @@ export default function Roster({ activeLeagueId }) {
                       <button 
                         onClick={() => handleMoveToBench(p.id, slot.key)}
                         disabled={isUpdating}
-                        className="px-3 py-1.5 bg-slate-100 border border-slate-200 text-slate-700 hover:border-rose-300 hover:text-rose-600 rounded-xl text-[10px] font-black uppercase tracking-wider transition-all shadow-xs active:scale-95 cursor-pointer"
+                        className="px-3 py-1.5 bg-slate-100 border border-slate-200 text-slate-700 hover:border-rose-300 hover:text-rose-600 rounded-xl text-[10px] font-black uppercase tracking-wider transition-all shadow-sm active:scale-95 cursor-pointer"
                       >
                         Bench
                       </button>
@@ -803,7 +816,7 @@ export default function Roster({ activeLeagueId }) {
                           <button 
                             onClick={() => handleMoveToActive(p.id)}
                             disabled={isUpdating}
-                            className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-[10px] font-black uppercase tracking-wider transition-all shadow-xs active:scale-95 cursor-pointer"
+                            className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-[10px] font-black uppercase tracking-wider transition-all shadow-sm active:scale-95 cursor-pointer"
                           >
                             Activate
                           </button>
@@ -817,7 +830,7 @@ export default function Roster({ activeLeagueId }) {
                               }
                             }} 
                             disabled={isUpdating}
-                            className="px-2.5 py-1.5 bg-slate-50 border border-slate-200 text-slate-700 hover:border-indigo-500 rounded-xl text-[10px] font-black uppercase tracking-wider shadow-xs cursor-pointer"
+                            className="px-2.5 py-1.5 bg-slate-50 border border-slate-200 text-slate-700 hover:border-indigo-500 rounded-xl text-[10px] font-black uppercase tracking-wider shadow-sm cursor-pointer"
                           >
                             <option value="" disabled>Swap with...</option>
                             {positionSlots.map(s => {
@@ -866,7 +879,7 @@ export default function Roster({ activeLeagueId }) {
               setSelectedDateStr(getLocalDateStr(currentD));
             }}
             disabled={resolvedCurrentWeek <= 1}
-            className="px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-xl hover:bg-slate-100 text-[10px] font-black uppercase tracking-wider text-indigo-700 shadow-xs disabled:opacity-40 active:scale-95 transition-all cursor-pointer disabled:cursor-not-allowed flex items-center gap-1"
+            className="px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-xl hover:bg-slate-100 text-[10px] font-black uppercase tracking-wider text-indigo-700 shadow-sm disabled:opacity-40 active:scale-95 transition-all cursor-pointer disabled:cursor-not-allowed flex items-center gap-1"
           >
             <ChevronLeft className="w-3.5 h-3.5" /> Week
           </button>
@@ -880,12 +893,15 @@ export default function Roster({ activeLeagueId }) {
               setSelectedDateStr(getLocalDateStr(currentD));
             }}
             disabled={seasonWeeks.length > 0 && resolvedCurrentWeek >= seasonWeeks.length}
-            className="px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-xl hover:bg-slate-100 text-[10px] font-black uppercase tracking-wider text-indigo-700 shadow-xs disabled:opacity-40 active:scale-95 transition-all cursor-pointer disabled:cursor-not-allowed flex items-center gap-1"
+            className="px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-xl hover:bg-slate-100 text-[10px] font-black uppercase tracking-wider text-indigo-700 shadow-sm disabled:opacity-40 active:scale-95 transition-all cursor-pointer disabled:cursor-not-allowed flex items-center gap-1"
           >
             Week <ChevronRight className="w-3.5 h-3.5" />
           </button>
         </div>
         
+        {scheduleMissing ? (
+          <p className="text-xs text-slate-500 font-medium text-center py-3">No schedule yet</p>
+        ) : (
         <div className="flex gap-2.5 overflow-x-auto pb-2 pt-1 px-1 scrollbar-none snap-x select-none">
           {weekDates.map(day => {
             const isSelected = day.dateStr === selectedDateStr;
@@ -913,6 +929,7 @@ export default function Roster({ activeLeagueId }) {
             );
           })}
         </div>
+        )}
       </div>
 
       {isReadOnly && (
@@ -927,7 +944,7 @@ export default function Roster({ activeLeagueId }) {
         </div>
       )}
 
-      {lineupLoading ? (
+      {lineupFirstLoad ? (
         <div className="min-h-[40vh] flex items-center justify-center">
           <div className="text-xs font-black tracking-widest text-slate-400 uppercase animate-pulse">Syncing Daily Lineup...</div>
         </div>
@@ -935,6 +952,7 @@ export default function Roster({ activeLeagueId }) {
         <div className={`${isPending ? 'blur-[1.5px] opacity-45 pointer-events-none' : ''} transition-all duration-300`}>
           <h3 className="text-xs font-bold text-slate-700 mb-3 flex items-center gap-2">
             <Activity className="w-3.5 h-3.5 text-slate-500" /> Active Starters for {selectedDateStr}
+            {lineupUpdating && <span className="text-[11px] font-medium text-slate-400 animate-pulse">Updating</span>}
           </h3>
           {renderActiveRosterTable()}
 

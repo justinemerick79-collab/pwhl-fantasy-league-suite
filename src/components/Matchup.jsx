@@ -12,6 +12,7 @@ import MatchupResultModal from './MatchupResultModal';
 import { track } from '../services/analytics';
 import { useLiveDay, useLiveGames } from '../hooks/useLiveStats';
 import LiveBadge from './LiveBadge';
+import { isLeaguePreDraft, leagueMemberIds } from '../services/leagueStatus';
 
 const getActiveStatsText = (player, stats) => {
   if (!stats) return '';
@@ -211,24 +212,13 @@ export default function Matchup({ activeLeagueId, setCurrentTab }) {
     if (activeLeagueId && leagueLoaded) track('matchup_view', { league_id: activeLeagueId, week: resolvedCurrentWeek });
   }, [activeLeagueId, leagueLoaded, resolvedCurrentWeek]);
 
+  // Week boundaries come only from the season's week map. No map, no bounds:
+  // never invent dates (CLAUDE.md, "Week boundaries come from the season document").
   const matchupWeekBounds = useMemo(() => {
-    let weekStartStr = "2024-01-01";
-    let weekEndStr = "2024-01-07";
-    
-    if (seasonWeeks && seasonWeeks.length > 0) {
-      const wk = seasonWeeks.find(w => w.week === resolvedCurrentWeek);
-      if (wk) {
-        weekStartStr = getPSTDateStr(wk.start);
-        weekEndStr = getPSTDateStr(wk.end);
-      }
-    } else {
-      const baseTime = parseDateStr("2024-01-01").getTime();
-      const weekMs = 7 * 24 * 60 * 60 * 1000;
-      const start = new Date(baseTime + (resolvedCurrentWeek - 1) * weekMs);
-      const end = new Date(baseTime + resolvedCurrentWeek * weekMs - 1000);
-      weekStartStr = getLocalDateStr(start);
-      weekEndStr = getLocalDateStr(end);
-    }
+    const wk = (seasonWeeks || []).find(w => w.week === resolvedCurrentWeek);
+    if (!wk) return null;
+    const weekStartStr = getPSTDateStr(wk.start);
+    const weekEndStr = getPSTDateStr(wk.end);
 
     const s = parseDateStr(weekStartStr);
     s.setHours(0, 0, 0, 0);
@@ -255,17 +245,11 @@ export default function Matchup({ activeLeagueId, setCurrentTab }) {
         };
       }
     }
-    
-    const baseTime = new Date("2024-01-01T03:00:00-08:00").getTime();
-    const weekMs = 7 * 24 * 60 * 60 * 1000;
-    const start = new Date(baseTime + (resolvedCurrentWeek - 1) * weekMs);
-    const end = new Date(baseTime + resolvedCurrentWeek * weekMs - 1000);
-    const options = { month: 'short', day: 'numeric' };
-    return {
-      isOffWeek: false,
-      weekDateRange: `${start.toLocaleDateString('en-US', options)} - ${end.toLocaleDateString('en-US', options)}`
-    };
-  }, [leagueData, seasonWeeks, resolvedCurrentWeek]);
+
+    // No week map (or this week is not in it): say so, never show invented dates.
+    if (seasonsLoading || seasonDataLoading) return { isOffWeek: false, weekDateRange: '' };
+    return { isOffWeek: false, weekDateRange: 'No schedule yet' };
+  }, [leagueData, seasonWeeks, resolvedCurrentWeek, seasonsLoading, seasonDataLoading]);
 
   // Compute full season bounds (first week start to last week end)
   const seasonBounds = useMemo(() => {
@@ -321,10 +305,6 @@ export default function Matchup({ activeLeagueId, setCurrentTab }) {
     return teams.find(t => t.ownerId === currentUser?.uid) || { teamName: "My Team", avatar: "🏒" };
   }, [teams, currentUser?.uid]);
 
-  const oppTeam = useMemo(() => {
-    return teams.find(t => t.ownerId !== currentUser?.uid) || { teamName: "Waiting for Opponent", avatar: "🥅" };
-  }, [teams, currentUser?.uid]);
-
   const myTeamMatchup = useMemo(() => {
     if (!myTeam) return null;
     return weeklyMatchups.find(m => m.homeTeamId === myTeam.id || m.awayTeamId === myTeam.id) || null;
@@ -333,9 +313,20 @@ export default function Matchup({ activeLeagueId, setCurrentTab }) {
   const isHome = myTeam && myTeamMatchup && myTeam.id === myTeamMatchup.homeTeamId;
 
   const oppTeamId = myTeamMatchup ? (isHome ? myTeamMatchup.awayTeamId : myTeamMatchup.homeTeamId) : null;
+  // Only the opponent named by my matchup doc. With no matchup there is no
+  // opponent: never stand in another team (bye, eliminated, between weeks).
   const resolvedOppTeam = useMemo(() => {
-    return teams.find(t => t.id === oppTeamId) || oppTeam;
-  }, [teams, oppTeamId, oppTeam]);
+    if (!oppTeamId) return null;
+    return teams.find(t => t.id === oppTeamId) || null;
+  }, [teams, oppTeamId]);
+
+  // Opponent of the completed matchup shown in the result modal (last week's,
+  // which is not necessarily this week's opponent).
+  const completedOppTeam = useMemo(() => {
+    if (!completedMatchup || !myTeam?.id) return null;
+    const id = completedMatchup.homeTeamId === myTeam.id ? completedMatchup.awayTeamId : completedMatchup.homeTeamId;
+    return teams.find(t => t.id === id) || null;
+  }, [completedMatchup, myTeam, teams]);
 
   const myScoreCalc = isHome ? homeScoreCalc : awayScoreCalc;
   const oppScoreCalc = isHome ? awayScoreCalc : homeScoreCalc;
@@ -398,7 +389,10 @@ export default function Matchup({ activeLeagueId, setCurrentTab }) {
         ]);
 
         const allMatchups = matchupsSnap.docs.map(d => ({ id: d.id, ...d.data() }));
-        const filtered = allMatchups.filter(m => m.week === resolvedCurrentWeek);
+        // A multi-week playoff round is stored under its last week; roundWeeks
+        // lists every week it covers.
+        const filtered = allMatchups.filter(m => m.week === resolvedCurrentWeek ||
+          (Array.isArray(m.roundWeeks) && m.roundWeeks.includes(resolvedCurrentWeek)));
         setWeeklyMatchups(filtered);
 
         // Process lineups
@@ -419,15 +413,15 @@ export default function Matchup({ activeLeagueId, setCurrentTab }) {
         setAwayLineupsState(awayLineups);
 
         // Fetch points and calculate
-        if (!myTeam?.id || !oppTeamId || !selectedMatchupDate) return;
+        if (!myTeam?.id || !oppTeamId || !selectedMatchupDate || !matchupWeekBounds) return;
         const { fetchDailyPlayerPointsFromSnapshot } = await import('../services/statsEngine');
         const simDate = getSimulatedDate();
         const resolvedSeasonId = leagueData?.season_id 
           ? String(leagueData.season_id) 
           : (activeSeasonId ? String(activeSeasonId) : '5');
 
-        const weekStart = matchupWeekBounds.start || parseDateStr("2024-01-01");
-        const weekEnd = matchupWeekBounds.end || parseDateStr("2024-01-07");
+        const weekStart = matchupWeekBounds.start;
+        const weekEnd = matchupWeekBounds.end;
 
         const { pointsMap, statsMap } = await fetchDailyPlayerPointsFromSnapshot(resolvedSeasonId, weekStart, weekEnd, simDate, leagueData?.scoringSettings, activeLeagueId);
         
@@ -611,11 +605,10 @@ export default function Matchup({ activeLeagueId, setCurrentTab }) {
     );
   }
 
-  const isPending = leagueData && (
-    leagueData.status === 'pending' || 
-    (leagueData.members && leagueData.members.length < leagueData.maxTeams) || 
-    !leagueData.draftDate
-  );
+  // Pre-draft = the league's status, not a guess from member count or draftDate
+  // (a drafted league with no draftDate must still show its matchup).
+  const isPending = isLeaguePreDraft(leagueData);
+  const memberCount = leagueMemberIds(leagueData).length;
   const isDrafting = leagueData?.status === 'drafting';
   const isCommissioner = leagueData && currentUser && currentUser.uid === leagueData.ownerId;
   const hasDraftDate = leagueData && !!leagueData.draftDate;
@@ -624,9 +617,20 @@ export default function Matchup({ activeLeagueId, setCurrentTab }) {
   const isDraftImminent = hasDraftDate && (timeLeft.totalMs <= 60 * 60 * 1000);
   
   // Factual check if the league is full or waiting for teams
-  const isFull = leagueData && leagueData.members && (leagueData.members.length >= leagueData.maxTeams);
+  const isFull = Boolean(leagueData) && memberCount >= leagueData.maxTeams;
 
-  const currentWeek = leagueData?.currentWeek || 1;
+  // No-matchup state (MU-01): eliminated, bye, or simply no matchup this week.
+  const hasMatchup = Boolean(myTeamMatchup && resolvedOppTeam);
+  const playoffState = leagueData?.playoffs;
+  const isEliminated = Boolean(myTeam?.id && Array.isArray(playoffState?.alive) && !playoffState.alive.includes(myTeam.id));
+  const isPlayoffBye = Boolean(myTeam?.id && Array.isArray(playoffState?.byes) && playoffState.byes.includes(myTeam.id));
+  const othersPlayThisWeek = weeklyMatchups.length > 0;
+  const noMatchupTitle = isEliminated
+    ? 'Eliminated'
+    : (isPlayoffBye || othersPlayThisWeek ? 'Bye week' : 'No matchup this week');
+
+  // The header badge is today's live status; show it only when today is the day viewed.
+  const isViewingToday = !selectedMatchupDate || getPSTDateStr(selectedMatchupDate) === todayStr;
 
   const buildStartingLineups = () => {
     if (!myTeam || !resolvedOppTeam || !selectedMatchupDate) return [];
@@ -763,9 +767,9 @@ export default function Matchup({ activeLeagueId, setCurrentTab }) {
       <div className="flex justify-between items-end mb-6 border-b pb-4" style={{ borderColor: 'var(--border-primary)' }}>
         <div>
           <h1 className="font-sports text-2xl font-bold tracking-tight text-slate-800">
-            Week {currentWeek} Matchup
+            Week {resolvedCurrentWeek} Matchup
           </h1>
-          <p className="text-xs text-slate-500 font-medium mt-0.5 flex items-center gap-2 flex-wrap">{weekDateRange} <LiveBadge liveDay={liveDay} /></p>
+          <p className="text-xs text-slate-500 font-medium mt-0.5 flex items-center gap-2 flex-wrap">{weekDateRange} {isViewingToday && <LiveBadge liveDay={liveDay} />}</p>
         </div>
         {matchupsRefreshing && (
           <div className="flex items-center gap-2 text-slate-400 animate-fade-in">
@@ -789,13 +793,13 @@ export default function Matchup({ activeLeagueId, setCurrentTab }) {
                 <div>
                   <h2 className="font-sports text-xl font-black text-slate-900 leading-tight">Waiting for League to Fill</h2>
                   <p className="text-xs text-slate-500 font-medium mt-1">
-                    Franchise Recruitment: {leagueData.members.length} of {leagueData.maxTeams} teams joined
+                    Franchise Recruitment: {memberCount} of {leagueData.maxTeams} teams joined
                   </p>
                 </div>
               </div>
 
               {/* Invite Code Panel */}
-              <div className="flex items-center gap-3 bg-slate-50 border border-slate-200 px-4 py-2.5 rounded-xl shadow-xs">
+              <div className="flex items-center gap-3 bg-slate-50 border border-slate-200 px-4 py-2.5 rounded-xl shadow-sm">
                 <span className="text-[10px] font-black text-slate-500 uppercase tracking-widest px-1">Invite Code:</span>
                 <span className="text-sm font-black tracking-widest text-indigo-700">{leagueData.inviteCode}</span>
                 <button 
@@ -924,7 +928,7 @@ export default function Matchup({ activeLeagueId, setCurrentTab }) {
 
               <button
                 onClick={() => setIsDraftDetailsOpen(true)}
-                className="px-8 py-4.5 bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-500 hover:to-violet-500 text-white rounded-2xl text-xs font-black uppercase tracking-wider shadow-xl shadow-indigo-600/30 active:scale-95 transition-transform animate-pulse cursor-pointer"
+                className="px-8 py-4 bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-500 hover:to-violet-500 text-white rounded-2xl text-xs font-black uppercase tracking-wider shadow-xl shadow-indigo-600/30 active:scale-95 transition-transform animate-pulse cursor-pointer"
               >
                 ENTER DRAFT
               </button>
@@ -948,7 +952,7 @@ export default function Matchup({ activeLeagueId, setCurrentTab }) {
 
               <button
                 onClick={() => setCurrentTab('draft_room')}
-                className="px-8 py-4.5 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white rounded-2xl text-xs font-black uppercase tracking-wider shadow-xl shadow-emerald-600/30 active:scale-95 transition-transform animate-pulse cursor-pointer"
+                className="px-8 py-4 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white rounded-2xl text-xs font-black uppercase tracking-wider shadow-xl shadow-emerald-600/30 active:scale-95 transition-transform animate-pulse cursor-pointer"
               >
                 ENTER DRAFT ROOM
               </button>
@@ -1006,10 +1010,10 @@ export default function Matchup({ activeLeagueId, setCurrentTab }) {
               <div>
                 <label className="text-[10px] font-black text-slate-500 uppercase tracking-widest block mb-2">Locked Snake Draft Order</label>
                 <div className="space-y-2 border border-slate-200 rounded-xl p-4 bg-slate-50/50">
-                  {(leagueData.draftOrder || leagueData.members || []).map((uid, idx) => {
+                  {(leagueData.draftOrder || leagueMemberIds(leagueData)).map((uid, idx) => {
                     const team = teams.find(t => t.ownerId === uid);
                     return (
-                      <div key={uid} className="flex items-center justify-between bg-white border border-slate-200 p-2.5 rounded-xl shadow-xs">
+                      <div key={uid} className="flex items-center justify-between bg-white border border-slate-200 p-2.5 rounded-xl shadow-sm">
                         <div className="flex items-center gap-3">
                           <span className="w-5 h-5 rounded-md bg-indigo-50 border border-indigo-200 flex items-center justify-center text-[9px] font-black text-indigo-700">
                             {idx + 1}
@@ -1094,11 +1098,21 @@ export default function Matchup({ activeLeagueId, setCurrentTab }) {
         
         <div className="flex flex-col gap-6">
           
+          {!hasMatchup ? (
+          <div className="bg-white border border-slate-200/80 rounded-2xl p-8 shadow-sm flex flex-col items-center justify-center text-center gap-3">
+            <div className="w-14 h-14 rounded-2xl bg-slate-100 border border-slate-200 flex items-center justify-center text-slate-500">
+              {isEliminated ? <Trophy className="w-7 h-7" /> : <Moon className="w-7 h-7" />}
+            </div>
+            <h2 className="font-sports text-xl font-black text-slate-900 leading-tight">
+              {matchupsRefreshing && loadedMatchupKey === null ? 'Loading...' : noMatchupTitle}
+            </h2>
+          </div>
+          ) : (
           <div className="bg-white border border-slate-200/80 rounded-2xl p-8 shadow-sm relative overflow-hidden">
             <div className="flex justify-between items-center max-w-4xl mx-auto">
               {/* Team A */}
               <div className="text-center w-[40%] flex flex-col items-center">
-                <div className="w-20 h-20 rounded-2xl bg-indigo-50 border border-indigo-200 flex items-center justify-center text-2xl font-black text-indigo-700 shadow-xs">
+                <div className="w-20 h-20 rounded-2xl bg-indigo-50 border border-indigo-200 flex items-center justify-center text-2xl font-black text-indigo-700 shadow-sm">
                   {myTeam.teamName ? myTeam.teamName.slice(0, 2).toUpperCase() : 'MY'}
                 </div>
                 <h3 className="text-sm font-black text-slate-900 mt-4 truncate w-full">{myTeam.teamName}</h3>
@@ -1110,14 +1124,14 @@ export default function Matchup({ activeLeagueId, setCurrentTab }) {
               {/* VS Score Counter */}
               <div className="flex flex-col items-center justify-center w-[20%]">
                 <div className="text-[12px] font-black text-slate-400 tracking-widest uppercase mb-2">VS</div>
-                <div className="px-3 py-1.5 rounded-xl bg-slate-100 border border-slate-200 text-xs font-black text-slate-800 shadow-xs">
+                <div className="px-3 py-1.5 rounded-xl bg-slate-100 border border-slate-200 text-xs font-black text-slate-800 shadow-sm">
                   {myTeam ? `${myTeam.wins || 0}-${myTeam.losses || 0}-${myTeam.ties || 0}` : "0-0"}
                 </div>
               </div>
 
               {/* Team B */}
               <div className="text-center w-[40%] flex flex-col items-center">
-                <div className="w-20 h-20 rounded-2xl bg-slate-100 border border-slate-200 flex items-center justify-center text-2xl font-black text-slate-700 shadow-xs">
+                <div className="w-20 h-20 rounded-2xl bg-slate-100 border border-slate-200 flex items-center justify-center text-2xl font-black text-slate-700 shadow-sm">
                   {resolvedOppTeam.teamName ? resolvedOppTeam.teamName.slice(0, 2).toUpperCase() : 'OP'}
                 </div>
                 <h3 className="text-sm font-black text-slate-900 mt-4 truncate w-full">{resolvedOppTeam.teamName}</h3>
@@ -1127,6 +1141,7 @@ export default function Matchup({ activeLeagueId, setCurrentTab }) {
               </div>
             </div>
           </div>
+          )}
 
           <div className="bg-white border border-slate-200/80 rounded-2xl p-3 shadow-sm flex items-center justify-between">
             <button
@@ -1159,6 +1174,7 @@ export default function Matchup({ activeLeagueId, setCurrentTab }) {
             </button>
           </div>
 
+          {hasMatchup && (
           <div className="bg-white border border-slate-200/80 rounded-2xl p-6 shadow-sm overflow-hidden">
             <div className="space-y-3">
               <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 flex justify-between text-[10px] font-black uppercase text-slate-500 tracking-widest px-6">
@@ -1193,7 +1209,7 @@ export default function Matchup({ activeLeagueId, setCurrentTab }) {
                   };
 
                   return (
-                    <div key={idx} className="bg-slate-50 border border-slate-200 rounded-xl p-4 flex justify-between items-center text-xs shadow-xs hover:border-slate-300 transition-all">
+                    <div key={idx} className="bg-slate-50 border border-slate-200 rounded-xl p-4 flex justify-between items-center text-xs shadow-sm hover:border-slate-300 transition-all">
                       <div className="w-[45%] flex gap-3 min-w-0 pr-2">
                         {myP ? (
                           <>
@@ -1247,13 +1263,14 @@ export default function Matchup({ activeLeagueId, setCurrentTab }) {
                   );
                 })
               ) : (
-                <div className="text-center py-16 px-4 text-xs font-bold text-slate-400 italic border border-dashed border-slate-200 rounded-2xl bg-slate-50 shadow-xs flex flex-col items-center justify-center gap-2">
+                <div className="text-center py-16 px-4 text-xs font-bold text-slate-400 italic border border-dashed border-slate-200 rounded-2xl bg-slate-50 shadow-sm flex flex-col items-center justify-center gap-2">
                   <Users className="w-8 h-8 text-slate-400 mb-2" />
                   <span>No active rosters. Comparisons will sync post-draft.</span>
                 </div>
               )}
             </div>
           </div>
+          )}
 
           <div className="bg-white border border-slate-200/80 rounded-2xl p-6 shadow-sm overflow-hidden mb-12">
             <h3 className="text-xs font-black uppercase tracking-wider text-slate-500 mb-5 flex items-center gap-2 px-2">
@@ -1356,7 +1373,7 @@ export default function Matchup({ activeLeagueId, setCurrentTab }) {
         onClose={() => setShowResultModal(false)} 
         matchup={completedMatchup} 
         myTeam={myTeam} 
-        oppTeam={resolvedOppTeam} 
+        oppTeam={completedOppTeam} 
         weekNum={resolvedCurrentWeek - 1} 
         isByeWeek={isCompletedWeekBye}
       />
