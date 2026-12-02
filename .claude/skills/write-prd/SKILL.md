@@ -1,6 +1,6 @@
 ---
 name: write-prd
-description: Write a PWHL Fantasy product requirements document (PRD) for one feature and put it in Google Drive (02 Product Specs), then open the matching GitHub issues. Use when a feature is approved for work and needs a spec.
+description: Write a Jailbreak Fantasy Hockey product requirements document (PRD) for one feature and put it in Google Drive (02 Product Specs), then open the matching GitHub issues. Use when a feature is approved for work and needs a spec.
 ---
 
 # Write a PRD

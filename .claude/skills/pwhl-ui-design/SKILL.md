@@ -1,9 +1,9 @@
 ---
 name: pwhl-ui-design
-description: Design, build or review PWHL Fantasy screens and components so they look professional and consistent on a phone first — mobile web now, iOS and Android (Capacitor) later. Use for any change to JSX or CSS in src/, a new screen, a redesign, a UI or accessibility review, an empty/loading/error state, or when someone says a screen "looks bad", "feels cluttered" or "doesn't work on my phone". Covers PWHL Fantasy's design tokens, its fantasy-hockey patterns (matchup, roster, draft room, live scoring, waivers, trades) and the native-app constraints.
+description: Design, build or review Jailbreak Fantasy Hockey screens and components so they look professional and consistent on a phone first — mobile web now, iOS and Android (Capacitor) later. Use for any change to JSX or CSS in src/, a new screen, a redesign, a UI or accessibility review, an empty/loading/error state, or when someone says a screen "looks bad", "feels cluttered" or "doesn't work on my phone". Covers Jailbreak Fantasy Hockey's design tokens, its fantasy-hockey patterns (matchup, roster, draft room, live scoring, waivers, trades) and the native-app constraints.
 ---
 
-# PWHL Fantasy UI design
+# Jailbreak Fantasy Hockey UI design
 
 Started from the open `mobile-app-ui-design` skill (ceorkm, 2026-10). This version keeps its general rules and
 adds the rules of this app: its tokens, its screens, its users and its path to the app stores.

@@ -4,10 +4,15 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project
 
-PWHL fantasy hockey league suite — a React + Vite SPA on Firebase (Firestore, Auth, Cloud Functions, Hosting).
-Firebase project: `pwhl-fantasy-mobile-26`. Live at https://pwhl-fantasy-mobile-26.web.app.
+**Jailbreak Fantasy Hockey** — fantasy hockey for the PWHL. A React + Vite SPA on Firebase (Firestore, Auth,
+Cloud Functions, Hosting). Firebase project: `pwhl-fantasy-mobile-26`. Live at https://pwhl-fantasy-mobile-26.web.app.
 
-Note `package.json` is still named `temp_web` and `README.md` is the stock Vite template; neither reflects the project.
+**Naming (CEO, 2026-12-01).** The app was renamed from "PWHL Fantasy" to **Jailbreak Fantasy Hockey** (short:
+**Jailbreak**). Use that name for the product everywhere. "PWHL" now means only the real league — its players,
+teams, games and data feed — so do not rename `pwhl_*` collections, `pwhlService`, `PwhlTeamLabel` or similar.
+Infrastructure names keep the old name and cannot simply change: the Firebase project id, the Hosting URL, the
+GitHub repository `pwhl-fantasy-league-suite`, the IndexedDB names in `src/main.jsx`, and the Drive root folder.
+Logo and icons live in `public/brand/` (plus `public/apple-touch-icon.png`); the source art is the CEO's upload.
 
 ## AI team
 
