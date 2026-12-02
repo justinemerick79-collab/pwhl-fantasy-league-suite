@@ -152,11 +152,11 @@ Found during the audit. These give managers wrong information or break flows, wh
 
 ### 8 · League (L) — [#80](https://github.com/justinemerick79-collab/pwhl-fantasy-league-suite/issues/80)
 
-- [ ] LM Toolset ordered by stage (invite first while filling), rules form grouped, 16 px inputs, negative scoring input — LG-02, LG-10–LG-12, LG-16, LG-24, LG-25
-- [ ] `TradeCard` + `TradeBuilder` sheet; confirm accept/reject/cancel/veto — LG-03, LG-13–LG-15, LG-31
-- [ ] `StandingsTable` with my row + playoff line — LG-17
-- [ ] Moves tab order; claims as player rows; corrections feed — LG-30, LG-32, SC-01–SC-04
-- [ ] Replace 29 dialogs (LG-04), tokens, emoji, copy — LG-06, LG-07, LG-09, LG-18–LG-23, LG-29, LG-33, LG-35
+- [x] LM Toolset ordered by stage (invite first while filling), rules form grouped, 16 px inputs, negative scoring input — LG-02, LG-10–LG-12, LG-16, LG-24, LG-25
+- [x] `TradeCard` + `TradeBuilder` sheet; confirm accept/reject/cancel/veto — LG-03, LG-13–LG-15, LG-31
+- [x] `StandingsTable` with my row + playoff line — LG-17
+- [x] Moves tab order; claims as player rows; corrections feed — LG-30, LG-32, SC-01–SC-04
+- [x] Replace 29 dialogs (LG-04), tokens, emoji, copy — LG-06, LG-07, LG-09, LG-18–LG-23, LG-29, LG-33, LG-35 (LG-27 email toggle left as is: CEO decision pending)
 
 ### 9 · Admin console + Data Hub (M, last) — [#81](https://github.com/justinemerick79-collab/pwhl-fantasy-league-suite/issues/81)
 
