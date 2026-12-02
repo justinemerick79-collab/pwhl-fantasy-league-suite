@@ -77,7 +77,7 @@ Every package: follow the skill, paste its PR checklist, check at 375 px in the 
 Found during the audit. These give managers wrong information or break flows, whatever the styling.
 
 - [ ] **MU-01** Matchup shows **any other team** as your opponent when you have no matchup (bye, eliminated, pre-season). Confirmed in code.
-- [ ] **MU-02 / MU-03** "Proj Weekly" is `score × 1.15` and "Win Probability" is a share of points — invented numbers. Delete. Confirmed.
+- [x] **MU-02 / MU-03** "Proj Weekly" (`score × 1.15`) and "Win Probability" (a share of points) were invented numbers. **Removed** (CEO, 2026-12-01).
 - [ ] **MU-04** Week title uses `currentWeek`, not the week being viewed.
 - [ ] **MU-05** Result modal pairs last week's score with this week's opponent.
 - [ ] **MU-06** Waiting-for-teams card crashes on leagues with only legacy `userIds`.
@@ -174,7 +174,7 @@ Found during the audit. These give managers wrong information or break flows, wh
 
 | # | Decision | Recommendation |
 |---|---|---|
-| 1 | Remove "Proj Weekly" and "Win Probability" from Matchup (they are invented numbers) | **Remove now**; bring back only from real projections |
+| 1 | Remove "Proj Weekly" and "Win Probability" from Matchup (they are invented numbers) | **Decided (CEO, 2026-12-01): removed.** Bring back only from real projections |
 | 2 | Hide the "Email all managers when trade accepted" setting (nothing sends it) | **Hide** until built |
 | 3 | App mark (Open decision 4) — blocks the splash, favicon and app icon | Decide before package 3 ships |
 | 4 | Bottom tabs: Matchup · Roster · Players · League · More | Approve as the mobile navigation |
