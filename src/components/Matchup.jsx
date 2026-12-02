@@ -628,13 +628,6 @@ export default function Matchup({ activeLeagueId, setCurrentTab }) {
 
   const currentWeek = leagueData?.currentWeek || 1;
 
-  let winProb = 50;
-  if (myTeamMatchup && (myScoreCalc > 0 || oppScoreCalc > 0)) {
-    winProb = Math.round((myScoreCalc / (myScoreCalc + oppScoreCalc)) * 100);
-    if (winProb < 5) winProb = 5;
-    if (winProb > 95) winProb = 95;
-  }
-
   const buildStartingLineups = () => {
     if (!myTeam || !resolvedOppTeam || !selectedMatchupDate) return [];
     
@@ -767,7 +760,7 @@ export default function Matchup({ activeLeagueId, setCurrentTab }) {
     <div className="relative font-sans select-none antialiased text-slate-800">
       
       {/* ── HEADER ── */}
-      <div className="flex justify-between items-end mb-6 border-b pb-4" style={{ borderColor: '#E5E5E3' }}>
+      <div className="flex justify-between items-end mb-6 border-b pb-4" style={{ borderColor: 'var(--border-primary)' }}>
         <div>
           <h1 className="font-sports text-2xl font-bold tracking-tight text-slate-800">
             Week {currentWeek} Matchup
@@ -1112,9 +1105,6 @@ export default function Matchup({ activeLeagueId, setCurrentTab }) {
                 <p className="text-[10px] text-indigo-600 font-bold mt-0.5 uppercase tracking-widest">You</p>
                 
                 <p className="text-4xl font-black text-slate-900 mt-4 tracking-tight">{myScoreCalc.toFixed(1)}</p>
-                <p className="text-[10px] text-slate-500 font-black uppercase tracking-wider mt-1">
-                  Proj Weekly: {myTeamMatchup ? (myScoreCalc * 1.15).toFixed(1) : '0.0'}
-                </p>
               </div>
 
               {/* VS Score Counter */}
@@ -1134,20 +1124,6 @@ export default function Matchup({ activeLeagueId, setCurrentTab }) {
                 <p className="text-[10px] text-slate-500 font-bold mt-0.5 uppercase tracking-widest">Opponent</p>
                 
                 <p className="text-4xl font-black text-slate-900 mt-4 tracking-tight">{oppScoreCalc.toFixed(1)}</p>
-                <p className="text-[10px] text-slate-500 font-black uppercase tracking-wider mt-1">
-                  Proj Weekly: {myTeamMatchup ? (oppScoreCalc * 1.15).toFixed(1) : '0.0'}
-                </p>
-              </div>
-            </div>
-
-            <div className="mt-8 pt-6 border-t border-slate-100 max-w-4xl mx-auto">
-              <div className="flex justify-between text-xs text-slate-500 font-semibold tracking-wider mb-2">
-                <span>Win Probability</span>
-                <span className="text-slate-700 font-bold">{winProb}% {myTeam.teamName.split(' ').pop()}</span>
-              </div>
-              <div className="h-2 rounded-lg bg-slate-100 overflow-hidden flex border" style={{ borderColor: '#E5E5E3' }}>
-                <div className="h-full bg-slate-600" style={{ width: `${winProb}%` }}></div>
-                <div className="h-full bg-slate-200" style={{ width: `${100 - winProb}%` }}></div>
               </div>
             </div>
           </div>
@@ -1317,7 +1293,7 @@ export default function Matchup({ activeLeagueId, setCurrentTab }) {
                   const notStarted = isFutureOfSim || (!isLive && !isFinal);
                   
                   return (
-                    <div key={game.id} className="bg-white border rounded-xl p-4 flex flex-col gap-3" style={{ borderColor: '#E5E5E3' }}>
+                    <div key={game.id} className="bg-white border rounded-xl p-4 flex flex-col gap-3" style={{ borderColor: 'var(--border-primary)' }}>
                       <div className="flex justify-between items-center">
                         <span className="text-[10px] font-medium text-slate-400">
                           {game.venue || 'TBA Location'}

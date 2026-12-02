@@ -847,7 +847,7 @@ export default function Roster({ activeLeagueId }) {
 
   return (
     <div className="font-sans select-none antialiased text-slate-800">
-      <header className="mb-6 flex justify-between items-end flex-wrap gap-4 border-b pb-4" style={{ borderColor: '#E5E5E3' }}>
+      <header className="mb-6 flex justify-between items-end flex-wrap gap-4 border-b pb-4" style={{ borderColor: 'var(--border-primary)' }}>
         <div>
           <h1 className="font-sports text-2xl font-bold tracking-tight text-slate-800">
             {myTeam?.teamName || 'My Team Roster'}
