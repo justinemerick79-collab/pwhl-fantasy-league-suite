@@ -129,10 +129,10 @@ Found during the audit. These give managers wrong information or break flows, wh
 
 ### 5 · Roster + player card (L) — [#77](https://github.com/justinemerick79-collab/pwhl-fantasy-league-suite/issues/77)
 
-- [ ] **Tap to move**: `LineupSlotRow` + `MoveSheet`, drag kept for desktop only — RO-01, RO-02, RO-07–RO-10 (design in the roster audit)
-- [ ] Rows stay on screen during live updates; day strip fits 7 days — RO-06, RO-16, RO-17, RO-22, RO-23
-- [ ] Player card on `Sheet`, Ink header, `StatStrip`, two-line game log, one meta line — PC-01–PC-18, PT-01–PT-04
-- [ ] Remaining tokens/copy — RO-11, RO-14, RO-15, RO-18–RO-21, RO-24–RO-29
+- [x] **Tap to move**: `LineupSlotRow` + `MoveSheet`, drag kept for desktop only — RO-01, RO-02, RO-07–RO-10 (design in the roster audit)
+- [x] Rows stay on screen during live updates; day strip fits 7 days — RO-06, RO-16, RO-17, RO-22, RO-23
+- [x] Player card on `Sheet`, Ink header, `StatStrip`, two-line game log, one meta line — PC-01–PC-18, PT-01–PT-04
+- [x] Remaining tokens/copy — RO-11, RO-14, RO-15, RO-18–RO-21, RO-24–RO-29
 
 ### 6 · Draft room (L) — the first peak; needed before beta leagues draft — [#78](https://github.com/justinemerick79-collab/pwhl-fantasy-league-suite/issues/78)
 
