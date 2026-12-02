@@ -1323,7 +1323,7 @@ export default function DraftRoom({ activeLeagueId, setCurrentTab }) {
                   </div>
                   <div className="flex items-center gap-3 mt-3">
                     {teamInfo.logo && <img src={teamInfo.logo} alt="" className="w-6 h-6 object-contain" />}
-                    <PwhlTeamLabel code={teamInfo.name || teamInfo.code} className="text-sm font-bold text-white/80" dark />
+                    <PwhlTeamLabel code={teamInfo.name || teamInfo.code} dark />
                   </div>
                 </div>
               </div>

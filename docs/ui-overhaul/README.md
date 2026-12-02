@@ -111,12 +111,12 @@ Found during the audit. These give managers wrong information or break flows, wh
 
 ### 3 · Kit, part 2 + shell (L) — the change every manager sees first — [#75](https://github.com/justinemerick79-collab/pwhl-fantasy-league-suite/issues/75)
 
-- [ ] Kit: `PlayerRow`, `PositionChip`, `PwhlTeamLabel` v2, `SegmentedControl`, `FormField`, `SearchField`, `Switch`, `DayPicker`, `Countdown`, `TeamAvatar`
-- [ ] `AppHeader` that fits 375 px + bottom `TabBar` with safe areas; League sub-nav as a `SegmentedControl` (Standings · Moves · Settings · LM Toolset) — SH-02, SH-03, SH-04, SH-10–SH-13, SH-54, LG-01
-- [ ] Landing: Ink splash, mark, ≤ 1 line, stacked Sign up / Log in — SH-27, SH-28, SH-29 + copy
-- [ ] Sign-in sheet: labels, 16 px, autocomplete, mapped errors, forgot password, room for Apple — SH-08, SH-09, SH-18, SH-36–SH-42
-- [ ] Get Started: Join first, Create second, 6-digit code input, team-count segmented control — SH-33–SH-35, SH-24
-- [ ] Simulation bar compact (admin) — SH-14, SH-15
+- [x] Kit: `PlayerRow`, `PositionChip`, `PwhlTeamLabel` v2, `SegmentedControl`, `FormField`, `SearchField`, `Switch`, `DayPicker`, `Countdown`, `TeamAvatar`
+- [x] `AppHeader` that fits 375 px + bottom `TabBar` with safe areas; League sub-nav as a `SegmentedControl` (Standings · Moves · Settings · LM Toolset) — SH-02, SH-03, SH-04, SH-10–SH-13, SH-54, LG-01
+- [x] Landing: Ink splash, mark, ≤ 1 line, stacked Sign up / Log in — SH-27, SH-28, SH-29 + copy
+- [x] Sign-in sheet: labels, 16 px, autocomplete, mapped errors, forgot password, room for Apple — SH-08, SH-09, SH-18, SH-36–SH-42
+- [x] Get Started: Join first, Create second, 6-digit code input, team-count segmented control — SH-33–SH-35, SH-24
+- [x] Simulation bar compact (admin) — SH-14, SH-15
 
 ### 4 · Matchup — the in-season home screen (L) — [#76](https://github.com/justinemerick79-collab/pwhl-fantasy-league-suite/issues/76)
 

@@ -1,13 +1,17 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { 
-  Trophy, Users, Calendar, Zap, RotateCw, LogOut, Shield, Activity, 
-  ChevronDown, Check, Plus, Play, Home, Settings, BarChart3
-} from 'lucide-react';
 import { isOptedOut, setOptOut } from './services/analytics';
 import './index.css';
 import AuthModal from './components/AuthModal';
 import AdminPanel from './components/AdminPanel';
 import GetStarted from './components/GetStarted';
+import AppHeader from './components/shell/AppHeader';
+import TabBar from './components/shell/TabBar';
+import { LEAGUE_TABS } from './components/shell/navigation';
+import SimulationBar from './components/shell/SimulationBar';
+import { LeagueSheet, AccountSheet } from './components/shell/ShellSheets';
+import { Button } from './components/ui/Button';
+import { ErrorState, Skeleton } from './components/ui/States';
+import { SegmentedControl } from './components/ui/Form';
 import Matchup from './components/Matchup';
 import Roster from './components/Roster';
 import Players from './components/Players';
@@ -41,9 +45,9 @@ function App() {
   const [loadingLeagues, setLoadingLeagues] = useState(false);
   const [leaguesError, setLeaguesError] = useState(false);
   
-  // Dropdown States
-  const [isSwitchMenuOpen, setIsSwitchMenuOpen] = useState(false);
-  const [isAccountMenuOpen, setIsAccountMenuOpen] = useState(false);
+  // Sheets opened from the header and the tab bar
+  const [isSwitchMenuOpen, setIsSwitchMenuOpen] = useState(false); // Leagues sheet
+  const [isAccountMenuOpen, setIsAccountMenuOpen] = useState(false); // Account sheet ("More")
   const [shareUsageData, setShareUsageData] = useState(() => !isOptedOut());
   
   // Shows the inline Get Started screen (create / join) while a league is open.
@@ -404,265 +408,91 @@ function App() {
 
   const isCommissioner = activeLeagueData && currentUser && currentUser.uid === activeLeagueData.ownerId;
 
+  const showTabs = Boolean(currentUser && activeLeagueId && !isAdminView && !showGetStarted);
+  const isLeagueTab = LEAGUE_TABS.includes(currentTab);
+  const leagueSubTabs = [
+    { value: 'standings', label: 'Standings' },
+    { value: 'transactions', label: 'Moves' },
+    { value: 'settings', label: 'Settings' },
+    ...(isCommissioner ? [{ value: 'manager', label: 'Tools' }] : []),
+  ];
+  const simDateStr = getCurrentSimDateStr();
+  const simBusy = isDayAdvancing || isSkippingWeek || isTeardownLoading;
+
+  const selectTab = (key) => {
+    setShowGetStarted(false);
+    setIsAccountMenuOpen(false);
+    setCurrentTab(key);
+  };
+
   return (
-    <div className="min-h-[100dvh] text-slate-800 font-sans" style={{ backgroundColor: 'var(--bg-app)' }}>
-      
+    <div className="min-h-[100dvh] text-[var(--text-primary)] bg-[var(--bg-app)]">
+
       {(simulationState?.testModeActive || leagueSimState.isSimulation) && (
-        <div className="border-b px-4 py-2 flex flex-col md:flex-row justify-between items-center gap-3 z-50" style={{ backgroundColor: 'var(--bg-surface-alt)', borderColor: 'var(--border-primary)' }}>
-          <div className="flex items-center gap-3 flex-wrap justify-center md:justify-start">
-            <span className="flex items-center gap-1.5 text-[10px] font-bold tracking-wider uppercase text-slate-600">
-              <span className="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse"></span>
-              {leagueSimState.isSimulation ? 'League Simulation' : 'Simulation Active'}
-            </span>
-            <span className="text-xs font-medium text-slate-500">
-              Season: <strong className="text-slate-800">{activeSeasonName}</strong>
-            </span>
-          </div>
-          <div className="flex items-center gap-2 text-xs font-medium text-slate-500">
-            <Calendar className="w-3.5 h-3.5 text-slate-400" />
-            <span>
-              {getCurrentSimDateStr() ? (
-                <>Simulated: <strong className="text-slate-800">{new Date(getCurrentSimDateStr() + 'T08:00:00-08:00').toLocaleDateString(undefined, { dateStyle: 'full' })}</strong></>
-              ) : (
-                <>Today: <strong className="text-slate-800">{new Date().toLocaleDateString(undefined, { dateStyle: 'full' })}</strong></>
-              )}
-            </span>
-          </div>
-          <div className="flex items-center gap-2">
-            <button onClick={handleAdvanceDay} disabled={isDayAdvancing || isSkippingWeek || isTeardownLoading}
-              className="bg-slate-700 hover:bg-slate-600 disabled:bg-slate-300 text-white text-[10px] font-semibold uppercase tracking-wider px-3 py-1.5 rounded-lg active:scale-95 transition-all flex items-center gap-1.5 cursor-pointer disabled:cursor-not-allowed">
-              <Zap className="w-3 h-3" /> {isDayAdvancing ? 'Advancing...' : '+1 Day'}
-            </button>
-            <button onClick={handleSkipToEndOfWeek} disabled={isDayAdvancing || isSkippingWeek || isTeardownLoading}
-              className="bg-slate-700 hover:bg-slate-600 disabled:bg-slate-300 text-white text-[10px] font-semibold uppercase tracking-wider px-3 py-1.5 rounded-lg active:scale-95 transition-all flex items-center gap-1.5 cursor-pointer disabled:cursor-not-allowed">
-              <Play className="w-3 h-3" /> {isSkippingWeek ? 'Skipping...' : 'Skip to Week End'}
-            </button>
-            <button onClick={handleTriggerSimulationDailySync} disabled={isDayAdvancing || isSkippingWeek || isTeardownLoading || isSyncingStats}
-              className="bg-emerald-700 hover:bg-emerald-600 disabled:bg-slate-300 text-white text-[10px] font-semibold uppercase tracking-wider px-3 py-1.5 rounded-lg active:scale-95 transition-all flex items-center gap-1.5 cursor-pointer disabled:cursor-not-allowed">
-              <RotateCw className={`w-3 h-3 ${isSyncingStats ? 'animate-spin' : ''}`} /> {isSyncingStats ? 'Syncing...' : 'Sync Stats'}
-            </button>
-            <button onClick={handleDeactivateSimulation} disabled={isDayAdvancing || isSkippingWeek || isTeardownLoading}
-              className="bg-white hover:bg-red-50 border text-slate-600 hover:text-red-600 disabled:bg-slate-100 disabled:text-slate-400 text-[10px] font-semibold uppercase tracking-wider px-3 py-1.5 rounded-lg active:scale-95 transition-all flex items-center gap-1.5 cursor-pointer disabled:cursor-not-allowed" style={{ borderColor: 'var(--border-primary)' }}>
-              <LogOut className="w-3 h-3" /> {isTeardownLoading ? 'Deactivating...' : 'Deactivate'}
-            </button>
-          </div>
-        </div>
+        <SimulationBar
+          label={leagueSimState.isSimulation ? 'League simulation' : 'Simulation'}
+          dateText={`${activeSeasonName ? `${activeSeasonName} · ` : ''}${shortDate(simDateStr || new Date().toISOString())}`}
+          busy={simBusy}
+          syncing={isSyncingStats}
+          onAdvanceDay={handleAdvanceDay}
+          onSkipWeek={handleSkipToEndOfWeek}
+          onSync={handleTriggerSimulationDailySync}
+          onEnd={handleDeactivateSimulation}
+        />
       )}
 
-      {/* ── 1. GLOBAL NAVIGATION HEADER ── */}
-      <nav className="bg-white border-b px-6 py-3 flex justify-between items-center z-40 select-none" style={{ borderColor: 'var(--border-primary)' }}>
-        {/* Left Branding & League Selector */}
-        <div className="flex items-center gap-4">
-          <div 
-            onClick={handleNavHome}
-            className="flex items-center gap-2.5 cursor-pointer group"
-          >
-            <img src="/brand/jailbreak-logo.png" alt="" className="h-8 w-auto" />
-            <span className="font-sports font-bold text-base tracking-tight text-[var(--text-primary)] leading-none">
-              Jailbreak
-            </span>
-          </div>
+      <AppHeader
+        onHome={handleNavHome}
+        signedIn={!!currentUser}
+        showLeague={Boolean(currentUser && activeLeagueId && !isAdminView)}
+        leagueName={activeLeagueName}
+        onOpenLeagues={() => setIsSwitchMenuOpen(true)}
+        onOpenAccount={() => setIsAccountMenuOpen(true)}
+        accountInitial={currentUser?.email ? currentUser.email.charAt(0).toUpperCase() : 'U'}
+      />
 
-          {/* Active League Dropdown Selector */}
-          {currentUser && activeLeagueId && (
-            <div className="relative">
-              <button 
-                onClick={() => setIsSwitchMenuOpen(!isSwitchMenuOpen)}
-                className="flex items-center gap-2 bg-white hover:bg-gray-50 border px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-600 transition-all cursor-pointer" style={{ borderColor: 'var(--border-primary)' }}
-              >
-                <span className="max-w-[160px] truncate">{activeLeagueName}</span>
-                <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
-              </button>
-
-              {isSwitchMenuOpen && (
-                <div className="absolute left-0 mt-1.5 w-60 rounded-xl bg-white border shadow-lg p-1.5 z-50 animate-scale-up" style={{ borderColor: 'var(--border-primary)' }}>
-                  <div className="px-3 py-1.5 text-[9px] font-semibold uppercase tracking-wider text-slate-400 border-b mb-1" style={{ borderColor: 'var(--border-subtle)' }}>My Leagues</div>
-                  {myLeagues.map(l => (
-                    <button
-                      key={l.id}
-                      onClick={() => handleSetActiveLeague(l.id, l.name)}
-                      className={`w-full text-left px-3 py-2 text-xs font-medium rounded-lg transition-colors flex items-center justify-between cursor-pointer ${activeLeagueId === l.id ? 'bg-slate-100 text-slate-800 font-semibold' : 'text-slate-600 hover:bg-slate-50'}`}
-                    >
-                      <span className="truncate">{l.name}</span>
-                      {activeLeagueId === l.id && <Check className="w-3.5 h-3.5 text-slate-500" />}
-                    </button>
-                  ))}
-
-                  <div className="border-t my-1" style={{ borderColor: 'var(--border-subtle)' }}></div>
-                  
-                  <button 
-                    onClick={() => { setShowGetStarted(true); setIsSwitchMenuOpen(false); }}
-                    className="w-full text-left px-3 py-2 text-xs font-medium text-slate-600 hover:bg-slate-50 rounded-lg transition-colors flex items-center gap-2 cursor-pointer"
-                  >
-                    <Plus className="w-3.5 h-3.5 text-slate-400" /> Create or Join a League
-                  </button>
-                  
-                  <div className="border-t my-1" style={{ borderColor: 'var(--border-subtle)' }}></div>
-                  
-                  <button 
-                    onClick={() => handleSetActiveLeague(null, '')}
-                    className="w-full text-left px-3 py-2 text-xs font-medium text-slate-500 hover:bg-slate-50 rounded-lg transition-colors flex items-center gap-2 cursor-pointer"
-                  >
-                    <Home className="w-3.5 h-3.5 text-slate-400" /> League Selector
-                  </button>
-                </div>
-              )}
-            </div>
-          )}
-        </div>
-
-        {/* Right Account Operations */}
-        <div className="flex items-center gap-2">
-          {currentUser && activeLeagueId && (
-            <button 
-              onClick={() => { setShowGetStarted(false); setCurrentTab('settings'); }}
-              className={`w-8 h-8 rounded-lg flex items-center justify-center transition-colors cursor-pointer ${currentTab === 'settings' || currentTab === 'manager' ? 'bg-slate-200 text-slate-700' : 'hover:bg-slate-100 text-slate-400'}`}
-              title="League Settings"
-            >
-              <Settings className="w-4 h-4" />
-            </button>
-          )}
-          {currentUser ? (
-            <div className="relative">
-              <button 
-                onClick={() => setIsAccountMenuOpen(!isAccountMenuOpen)}
-                className="w-8 h-8 rounded-lg bg-slate-100 border flex items-center justify-center font-semibold text-xs text-slate-600 active:scale-95 transition-transform cursor-pointer" style={{ borderColor: 'var(--border-primary)' }}
-              >
-                {currentUser.email ? currentUser.email.charAt(0).toUpperCase() : "U"}
-              </button>
-
-              {isAccountMenuOpen && (
-                <div className="absolute right-0 mt-1.5 w-52 rounded-xl bg-white border shadow-lg p-1.5 z-50" style={{ borderColor: 'var(--border-primary)' }}>
-                  <div className="px-3 py-2 text-[10px] text-slate-400 truncate border-b mb-1" style={{ borderColor: 'var(--border-subtle)' }}>
-                    Signed in as<br/><strong className="text-slate-700 font-semibold text-xs truncate block">{currentUser.email}</strong>
-                  </div>
-                  
-                  {isAdmin && (
-                    <button 
-                      onClick={() => { setIsAdminView(!isAdminView); setIsAccountMenuOpen(false); }}
-                      className={`w-full text-left px-3 py-2 text-xs font-medium rounded-lg transition-colors flex items-center gap-2 cursor-pointer ${isAdminView ? 'bg-slate-700 text-white' : 'text-slate-600 hover:bg-slate-50'}`}
-                    >
-                      <Shield className="w-3.5 h-3.5" /> Admin Console
-                    </button>
-                  )}
-
-                  <button
-                    onClick={() => { const next = !shareUsageData; setShareUsageData(next); setOptOut(!next); }}
-                    className="w-full text-left px-3 py-2 text-xs font-medium text-slate-600 hover:bg-slate-50 rounded-lg transition-colors flex items-center gap-2 cursor-pointer"
-                    title="Anonymous usage data helps us improve the app. No names or emails are sent."
-                  >
-                    <BarChart3 className="w-3.5 h-3.5" /> Usage data: <strong className="ml-auto">{shareUsageData ? 'On' : 'Off'}</strong>
-                  </button>
-
-                  <button 
-                    onClick={handleSignOut}
-                    className="w-full text-left px-3 py-2 text-xs font-medium text-red-600 hover:bg-red-50 rounded-lg transition-colors mt-0.5 flex items-center gap-2 cursor-pointer"
-                  >
-                    <LogOut className="w-3.5 h-3.5" /> Sign Out
-                  </button>
-                </div>
-              )}
-            </div>
-          ) : (
-            <button 
-              onClick={() => { setAuthModalMode('login'); setIsAuthModalOpen(true); }}
-              className="text-white px-4 py-2 rounded-lg text-xs font-semibold active:scale-95 transition-transform cursor-pointer" style={{ backgroundColor: 'var(--accent-primary)' }}
-            >
-              Log in
-            </button>
-          )}
-        </div>
-      </nav>
-
-      {/* ── SUB-HEADER NAVIGATION BAR (5 CORE TABS) ── */}
-      {currentUser && activeLeagueId && !isAdminView && !showGetStarted && currentTab !== 'draft_room' && currentTab !== 'settings' && currentTab !== 'manager' && (
-        <div className="bg-white border-b px-4 flex overflow-x-auto scrollbar-none select-none justify-center" style={{ borderColor: 'var(--border-primary)' }}>
-          <div className="flex gap-0">
-            {[
-              { key: 'matchup', label: 'Matchup' },
-              { key: 'roster', label: 'Roster' },
-              { key: 'players', label: 'Players' },
-              { key: 'standings', label: 'Standings' },
-              { key: 'transactions', label: 'Transactions' },
-            ].map(tab => {
-              const isActive = currentTab === tab.key;
-              return (
-                <button
-                  key={tab.key}
-                  onClick={() => setCurrentTab(tab.key)}
-                  className={`py-3 px-5 text-xs font-semibold tracking-wide border-b-2 transition-all duration-150 cursor-pointer ${isActive ? 'text-slate-800 font-bold' : 'border-transparent text-slate-400 hover:text-slate-600'}`}
-                  style={isActive ? { borderColor: 'var(--accent-primary)' } : {}}
-                >
-                  {tab.label}
-                </button>
-              );
-            })}
-          </div>
-        </div>
+      {showTabs && (
+        <TabBar
+          currentTab={currentTab}
+          onSelect={selectTab}
+          onMore={() => setIsAccountMenuOpen(true)}
+          moreOpen={isAccountMenuOpen}
+        />
       )}
 
-      {/* ── 2. STAGE 1: LANDING PAGE (NOT LOGGED IN) ── */}
+      {/* Signed out: logo, name, two actions in the thumb zone */}
       {!currentUser && (
-        <div className="max-w-3xl mx-auto px-6 py-20 animate-fade-in">
-          <div className="text-center max-w-xl mx-auto">
+        <div className="max-w-sm mx-auto px-4 min-h-[calc(100dvh-56px)] flex flex-col justify-center gap-10 py-10 animate-fade-in">
+          <div className="text-center">
             <img src="/brand/jailbreak-logo.png" alt="" className="w-56 sm:w-64 h-auto mx-auto" />
-            <h1 className="font-sports text-3xl sm:text-4xl font-bold text-[var(--text-primary)] tracking-tight leading-tight mt-6">
+            <h1 className="font-sports text-3xl font-bold tracking-tight leading-tight mt-6">
               Jailbreak Fantasy Hockey
             </h1>
-            <div className="mt-10 flex gap-3 justify-center">
-              <button
-                onClick={() => { setAuthModalMode('login'); setIsAuthModalOpen(true); }}
-                className="px-6 py-3 text-white text-xs font-semibold rounded-lg active:scale-95 transition-all cursor-pointer" style={{ backgroundColor: 'var(--accent-primary)' }}
-              >
-                Log in
-              </button>
-              <button
-                onClick={() => { setAuthModalMode('signup'); setIsAuthModalOpen(true); }}
-                className="px-6 py-3 bg-white border text-xs font-semibold text-slate-600 active:scale-95 transition-all cursor-pointer rounded-lg" style={{ borderColor: 'var(--border-primary)' }}
-              >
-                Create Account
-              </button>
-            </div>
           </div>
-          
-          <div className="mt-16 flex justify-center gap-12 text-center">
-            <div>
-              <Activity className="w-6 h-6 text-slate-400 mx-auto mb-2" />
-              <p className="text-xs font-semibold text-slate-600">Live Matchups</p>
-              <p className="text-[11px] text-slate-400 mt-0.5">Head-to-head weekly</p>
-            </div>
-            <div>
-              <Trophy className="w-6 h-6 text-slate-400 mx-auto mb-2" />
-              <p className="text-xs font-semibold text-slate-600">League Standings</p>
-              <p className="text-[11px] text-slate-400 mt-0.5">Playoff bracket system</p>
-            </div>
-            <div>
-              <Users className="w-6 h-6 text-slate-400 mx-auto mb-2" />
-              <p className="text-xs font-semibold text-slate-600">Player Scouting</p>
-              <p className="text-[11px] text-slate-400 mt-0.5">Full PWHL stat database</p>
-            </div>
+          <div className="flex flex-col gap-3 pb-[env(safe-area-inset-bottom)]">
+            <Button variant="primary" size="lg" fullWidth onClick={() => { setAuthModalMode('signup'); setIsAuthModalOpen(true); }}>
+              Sign up
+            </Button>
+            <Button variant="secondary" size="lg" fullWidth onClick={() => { setAuthModalMode('login'); setIsAuthModalOpen(true); }}>
+              Log in
+            </Button>
           </div>
         </div>
       )}
 
-      {/* ── 3. STAGE 2: ADMIN PANEL OVERRIDE ── */}
       {currentUser && isAdminView && <AdminPanel />}
 
-      {/* ── 4. STAGE 3: GET STARTED (no league open, or "Create or Join a League" chosen) ── */}
+      {/* No league open, or "Join or start a league" chosen */}
       {currentUser && !isAdminView && (!activeLeagueId || showGetStarted) && (
-        <div className="px-4 py-16 max-w-3xl mx-auto min-h-[80dvh] flex flex-col justify-center select-none">
+        <div className="py-6 md:py-12 min-h-[calc(100dvh-56px)]">
           {loadingLeagues && !activeLeagueId ? (
-            <div className="py-20 text-center text-slate-400 text-xs font-medium tracking-wider animate-pulse">Loading leagues...</div>
-          ) : leaguesError && !activeLeagueId ? (
-            <div className="py-20 text-center">
-              <h2 className="text-lg font-sports font-black text-slate-800">Couldn't load your leagues</h2>
-              <button
-                onClick={fetchUserLeagues}
-                className="mt-4 px-5 py-2 bg-indigo-600 text-white text-xs font-black uppercase tracking-wider rounded-xl hover:bg-indigo-500 shadow-sm cursor-pointer"
-              >
-                Retry
-              </button>
+            <div className="max-w-md mx-auto px-4 flex flex-col gap-3" role="status" aria-label="Loading">
+              <Skeleton className="h-8 w-3/4" />
+              <Skeleton className="h-12 w-full mt-4" />
+              <Skeleton className="h-12 w-full" />
             </div>
+          ) : leaguesError && !activeLeagueId ? (
+            <ErrorState title="Couldn't load your leagues" onRetry={fetchUserLeagues} />
           ) : (
             <GetStarted
               onLeagueReady={handleLeagueReady}
@@ -672,19 +502,28 @@ function App() {
         </div>
       )}
 
-      {/* ── 5. STAGE 4: SELECTED LEAGUE ACTIVE VIEW & TAB CONTROLS ── */}
-      {currentUser && !isAdminView && activeLeagueId && !showGetStarted && (
-        <main className="max-w-6xl mx-auto px-4 py-8">
-          
-          {/* Tab Routing */}
+      {/* League screens. Bottom padding clears the phone tab bar. */}
+      {showTabs && (
+        <main className="max-w-6xl mx-auto px-4 pt-4 md:pt-6 pb-[calc(80px+env(safe-area-inset-bottom))] md:pb-10">
+          {isLeagueTab && (
+            <SegmentedControl
+              label="League"
+              options={leagueSubTabs}
+              value={currentTab}
+              onChange={selectTab}
+              fullWidth
+              className="mb-4 md:max-w-md"
+            />
+          )}
+
           {currentTab === 'matchup' && <Matchup activeLeagueId={activeLeagueId} setCurrentTab={setCurrentTab} />}
           {currentTab === 'roster' && <Roster activeLeagueId={activeLeagueId} />}
           {currentTab === 'players' && (
-            <Players 
-              activeLeagueId={activeLeagueId} 
+            <Players
+              activeLeagueId={activeLeagueId}
               onProposeTrade={(_targetPlayer) => {
                 setCurrentTab('transactions');
-              }} 
+              }}
             />
           )}
           {currentTab === 'standings' && <League activeLeagueId={activeLeagueId} initialTab="standings" setActiveLeagueId={handleSetActiveLeague} />}
@@ -692,17 +531,35 @@ function App() {
           {currentTab === 'settings' && <League activeLeagueId={activeLeagueId} initialTab="schedule" setActiveLeagueId={handleSetActiveLeague} />}
           {currentTab === 'manager' && isCommissioner && <League activeLeagueId={activeLeagueId} initialTab="manager" setActiveLeagueId={handleSetActiveLeague} />}
           {currentTab === 'draft_room' && <DraftRoom activeLeagueId={activeLeagueId} setCurrentTab={setCurrentTab} />}
-
-          {/* Bottom nav bar removed for web-first top navigation styling */}
         </main>
       )}
 
-      {/* Authentication Dialog */}
-      <AuthModal 
+      <LeagueSheet
+        open={isSwitchMenuOpen}
+        onClose={() => setIsSwitchMenuOpen(false)}
+        leagues={myLeagues}
+        activeLeagueId={activeLeagueId}
+        onSelect={(id, name) => { setShowGetStarted(false); handleSetActiveLeague(id, name); }}
+        onAddLeague={() => { setShowGetStarted(true); setIsSwitchMenuOpen(false); }}
+      />
+
+      <AccountSheet
+        open={isAccountMenuOpen}
+        onClose={() => setIsAccountMenuOpen(false)}
+        email={currentUser?.email}
+        isAdmin={isAdmin}
+        isAdminView={isAdminView}
+        onToggleAdmin={() => { setIsAdminView(!isAdminView); setIsAccountMenuOpen(false); }}
+        shareUsageData={shareUsageData}
+        onShareUsageData={(next) => { setShareUsageData(next); setOptOut(!next); }}
+        onSignOut={handleSignOut}
+      />
+
+      <AuthModal
         key={`${authModalMode}-${isAuthModalOpen}`}
         initialMode={authModalMode}
-        isOpen={isAuthModalOpen} 
-        onClose={() => { setIsAuthModalOpen(false); fetchUserLeagues(); }} 
+        isOpen={isAuthModalOpen}
+        onClose={() => { setIsAuthModalOpen(false); fetchUserLeagues(); }}
       />
     </div>
   );

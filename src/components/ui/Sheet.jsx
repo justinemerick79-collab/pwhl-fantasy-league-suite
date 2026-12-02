@@ -8,9 +8,9 @@ const openStack = [];
 
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
-// Every modal in the app. Bottom sheet on phones, centred card from 768 px.
+// Every modal in the app. Give it a `title`, or an `ariaLabel` when the visible heading is custom. Bottom sheet on phones, centred card from 768 px.
 // Closes on Escape and backdrop tap, keeps keyboard focus inside, returns focus when closed.
-export function Sheet({ open, onClose, title, children, footer, size = 'md', hideClose = false }) {
+export function Sheet({ open, onClose, title, ariaLabel, children, footer, size = 'md', hideClose = false }) {
   const panelRef = useRef(null);
   const onCloseRef = useRef(onClose);
   const titleId = useId();
@@ -70,6 +70,7 @@ export function Sheet({ open, onClose, title, children, footer, size = 'md', hid
         role="dialog"
         aria-modal="true"
         aria-labelledby={title ? titleId : undefined}
+        aria-label={title ? undefined : ariaLabel}
         tabIndex={-1}
         className={`w-full ${width} max-h-[90dvh] overflow-y-auto bg-white shadow-lg outline-none
           rounded-t-2xl md:rounded-2xl sheet-panel

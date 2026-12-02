@@ -1,8 +1,12 @@
 import { useState } from 'react';
-import { Trophy, Ticket } from 'lucide-react';
+import { ArrowLeft } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
-import { createLeague, joinLeague, normalizeInviteCode, INVITE_CODE_LENGTH } from '../services/leagueService.js';
+import { createLeague, joinLeague, INVITE_CODE_LENGTH } from '../services/leagueService.js';
 import { track } from '../services/analytics';
+import { Button, IconButton } from './ui/Button';
+import { SegmentedControl } from './ui/Form';
+import { InlineError } from './ui/States';
+import InviteCodeInput from './ui/InviteCodeInput';
 
 // A new team gets one of these names; the manager can change it later.
 const GENERIC_TEAM_NAMES = [
@@ -15,8 +19,8 @@ const GENERIC_TEAM_NAMES = [
 const TEAM_COUNT_OPTIONS = [4, 6, 8, 10];
 
 const JOIN_ERROR_TEXT = {
-  'League not found.': 'No league uses this code. Check the code and try again.',
-  'League full.': 'This league is full. No more teams can join.',
+  'League not found.': 'No league has this code.',
+  'League full.': 'This league is full.',
   'Already joined.': 'You are already in this league.',
 };
 
@@ -31,11 +35,11 @@ function defaultLeagueName(user) {
 }
 
 /**
- * The "Get Started" screen: join a league by invite code, or create one by
+ * The "Get Started" screen: join a league by invite code (primary), or create one by
  * choosing only the number of teams. No popups — both flows are inline.
  *
  * @param {(leagueId: string, leagueName: string) => void} onLeagueReady called after a create or join succeeds
- * @param {(() => void) | undefined} onBack shown as "Back to my league" when the user already has a league open
+ * @param {(() => void) | undefined} onBack shown as a Back arrow when the user already has a league open
  */
 export default function GetStarted({ onLeagueReady, onBack }) {
   const { currentUser } = useAuth();
@@ -60,7 +64,7 @@ export default function GetStarted({ onLeagueReady, onBack }) {
       onLeagueReady(leagueId, leagueName);
     } catch (err) {
       console.error(err);
-      setJoinError(JOIN_ERROR_TEXT[err.message] || err.message || 'Could not join the league. Try again.');
+      setJoinError(JOIN_ERROR_TEXT[err.message] || "Couldn't join. Try again.");
     } finally {
       setBusy(null);
     }
@@ -79,97 +83,61 @@ export default function GetStarted({ onLeagueReady, onBack }) {
       onLeagueReady(leagueId, name);
     } catch (err) {
       console.error(err);
-      setCreateError(err.message || 'Could not create the league. Try again.');
+      setCreateError("Couldn't create. Try again.");
     } finally {
       setBusy(null);
     }
   };
 
-  const cardClass = 'bg-white border p-8 rounded-xl flex flex-col';
-  const labelClass = 'block text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-2';
-  const fieldClass = 'w-full bg-white border rounded-lg px-4 py-3 text-sm text-slate-800 focus:outline-none focus:border-slate-500 transition-colors';
-  const errorClass = 'mt-3 text-xs font-medium text-rose-700 bg-rose-50 border border-rose-200 px-3 py-2 rounded-lg';
-
   return (
-    <div className="space-y-10">
-      <header className="text-center mb-4 max-w-md mx-auto">
-        <h2 className="font-sports text-3xl font-extrabold text-slate-800 leading-tight">Get Started</h2>
-        <p className="text-sm text-slate-500 font-medium mt-2">Join a league with an invite code, or create a new league.</p>
+    <div className="max-w-md mx-auto px-4 py-6">
+      <header className="flex items-center gap-1 mb-6">
         {onBack && (
-          <button
-            type="button"
-            onClick={onBack}
-            className="mt-3 text-xs font-semibold text-slate-500 hover:text-slate-800 underline underline-offset-2 cursor-pointer"
-          >
-            Back to my league
-          </button>
+          <IconButton label="Back" onClick={onBack} className="-ml-3">
+            <ArrowLeft className="w-5 h-5" aria-hidden="true" />
+          </IconButton>
         )}
+        <h2 className="font-sports text-2xl font-bold text-[var(--text-primary)]">Join or start a league</h2>
       </header>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-        {/* Join an existing league */}
-        <form onSubmit={handleJoin} className={cardClass} style={{ borderColor: '#E5E5E3' }} aria-labelledby="join-heading">
-          <div className="text-center mb-6">
-            <Ticket className="w-7 h-7 text-slate-400 mx-auto mb-4" />
-            <h3 id="join-heading" className="text-base font-bold text-slate-800">Join a League</h3>
-            <p className="text-xs text-slate-500 mt-2">Type the invite code from your commissioner.</p>
-          </div>
-          <label htmlFor="invite-code" className={labelClass}>Invite code</label>
-          <input
+      {/* Join an existing league — the primary action */}
+      <form onSubmit={handleJoin} className="flex flex-col gap-3" noValidate>
+        <div className="flex flex-col gap-1.5">
+          <label htmlFor="invite-code" className="text-sm font-medium text-[var(--text-primary)]">Invite code</label>
+          <InviteCodeInput
             id="invite-code"
-            type="text"
-            inputMode="numeric"
-            autoComplete="off"
             value={joinCode}
-            onChange={e => { setJoinCode(normalizeInviteCode(e.target.value).slice(0, INVITE_CODE_LENGTH)); setJoinError(''); }}
-            placeholder={'0'.repeat(INVITE_CODE_LENGTH)}
-            maxLength={INVITE_CODE_LENGTH + 2}
-            className={`${fieldClass} text-center font-bold tracking-[0.4em] placeholder-slate-300`}
-            style={{ borderColor: '#E5E5E3' }}
-            aria-invalid={Boolean(joinError)}
+            onChange={code => { setJoinCode(code); setJoinError(''); }}
+            invalid={Boolean(joinError)}
             aria-describedby={joinError ? 'join-error' : undefined}
           />
-          {joinError && <div id="join-error" role="alert" className={errorClass}>{joinError}</div>}
-          <div className="h-6 shrink-0" />
-          <button
-            type="submit"
-            disabled={!canJoin}
-            className="w-full py-3 rounded-lg text-xs font-semibold text-white active:scale-95 transition-transform mt-auto cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed disabled:active:scale-100"
-            style={{ backgroundColor: '#4A5568' }}
-          >
-            {busy === 'join' ? 'Joining…' : 'Join League'}
-          </button>
-        </form>
+        </div>
+        {joinError && <InlineError><span id="join-error">{joinError}</span></InlineError>}
+        <Button type="submit" variant="primary" size="lg" fullWidth loading={busy === 'join'} disabled={!canJoin}>
+          Join
+        </Button>
+      </form>
 
-        {/* Create a new league */}
-        <form onSubmit={handleCreate} className={cardClass} style={{ borderColor: '#E5E5E3' }} aria-labelledby="create-heading">
-          <div className="text-center mb-6">
-            <Trophy className="w-7 h-7 text-slate-400 mx-auto mb-4" />
-            <h3 id="create-heading" className="text-base font-bold text-slate-800">Create a League</h3>
-            <p className="text-xs text-slate-500 mt-2">You are the commissioner. Change the name and rules later in LM Toolset.</p>
-          </div>
-          <label htmlFor="team-count" className={labelClass}>Number of teams</label>
-          <select
-            id="team-count"
+      <hr className="my-8 border-[var(--border-primary)]" />
+
+      {/* Create a new league */}
+      <form onSubmit={handleCreate} className="flex flex-col gap-3" aria-labelledby="create-heading">
+        <h3 id="create-heading" className="text-lg font-semibold text-[var(--text-primary)]">Start a league</h3>
+        <div className="flex flex-col gap-1.5">
+          <span aria-hidden="true" className="text-sm font-medium text-[var(--text-primary)]">Teams</span>
+          <SegmentedControl
+            label="Teams"
+            fullWidth
+            options={TEAM_COUNT_OPTIONS.map(n => ({ value: n, label: String(n) }))}
             value={teamCount}
-            onChange={e => setTeamCount(parseInt(e.target.value, 10))}
-            className={`${fieldClass} cursor-pointer`}
-            style={{ borderColor: '#E5E5E3' }}
-          >
-            {TEAM_COUNT_OPTIONS.map(n => <option key={n} value={n}>{n} teams</option>)}
-          </select>
-          {createError && <div role="alert" className={errorClass}>{createError}</div>}
-          <div className="h-6 shrink-0" />
-          <button
-            type="submit"
-            disabled={Boolean(busy)}
-            className="w-full py-3 rounded-lg text-xs font-semibold text-white active:scale-95 transition-transform mt-auto cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
-            style={{ backgroundColor: '#4A5568' }}
-          >
-            {busy === 'create' ? 'Creating…' : 'Create League'}
-          </button>
-        </form>
-      </div>
+            onChange={setTeamCount}
+          />
+        </div>
+        {createError && <InlineError>{createError}</InlineError>}
+        <Button type="submit" variant="secondary" size="lg" fullWidth loading={busy === 'create'} disabled={Boolean(busy)}>
+          Create
+        </Button>
+      </form>
     </div>
   );
 }
