@@ -535,6 +535,7 @@ module.exports = {
   vetoTrade,
   cancelTradeProposal,
   moveRosterPlayer,
+  isAdminUid,
   // exported for tests
   resolvePosition,
   leagueNow,
