@@ -72,7 +72,7 @@ Tokens are already in place (brand approved 2026-12-01). Fix the base classes so
 Order matters: packages 1–3 unblock everything after them. Packages 4–9 can then run in parallel, one screen each.
 Every package: follow the skill, paste its PR checklist, check at 375 px in the browser, keep lint at 7.
 
-### 0 · Correctness bugs (do first; not design work)
+### 0 · Correctness bugs (do first; not design work) — [#72](https://github.com/justinemerick79-collab/pwhl-fantasy-league-suite/issues/72)
 
 Found during the audit. These give managers wrong information or break flows, whatever the styling.
 
@@ -98,18 +98,18 @@ Found during the audit. These give managers wrong information or break flows, wh
 - [ ] **DH-01 / DH-02** Data Hub team filter likely empties tables; week count always "Auto-Generated" (admin).
 - [ ] For tech-lead (not UI): League reads **all** `pwhl_players` each load (LG-07); Delete league leaves subcollections (LG-28); "Email all managers" toggle has no sender (LG-27); player card recomputes scoring by hand (PC-12).
 
-### 1 · Foundation (S, one PR)
+### 1 · Foundation (S, one PR) — [#73](https://github.com/justinemerick79-collab/pwhl-fantasy-league-suite/issues/73)
 
 - [ ] `index.css` base-class fixes listed above — SH-47, SH-48, SH-49, SH-50, SH-51, SH-52, SH-53, SH-07
 - [ ] `index.html`: `viewport-fit=cover`, title "PWHL Fantasy", pin Tailwind, `theme-color`, temporary favicon — SH-05, SH-44, SH-45, SH-46
 - [ ] `100dvh` everywhere — SH-06, LG-34
 
-### 2 · Kit, part 1: feedback (M) — unblocks removing all 70 `alert()`/`confirm()`
+### 2 · Kit, part 1: feedback (M) — unblocks removing all 70 `alert()`/`confirm()` — [#74](https://github.com/justinemerick79-collab/pwhl-fantasy-league-suite/issues/74)
 
 - [ ] `Sheet`, `ConfirmSheet`, `Toast`, `InlineError`/`ErrorState`, `EmptyState`, `Skeleton`, `UpdatingIndicator`, `Button`
 - [ ] Map of every dialog to its replacement is in each audit (League has a full table: LG-04).
 
-### 3 · Kit, part 2 + shell (L) — the change every manager sees first
+### 3 · Kit, part 2 + shell (L) — the change every manager sees first — [#75](https://github.com/justinemerick79-collab/pwhl-fantasy-league-suite/issues/75)
 
 - [ ] Kit: `PlayerRow`, `PositionChip`, `PwhlTeamLabel` v2, `SegmentedControl`, `FormField`, `SearchField`, `Switch`, `DayPicker`, `Countdown`, `TeamAvatar`
 - [ ] `AppHeader` that fits 375 px + bottom `TabBar` with safe areas; League sub-nav as a `SegmentedControl` (Standings · Moves · Settings · LM Toolset) — SH-02, SH-03, SH-04, SH-10–SH-13, SH-54, LG-01
@@ -118,7 +118,7 @@ Found during the audit. These give managers wrong information or break flows, wh
 - [ ] Get Started: Join first, Create second, 6-digit code input, team-count segmented control — SH-33–SH-35, SH-24
 - [ ] Simulation bar compact (admin) — SH-14, SH-15
 
-### 4 · Matchup — the in-season home screen (L)
+### 4 · Matchup — the in-season home screen (L) — [#76](https://github.com/justinemerick79-collab/pwhl-fantasy-league-suite/issues/76)
 
 - [ ] `LeagueStageCard` for every pre-season stage; no blurred fake matchup — MU-07, MU-08, MU-30–MU-33
 - [ ] `Scoreboard` (Ink/Volt, records, sticky) — MU-09, MU-43
@@ -127,14 +127,14 @@ Found during the audit. These give managers wrong information or break flows, wh
 - [ ] Result modal as a peak (win = Ink/Volt), bracket champion card — MU-35, MU-36, MU-39–MU-41
 - [ ] Tokens, tiny text, weights, motion, errors — MU-18–MU-29, MU-37, MU-42, MU-44
 
-### 5 · Roster + player card (L)
+### 5 · Roster + player card (L) — [#77](https://github.com/justinemerick79-collab/pwhl-fantasy-league-suite/issues/77)
 
 - [ ] **Tap to move**: `LineupSlotRow` + `MoveSheet`, drag kept for desktop only — RO-01, RO-02, RO-07–RO-10 (design in the roster audit)
 - [ ] Rows stay on screen during live updates; day strip fits 7 days — RO-06, RO-16, RO-17, RO-22, RO-23
 - [ ] Player card on `Sheet`, Ink header, `StatStrip`, two-line game log, one meta line — PC-01–PC-18, PT-01–PT-04
 - [ ] Remaining tokens/copy — RO-11, RO-14, RO-15, RO-18–RO-21, RO-24–RO-29
 
-### 6 · Draft room (L) — the first peak; needed before beta leagues draft
+### 6 · Draft room (L) — the first peak; needed before beta leagues draft — [#78](https://github.com/justinemerick79-collab/pwhl-fantasy-league-suite/issues/78)
 
 - [ ] Player list first on mobile; `PlayerRow` card density with Draft in reach; no 1100 px table — DR-01, DR-02, DR-10
 - [ ] `OnTheClockBanner` (Ink, Volt timer, "You're up" / "{Team} is picking", sticky Draft bar, auto-pick warning) — DR-03, DR-04, DR-05
@@ -144,13 +144,13 @@ Found during the audit. These give managers wrong information or break flows, wh
 - [ ] Tokens/copy/alerts — DR-07–DR-09, DR-16, DR-17, DR-21–DR-25
 - [ ] Draft **queue** (DR-12) is a new feature: needs a PRD and server support — not in this overhaul
 
-### 7 · Players (M)
+### 7 · Players (M) — [#79](https://github.com/justinemerick79-collab/pwhl-fantasy-league-suite/issues/79)
 
 - [ ] Search + position chips + `FilterSheet`; list of `PlayerRow` on mobile, `StatTable` on desktop — PL-04, PL-05, PL-11–PL-13, PL-15, PL-16
 - [ ] Add/claim in a `Sheet` with drop picker as player rows; toasts — PL-08–PL-10
 - [ ] Contrast, colour, tokens, copy — PL-06, PL-07, PL-14, PL-17–PL-20
 
-### 8 · League (L)
+### 8 · League (L) — [#80](https://github.com/justinemerick79-collab/pwhl-fantasy-league-suite/issues/80)
 
 - [ ] LM Toolset ordered by stage (invite first while filling), rules form grouped, 16 px inputs, negative scoring input — LG-02, LG-10–LG-12, LG-16, LG-24, LG-25
 - [ ] `TradeCard` + `TradeBuilder` sheet; confirm accept/reject/cancel/veto — LG-03, LG-13–LG-15, LG-31
@@ -158,7 +158,7 @@ Found during the audit. These give managers wrong information or break flows, wh
 - [ ] Moves tab order; claims as player rows; corrections feed — LG-30, LG-32, SC-01–SC-04
 - [ ] Replace 29 dialogs (LG-04), tokens, emoji, copy — LG-06, LG-07, LG-09, LG-18–LG-23, LG-29, LG-33, LG-35
 
-### 9 · Admin console + Data Hub (M, last)
+### 9 · Admin console + Data Hub (M, last) — [#81](https://github.com/justinemerick79-collab/pwhl-fantasy-league-suite/issues/81)
 
 - [ ] Step 1: confirms on global clock / active season / role change; alerts → toasts; tokens; copy — AD-01–AD-04, AD-06–AD-08, AD-11, DH-03, DH-05–DH-07, DH-11–DH-14
 - [ ] Step 2 (later): extract `AdminCard`, `StatTable`, `FilterBar`, remove ~137 inline styles — AD-05, DH-08–DH-10
