@@ -1,7 +1,5 @@
 import { useState, useEffect, useCallback} from 'react';
-import { 
-  Shield, Search, UserPlus, Clock, Lock, AlertTriangle, ArrowRightLeft
-} from 'lucide-react';
+import { Lock, Shield, SlidersHorizontal } from 'lucide-react';
 import { db } from '../firebase.js';
 import { doc, getDoc, collection, query, where, getDocs } from 'firebase/firestore';
 import { useAuth } from '../contexts/AuthContext';
@@ -15,6 +13,32 @@ import { submitAddDrop, submitWaiverClaim } from '../services/leagueService.js';
 import { normalizePosition } from '../services/pwhlService.js';
 import PwhlTeamLabel from './PwhlTeamLabel';
 import { isLeagueInSeason, isLeaguePreDraft } from '../services/leagueStatus.js';
+import { Button } from './ui/Button';
+import { SearchField, SegmentedControl } from './ui/Form';
+import { PlayerRow } from './ui/PlayerRow';
+import { PositionChip } from './ui/PositionChip';
+import { StatusPill } from './ui/StatusPill';
+import { StatTable } from './ui/StatTable';
+import { EmptyState, ErrorState, SkeletonRows } from './ui/States';
+import { useIsWide } from './draft/draftRules';
+import FilterSheet from './players/FilterSheet';
+import AddPlayerSheet from './players/AddPlayerSheet';
+import { columnsFor, keyStat, pts } from './players/playersFormat';
+
+// Players shown before "Show more" (PL-16).
+const PAGE_SIZE = 50;
+
+const POSITION_OPTIONS = [
+  { value: 'all', label: 'All' },
+  { value: 'skaters', label: 'Skaters' },
+  { value: 'F', label: 'F' },
+  { value: 'D', label: 'D' },
+  { value: 'G', label: 'G' },
+];
+
+function ScreenTitle() {
+  return <h1 className="font-sports text-2xl font-bold text-[var(--text-primary)]">Players</h1>;
+}
 
 export default function Players({ activeLeagueId, onProposeTrade }) {
   const { currentUser } = useAuth();
@@ -80,6 +104,12 @@ export default function Players({ activeLeagueId, onProposeTrade }) {
   const [statViewMode, setStatViewMode] = useState('projections');
   const [prevStatViewMode, setPrevStatViewMode] = useState('projections');
   const [lastSeasonStats, setLastSeasonStats] = useState([]);
+
+  // Screen-only state: the filter sheet, how many rows are shown, and whether the last full load failed.
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
+  const [loadError, setLoadError] = useState(false);
+  const isWide = useIsWide();
 
   // Fetch league status details
   useEffect(() => {
@@ -184,8 +214,11 @@ export default function Players({ activeLeagueId, onProposeTrade }) {
         });
       }
       setLastSeasonStats(prevStats);
+      setLoadError(false);
     } catch (err) {
       console.error("Error loading scouting database:", err);
+      // A failed background refresh keeps the list on screen; only a full load shows the error state.
+      if (!silent) setLoadError(true);
     } finally {
       setLoading(false);
     }
@@ -250,26 +283,31 @@ export default function Players({ activeLeagueId, onProposeTrade }) {
     }
   }
 
+
   if (!activeLeagueId) {
-    return (
-      <div className="min-h-[80dvh] flex flex-col items-center justify-center px-6 text-center select-none animate-fade-in">
-        <div className="w-16 h-16 rounded-full bg-indigo-50 border border-indigo-100 flex items-center justify-center text-3xl mb-6 shadow-sm animate-pulse">
-          🔍
-        </div>
-        <h2 className="text-xl font-sports font-black text-gray-900 tracking-tight">No Active League</h2>
-        <p className="text-xs text-gray-500 mt-2 max-w-sm font-semibold leading-relaxed">
-          Start scouting! Select an active league dashboard first to view the PWHL player database.
-        </p>
-      </div>
-    );
+    return <EmptyState title="Join or start a league" />;
   }
 
   if (loading || loadingLeague || seasonsLoading || seasonDataLoading) {
     return (
-      <div className="min-h-[80dvh] flex items-center justify-center select-none animate-fade-in">
-        <div className="text-xs font-black tracking-widest text-gray-400 uppercase animate-pulse">
-          Syncing scouts database...
-        </div>
+      <div className="flex flex-col gap-4">
+        <ScreenTitle />
+        <SkeletonRows count={8} />
+      </div>
+    );
+  }
+
+  if (loadError) {
+    return (
+      <div className="flex flex-col gap-4">
+        <ScreenTitle />
+        <ErrorState
+          title="Couldn't load players"
+          onRetry={() => {
+            setLoadError(false);
+            fetchScoutingData();
+          }}
+        />
       </div>
     );
   }
@@ -279,13 +317,13 @@ export default function Players({ activeLeagueId, onProposeTrade }) {
   // Map each player ID to its owner team document inside the league
   const getPlayerOwnerInfo = (playerId) => {
     const owningTeam = teamsList.find(t => (t.players || []).includes(playerId));
-    if (!owningTeam) return { status: "available", label: "FA", color: "text-emerald-600 bg-emerald-50 border-emerald-100" };
+    if (!owningTeam) return { status: "available", label: "Free agent" };
     
     if (owningTeam.ownerId === currentUser.uid) {
-      return { status: "mine", label: "Your Team", color: "text-indigo-600 bg-indigo-50 border-indigo-100" };
+      return { status: "mine", label: "Mine" };
     }
     
-    return { status: "rostered", label: owningTeam.teamName, color: "text-gray-500 bg-gray-50 border-gray-200" };
+    return { status: "rostered", label: owningTeam.teamName };
   };
 
   // Perform Add/Drop or Waiver Claim Transaction
@@ -497,448 +535,268 @@ export default function Players({ activeLeagueId, onProposeTrade }) {
   // Get list of unique PWHL teams dynamically for filter options
   const uniqueTeams = Array.from(new Set(playersList.map(p => pwhlTeams[p.team_id]?.code || p.team_name || p.team_id).filter(Boolean))).sort();
 
-  // Helper to render sort arrows next to column headers
-  const renderSortIndicator = (column) => {
-    if (sortColumn !== column) return null;
-    return <span className="ml-1 text-[8px] text-indigo-400">{sortDirection === 'asc' ? '▲' : '▼'}</span>;
+  // ── Render helpers (display only) ──
+
+  const teamOptions = uniqueTeams.map(code => {
+    const team = Object.values(pwhlTeams).find(t => t?.code === code);
+    const name = team?.name || team?.team_name || '';
+    return { value: code, label: code, name: name && name !== code ? name : '' };
+  });
+
+  const activeFilterCount = (filterAvailability !== 'all' ? 1 : 0) + (filterTeam !== 'all' ? 1 : 0);
+
+  const resetPage = () => setVisibleCount(PAGE_SIZE);
+  const changeSearch = (v) => { setSearchQuery(v); resetPage(); };
+  const changePosition = (v) => { setFilterPosition(v); resetPage(); };
+  const changeAvailability = (v) => { setFilterAvailability(v); resetPage(); };
+  const changeTeam = (v) => { setFilterTeam(v); resetPage(); };
+  const clearSheetFilters = () => { setFilterAvailability('all'); setFilterTeam('all'); resetPage(); };
+  const clearAllFilters = () => {
+    setSearchQuery('');
+    setFilterPosition('all');
+    setFilterAvailability('all');
+    setFilterTeam('all');
+    resetPage();
   };
 
-  return (
-    <div className="font-sans select-none antialiased animate-fade-in text-slate-800">
-      
-      {/* ── HEADER ── */}
-      <header className="mb-6 border-b pb-4" style={{ borderColor: 'var(--border-primary)' }}>
-        <h1 className="font-sports text-2xl font-bold tracking-tight text-slate-800">
-          Players
-        </h1>
-        <p className="text-xs text-slate-500 font-medium mt-0.5">Scout stats, filter positions, and manage roster acquisitions.</p>
-      </header>
+  const shownPlayers = sortedPlayers.slice(0, visibleCount);
+  const valueLabel = effectiveStatViewMode === 'projections'
+    ? 'Projected points'
+    : effectiveStatViewMode === 'lastSeason' ? 'Last season points' : 'Points';
 
-      {/* ── CENTRAL ACQUISITIONS LOCKED BANNER ── */}
+  const canAct = !!myTeam && !isPending;
+  const canAcquire = (player) => canAct && player.owner.status === 'available';
+  const canTrade = (player) => canAct && player.owner.status === 'rostered' && !!onProposeTrade;
+
+  const openAddSheet = (player) => {
+    setSelectedDropPlayer('');
+    setSelectedScoutPlayer(player);
+  };
+  const closeAddSheet = () => {
+    setSelectedScoutPlayer(null);
+    setSelectedDropPlayer('');
+  };
+
+  // Free agent → Add, on waivers → Claim, another manager's player → Trade. None before the draft.
+  const renderAction = (player) => {
+    if (canAcquire(player)) {
+      const verb = player.isOnWaivers ? 'Claim' : 'Add';
+      return (
+        <Button variant="secondary" onClick={() => openAddSheet(player)} aria-label={`${verb} ${player.name}`}>
+          {verb}
+        </Button>
+      );
+    }
+    if (canTrade(player)) {
+      return (
+        <Button variant="secondary" onClick={() => onProposeTrade(player)} aria-label={`Trade for ${player.name}`}>
+          Trade
+        </Button>
+      );
+    }
+    return null;
+  };
+
+  // League availability: a filled pill (Free agent / Waivers / Mine) or the owning team's name. Kept visibly
+  // unlike the dashed PWHL "FA" chip (CLAUDE.md → Season player universe).
+  const renderAvailability = (player) => {
+    if (player.isOnWaivers) return <StatusPill tone="warning">Waivers</StatusPill>;
+    if (player.owner.status === 'mine') return <StatusPill tone="brand">Mine</StatusPill>;
+    if (player.owner.status === 'available') return <StatusPill tone="neutral">Free agent</StatusPill>;
+    return <span className="truncate">{player.owner.label}</span>;
+  };
+
+  const cantDropBadge = (player) => player.isUndroppable && (
+    <span className="inline-flex items-center gap-1 shrink-0 text-xs font-semibold text-amber-700">
+      <Shield className="w-3.5 h-3.5" aria-hidden="true" /> Can't drop
+    </span>
+  );
+
+  // Add / Claim sheet data.
+  let rosterFull = false;
+  let myDropOptions = [];
+  if (selectedScoutPlayer && myTeam) {
+    const rosterSettings = leagueData?.rosterSettings || { bench: 4, forwards: { starters: 6 }, defense: { starters: 4 }, goalies: { starters: 1 } };
+    const maxRosterSize = (rosterSettings.bench ?? 4) +
+                          (rosterSettings.forwards?.starters ?? 6) +
+                          (rosterSettings.defense?.starters ?? 4) +
+                          (rosterSettings.goalies?.starters ?? 1);
+    rosterFull = (myTeam.players || []).length >= maxRosterSize;
+    myDropOptions = (myTeam.players || []).map(pId => {
+      const p = processedPlayers.find(pl => pl.id === pId);
+      return {
+        id: pId,
+        name: p?.name || `Player ${pId}`,
+        pos: p?.pos || '',
+        teamCode: p ? p.teamCode : 'FA',
+        teamLogo: p?.teamLogo,
+        isUndroppable: undroppableList.includes(String(pId)),
+      };
+    });
+  }
+
+  // The card offers Add / Claim too, for a player the manager can take.
+  const cardPlayer = selectedCardPlayer;
+  const cardAction = cardPlayer && cardPlayer.owner && canAcquire(cardPlayer)
+    ? {
+      label: `${cardPlayer.isOnWaivers ? 'Claim' : 'Add'} ${cardPlayer.name}`,
+      onClick: () => {
+        setSelectedCardPlayer(null);
+        openAddSheet(cardPlayer);
+      },
+    }
+    : undefined;
+
+  const filtersButton = (
+    <Button
+      variant="secondary"
+      onClick={() => setFiltersOpen(true)}
+      aria-label={activeFilterCount ? `Filters, ${activeFilterCount} on` : 'Filters'}
+      className="shrink-0"
+    >
+      <SlidersHorizontal className="w-4 h-4" aria-hidden="true" />
+      Filters
+      {activeFilterCount > 0 && (
+        <span className="inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 rounded-full bg-[var(--brand-primary)] text-white text-xs font-semibold tabular-nums">
+          {activeFilterCount}
+        </span>
+      )}
+    </Button>
+  );
+
+  const renderName = (player) => (
+    <span className="flex items-center gap-2 min-w-0">
+      <PositionChip pos={player.pos} />
+      <span className="flex flex-col min-w-0">
+        <span className="flex items-center gap-1.5 min-w-0">
+          <span className="truncate text-sm font-semibold text-[var(--text-primary)]">{player.name}</span>
+          {cantDropBadge(player)}
+        </span>
+        <span className="flex items-center gap-1.5 min-w-0 text-xs text-[var(--text-secondary)]">
+          <PwhlTeamLabel code={player.teamCode} logo={player.teamLogo || undefined} />
+          {renderAvailability(player)}
+        </span>
+      </span>
+    </span>
+  );
+
+  return (
+    <div className="flex flex-col gap-4 text-[var(--text-primary)]">
+      <ScreenTitle />
+
       {isPending && (
-        <div className="mb-6 p-3.5 bg-slate-50 border border-slate-200 rounded-xl flex items-center gap-3">
-          <Lock className="w-4 h-4 text-slate-500 shrink-0" />
-          <div>
-            <h4 className="text-xs font-bold text-slate-800">Acquisitions Locked</h4>
-            <p className="text-[11px] text-slate-500 font-medium mt-0.5">Player pool acquisitions will unlock once the draft completes.</p>
-          </div>
-        </div>
+        <p className="flex items-center gap-2 text-sm font-medium text-[var(--text-secondary)]">
+          <Lock className="w-4 h-4 shrink-0" aria-hidden="true" />
+          Adds open after the draft
+        </p>
       )}
 
-      {/* ── STATS VIEW MODE TOGGLE ── */}
-      {isPreseason ? (
-        <div className="flex bg-white p-1 rounded-xl w-fit mb-6 border border-slate-200">
-          <button 
-            onClick={() => setStatViewMode('projections')}
-            className={`px-4 py-1.5 text-xs font-semibold rounded-lg transition-all cursor-pointer ${effectiveStatViewMode === 'projections' ? 'bg-slate-700 text-white' : 'text-slate-500 hover:text-slate-800'}`}
-          >
-            Projections
-          </button>
-          <button 
-            onClick={() => setStatViewMode('lastSeason')}
-            className={`px-4 py-1.5 text-xs font-semibold rounded-lg transition-all cursor-pointer ${effectiveStatViewMode === 'lastSeason' ? 'bg-slate-700 text-white' : 'text-slate-500 hover:text-slate-800'}`}
-          >
-            Last Season
-          </button>
-        </div>
-      ) : null}
-
-      {/* ── ROW OF FILTERS (HORIZONTAL LOBBY CONTROL BAR) ── */}
-      <div className="bg-white border border-slate-200/80 p-5 rounded-2xl shadow-sm flex flex-wrap items-end gap-4 mb-6">
-        {/* Search */}
-        <div className="flex-1 min-w-[200px] relative">
-          <label className="block text-[9px] uppercase font-black text-slate-500 mb-2">Search Athlete</label>
-          <div className="relative">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
-            <input 
-              type="text" 
-              placeholder="Type athlete name..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full bg-slate-50 border border-slate-200 rounded-xl pl-10 pr-4 py-2.5 text-xs text-slate-900 placeholder-slate-400 focus:outline-none focus:border-indigo-600 transition-all"
-            />
-          </div>
-        </div>
-
-        {/* Availability */}
-        <div className="w-full sm:w-auto min-w-[140px]">
-          <label className="block text-[9px] uppercase font-black text-slate-500 mb-2">Availability</label>
-          <select 
-            value={filterAvailability} 
-            onChange={(e) => setFilterAvailability(e.target.value)}
-            className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-[10px] font-black text-slate-800 focus:outline-none focus:border-indigo-600 transition-all cursor-pointer"
-          >
-            <option value="all">All Players</option>
-            <option value="available">Free Agents & Waivers</option>
-            <option value="rostered">Rostered (Other)</option>
-            <option value="mine">My Roster</option>
-          </select>
-        </div>
-
-        {/* Position */}
-        <div className="w-full sm:w-auto min-w-[145px]">
-          <label className="block text-[9px] uppercase font-black text-slate-500 mb-2">Role/Position</label>
-          <select 
-            value={filterPosition} 
-            onChange={(e) => setFilterPosition(e.target.value)}
-            className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-[10px] font-black text-slate-800 focus:outline-none focus:border-indigo-600 transition-all cursor-pointer"
-          >
-            <option value="all">All Roles</option>
-            <option value="skaters">Skaters Only</option>
-            <option value="F">Forwards</option>
-            <option value="D">Defense</option>
-            <option value="G">Goalies</option>
-          </select>
-        </div>
-
-        {/* PWHL Team */}
-        <div className="w-full sm:w-auto min-w-[140px]">
-          <label className="block text-[9px] uppercase font-black text-slate-500 mb-2">PWHL Team</label>
-          <select 
-            value={filterTeam} 
-            onChange={(e) => setFilterTeam(e.target.value)}
-            className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-[10px] font-black text-slate-800 focus:outline-none focus:border-indigo-600 transition-all cursor-pointer"
-          >
-            <option value="all">All Teams</option>
-            {uniqueTeams.map(t => (
-              <option key={t} value={t}>{t}</option>
-            ))}
-          </select>
-        </div>
+      {/* Controls: stacked on phones, one row from 768 px */}
+      <div className="flex flex-col md:flex-row md:items-center gap-2">
+        <SearchField
+          value={searchQuery}
+          onChange={changeSearch}
+          label="Search players"
+          placeholder="Search players"
+          className="md:flex-1 md:min-w-[12rem]"
+        />
+        <SegmentedControl
+          fullWidth
+          className="md:w-auto md:flex-none"
+          label="Position"
+          value={filterPosition}
+          onChange={changePosition}
+          options={POSITION_OPTIONS}
+        />
+        <div>{filtersButton}</div>
       </div>
 
-      {/* ── UNIFIED PLAYER GRID TABLE ── */}
       {sortedPlayers.length === 0 ? (
-        <div className="text-center py-20 text-xs text-slate-500 font-bold italic border border-dashed border-slate-300 rounded-2xl bg-white shadow-sm flex flex-col items-center justify-center gap-2">
-          <Search className="w-8 h-8 text-slate-400 mb-1" />
-          <span>No athletes matching scouting criteria found.</span>
-        </div>
+        <EmptyState
+          title="No players found"
+          action={<Button variant="ghost" onClick={clearAllFilters}>Clear filters</Button>}
+        />
+      ) : isWide ? (
+        <StatTable
+          caption="Players"
+          columns={columnsFor(filterPosition, effectiveStatViewMode)}
+          rows={shownPlayers}
+          sortKey={sortColumn}
+          sortDir={sortDirection}
+          onSort={handleSort}
+          rowKey={(player) => String(player.id || player.player_id)}
+          renderName={renderName}
+          nameSortKey="name"
+          onRowClick={(player) => setSelectedCardPlayer(player)}
+          renderAction={renderAction}
+          highlightRow={(player) => player.owner.status === 'mine'}
+        />
       ) : (
-        <div className="bg-white border border-slate-200/80 rounded-2xl shadow-sm overflow-hidden transition-all">
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse min-w-[800px]">
-              <thead>
-                <tr className="bg-slate-50 border-b border-slate-200">
-                  <th 
-                    onClick={() => handleSort('name')}
-                    className="px-5 py-4 text-[10px] font-black uppercase text-slate-500 tracking-wider cursor-pointer hover:text-indigo-600 transition-colors"
-                  >
-                    <div className="flex items-center">Player {renderSortIndicator('name')}</div>
-                  </th>
-                  <th 
-                    onClick={() => handleSort('pos')}
-                    className="px-4 py-4 text-[10px] font-black uppercase text-slate-500 tracking-wider text-center cursor-pointer hover:text-indigo-600 transition-colors w-20"
-                  >
-                    <div className="flex items-center justify-center">Pos {renderSortIndicator('pos')}</div>
-                  </th>
-                  <th 
-                    onClick={() => handleSort('teamCode')}
-                    className="px-4 py-4 text-[10px] font-black uppercase text-slate-500 tracking-wider text-center cursor-pointer hover:text-indigo-600 transition-colors w-20"
-                  >
-                    <div className="flex items-center justify-center">Team {renderSortIndicator('teamCode')}</div>
-                  </th>
-                  <th className="px-4 py-4 text-[10px] font-black uppercase text-slate-500 tracking-wider text-center w-28">Status</th>
-                  <th 
-                    onClick={() => handleSort('gp')}
-                    className="px-3 py-4 text-[10px] font-black uppercase text-slate-500 tracking-wider text-center cursor-pointer hover:text-indigo-600 transition-colors w-16"
-                  >
-                    <div className="flex items-center justify-center">GP {renderSortIndicator('gp')}</div>
-                  </th>
-                  <th 
-                    onClick={() => handleSort('g_w')}
-                    className="px-3 py-4 text-[10px] font-black uppercase text-slate-500 tracking-wider text-center cursor-pointer hover:text-indigo-600 transition-colors w-16"
-                  >
-                    <div className="flex items-center justify-center">G/W {renderSortIndicator('g_w')}</div>
-                  </th>
-                  <th 
-                    onClick={() => handleSort('a_otl')}
-                    className="px-3 py-4 text-[10px] font-black uppercase text-slate-500 tracking-wider text-center cursor-pointer hover:text-indigo-600 transition-colors w-16"
-                  >
-                    <div className="flex items-center justify-center">A/OTL {renderSortIndicator('a_otl')}</div>
-                  </th>
-                  <th 
-                    onClick={() => handleSort('pm_ga')}
-                    className="px-3 py-4 text-[10px] font-black uppercase text-slate-500 tracking-wider text-center cursor-pointer hover:text-indigo-600 transition-colors w-20"
-                  >
-                    <div className="flex items-center justify-center">+/- / GA {renderSortIndicator('pm_ga')}</div>
-                  </th>
-                  <th 
-                    onClick={() => handleSort('sog_sv')}
-                    className="px-3 py-4 text-[10px] font-black uppercase text-slate-500 tracking-wider text-center cursor-pointer hover:text-indigo-600 transition-colors w-20"
-                  >
-                    <div className="flex items-center justify-center">SOG/SV {renderSortIndicator('sog_sv')}</div>
-                  </th>
-                  <th 
-                    onClick={() => handleSort('blk_so')}
-                    className="px-3 py-4 text-[10px] font-black uppercase text-slate-500 tracking-wider text-center cursor-pointer hover:text-indigo-600 transition-colors w-20"
-                  >
-                    <div className="flex items-center justify-center">Blk/SO {renderSortIndicator('blk_so')}</div>
-                  </th>
-                  <th 
-                    onClick={() => handleSort('hits')}
-                    className="px-3 py-4 text-[10px] font-black uppercase text-slate-500 tracking-wider text-center cursor-pointer hover:text-indigo-600 transition-colors w-16"
-                  >
-                    <div className="flex items-center justify-center">Hits {renderSortIndicator('hits')}</div>
-                  </th>
-                  <th 
-                    onClick={() => handleSort('points')}
-                    className="px-4 py-4 text-[10px] font-black uppercase text-slate-500 tracking-wider text-center cursor-pointer hover:text-indigo-600 transition-colors w-24"
-                  >
-                    <div className="flex items-center justify-center">FPTS {renderSortIndicator('points')}</div>
-                  </th>
-                  <th className="px-5 py-4 text-[10px] font-black uppercase text-slate-500 tracking-wider text-right w-32">Action</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {sortedPlayers.map((player, idx) => {
-                  const isFA = player.owner.status === 'available';
-
-                  return (
-                    <tr 
-                      key={`${player.id || player.player_id}_${idx}`} 
-                      className="hover:bg-slate-50 transition-all duration-150"
-                    >
-                      {/* Player info */}
-                      <td className="px-5 py-3.5">
-                        <div className="flex items-center gap-3">
-                          {player.player_image ? (
-                            <img 
-                              src={player.player_image} 
-                              alt={player.name} 
-                              className="w-8 h-8 rounded-lg border border-slate-200 object-cover shrink-0" 
-                            />
-                          ) : (
-                            <div className="w-8 h-8 rounded-lg bg-slate-100 border border-slate-200 flex items-center justify-center text-xs text-slate-500 shrink-0 font-bold">
-                              {player.name.slice(0, 1)}
-                            </div>
-                          )}
-                          <div>
-                            <div className="flex flex-col">
-                              <div className="flex items-center gap-1.5 flex-wrap">
-                                {player.jersey_number && (
-                                  <span className="text-[9px] font-semibold text-slate-400">#{player.jersey_number}</span>
-                                )}
-                                <span 
-                                  onClick={() => setSelectedCardPlayer(player)}
-                                  className="text-xs font-bold text-slate-800 hover:text-slate-600 cursor-pointer transition-colors"
-                                >
-                                  {player.name}
-                                </span>
-
-                                {player.isUndroppable && (
-                                  <span className="text-[8px] font-black text-amber-300 bg-amber-500/20 border border-amber-500/40 px-1.5 py-0.5 rounded flex items-center gap-1 shrink-0">
-                                    <Shield className="w-2.5 h-2.5" /> CAN'T CUT
-                                  </span>
-                                )}
-                              </div>
-                              {effectiveStatViewMode === 'projections' && player.overallRank && player.overallRank !== 999 && (
-                                <span className="text-[8px] font-black text-indigo-400 uppercase tracking-wide mt-0.5">
-                                  VORP Rank #{player.overallRank}
-                                </span>
-                              )}
-                            </div>
-                          </div>
-                        </div>
-                      </td>
-
-                      {/* Position */}
-                      <td className="px-4 py-3.5 text-center">
-                        <span className="text-xs font-semibold text-slate-500">
-                          {player.pos}
-                        </span>
-                      </td>
-
-                      {/* Team */}
-                      <td className="px-4 py-3.5 text-center">
-                        <PwhlTeamLabel code={player.teamCode} />
-                      </td>
-
-                      {/* Owner Status */}
-                      <td className="px-4 py-3.5 text-center">
-                        {player.isOnWaivers ? (
-                          <span className="text-[9px] font-black uppercase px-2.5 py-1 rounded-lg border tracking-wider text-center block truncate max-w-[120px] mx-auto text-amber-400 bg-amber-500/10 border-amber-500/30">
-                            Waivers
-                          </span>
-                        ) : (
-                          <span className={`text-[9px] font-black uppercase px-2.5 py-1 rounded-lg border tracking-wider text-center block truncate max-w-[120px] mx-auto ${player.owner.color}`}>
-                            {player.owner.label}
-                          </span>
-                        )}
-                      </td>
-
-                      {/* Games Played */}
-                      <td className="px-3 py-3.5 text-center text-xs font-bold text-slate-300">
-                        {player.gp}
-                      </td>
-
-                      {/* Goals or Wins */}
-                      <td className="px-3 py-3.5 text-center text-xs font-semibold text-slate-300">
-                        {player.g_w}
-                      </td>
-
-                      {/* Assists or OTL */}
-                      <td className="px-3 py-3.5 text-center text-xs font-semibold text-slate-300">
-                        {player.a_otl}
-                      </td>
-
-                      {/* Plus-Minus or Goals Against */}
-                      <td className="px-3 py-3.5 text-center text-xs font-semibold text-slate-300">
-                        {player.pos === 'G' ? player.pm_ga : (player.pm_ga > 0 ? `+${player.pm_ga}` : player.pm_ga)}
-                      </td>
-
-                      {/* SOG or Saves */}
-                      <td className="px-3 py-3.5 text-center text-xs font-semibold text-slate-300">
-                        {player.sog_sv}
-                      </td>
-
-                      {/* Blocks or Shutouts */}
-                      <td className="px-3 py-3.5 text-center text-xs font-semibold text-slate-300">
-                        {player.blk_so}
-                      </td>
-
-                      {/* Hits */}
-                      <td className="px-3 py-3.5 text-center text-xs font-semibold text-slate-300">
-                        {player.hits}
-                      </td>
-
-                      {/* Total Points */}
-                      <td className="px-4 py-3.5 text-center font-sports text-xs font-black text-indigo-400 bg-indigo-500/10">
-                        {player.points.toFixed(1)}
-                      </td>
-
-                      {/* Acquire / Trade Action */}
-                      <td className="px-5 py-3.5 text-right">
-                        {isFA && myTeam && !isPending && (
-                          <button
-                            onClick={() => setSelectedScoutPlayer(player)}
-                            className={`px-3 py-1.5 text-[9px] font-black uppercase tracking-wider rounded-xl text-white active:scale-95 transition-all shadow-md cursor-pointer flex items-center gap-1 ml-auto ${
-                              player.isOnWaivers 
-                                ? 'bg-amber-600 hover:bg-amber-500 shadow-amber-600/20' 
-                                : 'bg-indigo-600 hover:bg-indigo-500 shadow-indigo-600/20'
-                            }`}
-                          >
-                            {player.isOnWaivers ? (
-                              <>
-                                <Clock className="w-3 h-3" /> Claim
-                              </>
-                            ) : (
-                              <>
-                                <UserPlus className="w-3 h-3" /> Acquire
-                              </>
-                            )}
-                          </button>
-                        )}
-                        {!isFA && player.owner.status === 'rostered' && player.owner.status !== 'mine' && myTeam && !isPending && onProposeTrade && (
-                          <button
-                            onClick={() => onProposeTrade(player)}
-                            className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-[9px] font-black uppercase tracking-wider rounded-xl text-white active:scale-95 transition-all shadow-md shadow-emerald-600/20 cursor-pointer flex items-center gap-1 ml-auto"
-                          >
-                            <ArrowRightLeft className="w-3 h-3" /> Trade
-                          </button>
-                        )}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        </div>
+        <ul className="flex flex-col rounded-xl border border-[var(--border-primary)] bg-white divide-y divide-[var(--border-subtle)] overflow-hidden">
+          {shownPlayers.map(player => (
+            <li key={String(player.id || player.player_id)}>
+              <PlayerRow
+                pos={player.pos}
+                name={player.name}
+                team={player.teamCode}
+                teamLogo={player.teamLogo || undefined}
+                badges={cantDropBadge(player)}
+                meta={(
+                  <span className="flex items-center gap-1.5 min-w-0">
+                    {renderAvailability(player)}
+                    <span className="truncate tabular-nums">{keyStat(player)}</span>
+                  </span>
+                )}
+                value={pts(player.points)}
+                valueLabel={valueLabel}
+                mine={player.owner.status === 'mine'}
+                onOpen={() => setSelectedCardPlayer(player)}
+                action={renderAction(player)}
+              />
+            </li>
+          ))}
+        </ul>
       )}
 
-      {/* ── ACQUIRE / WAIVER CLAIM TRANSACTION DIALOG ── */}
-      {selectedScoutPlayer && myTeam && !isPending && (() => {
-        const rosterSettings = leagueData?.rosterSettings || { bench: 4, forwards: { starters: 6 }, defense: { starters: 4 }, goalies: { starters: 1 } };
-        const maxRosterSize = (rosterSettings.bench ?? 4) + 
-                              (rosterSettings.forwards?.starters ?? 6) + 
-                              (rosterSettings.defense?.starters ?? 4) + 
-                              (rosterSettings.goalies?.starters ?? 1);
-        const isRosterFull = (myTeam.players || []).length >= maxRosterSize;
-        const isOnWaivers = selectedScoutPlayer.isOnWaivers;
+      {sortedPlayers.length > visibleCount && (
+        <Button variant="secondary" fullWidth onClick={() => setVisibleCount(c => c + PAGE_SIZE)}>
+          Show more
+        </Button>
+      )}
 
-        return (
-          <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-md flex items-center justify-center p-4 z-50">
-            <div className="w-full max-w-sm bg-white border border-slate-200/80 rounded-2xl p-6 shadow-xl relative animate-scale-up text-slate-800">
-              <h3 className="text-xs font-black uppercase text-slate-500 tracking-wider">
-                {isOnWaivers ? 'Waiver Claim Proposal' : 'Free Agency Acquisition'}
-              </h3>
-              
-              <div className="mt-4 p-4 rounded-xl bg-slate-50 border border-slate-200">
-                <span className={`text-[9px] uppercase font-black tracking-widest px-2 py-0.5 rounded-lg border ${
-                  isOnWaivers ? 'text-amber-700 bg-amber-50 border-amber-200' : 'text-indigo-700 bg-indigo-50 border-indigo-200'
-                }`}>
-                  {isOnWaivers ? 'WAIVER CLAIM' : 'ACQUIRE'}
-                </span>
-                <p className="text-sm font-black text-slate-900 mt-2">{selectedScoutPlayer.name}</p>
-                <p className="text-[10px] text-slate-500 font-bold mt-0.5">{selectedScoutPlayer.pos} • {selectedScoutPlayer.teamCode}</p>
-              </div>
-
-              {isRosterFull && (
-                <div className="mt-3 p-3 bg-amber-50 border border-amber-200 rounded-xl flex items-center gap-2 text-amber-800 text-[10px] font-bold">
-                  <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
-                  <span>Roster Full ({maxRosterSize}/{maxRosterSize}): Mandatory drop selection required.</span>
-                </div>
-              )}
-
-              <div className="mt-4">
-                <label className="block text-[10px] uppercase font-black tracking-widest text-slate-500 mb-2 flex justify-between">
-                  <span>Designated Drop Player</span>
-                  {isRosterFull && <span className="text-amber-700 font-black">* REQUIRED</span>}
-                </label>
-                <select 
-                  value={selectedDropPlayer} 
-                  onChange={e => setSelectedDropPlayer(e.target.value)}
-                  className={`w-full bg-slate-50 border rounded-xl px-4 py-3 text-xs text-slate-900 font-semibold focus:outline-none cursor-pointer ${
-                    isRosterFull && !selectedDropPlayer ? 'border-amber-400 focus:border-amber-500' : 'border-slate-200 focus:border-indigo-600'
-                  }`}
-                >
-                  <option value="">{isRosterFull ? "-- Select player to drop --" : "No Player (Add Only)"}</option>
-                  {(myTeam.players || []).map(pId => {
-                    const pDetail = playersList.find(p => p.id === pId) || { name: pId };
-                    const isUndrop = undroppableList.includes(String(pId));
-                    return (
-                      <option key={pId} value={pId} disabled={isUndrop}>
-                        Drop: {pDetail.name} {isUndrop ? '(UNDROPPABLE)' : ''}
-                      </option>
-                    );
-                  })}
-                </select>
-                <p className="text-[9px] text-slate-500 font-medium mt-2">
-                  {isOnWaivers 
-                    ? "Waiver claim will be processed daily at simulation rollover." 
-                    : "Note: Dropped athletes will be placed on waivers for 48 hours."}
-                </p>
-              </div>
-
-              <div className="flex gap-3 mt-6">
-                <button 
-                  onClick={() => {
-                    setSelectedScoutPlayer(null);
-                    setSelectedDropPlayer('');
-                  }}
-                  className="flex-1 py-2.5 bg-slate-100 hover:bg-slate-200 rounded-xl text-[10px] font-black uppercase text-slate-700 tracking-wider cursor-pointer transition-colors"
-                >
-                  Cancel
-                </button>
-                <button 
-                  disabled={transactionLoading || (isRosterFull && !selectedDropPlayer)}
-                  onClick={handleScoutingTransaction}
-                  className="flex-1 py-2.5 bg-indigo-600 hover:bg-indigo-500 text-[10px] font-black uppercase text-white tracking-wider rounded-xl disabled:opacity-40 cursor-pointer shadow-sm transition-all"
-                >
-                  {transactionLoading ? 'Executing...' : (isOnWaivers ? 'Submit Claim' : 'Confirm Add')}
-                </button>
-              </div>
-            </div>
-          </div>
-        );
-      })()}
-
-      <PlayerCardModal 
-        player={selectedCardPlayer} 
-        onClose={() => setSelectedCardPlayer(null)} 
-        onProposeTrade={onProposeTrade}
+      <FilterSheet
+        open={filtersOpen}
+        onClose={() => setFiltersOpen(false)}
+        availability={filterAvailability}
+        onAvailability={changeAvailability}
+        team={filterTeam}
+        onTeam={changeTeam}
+        teams={teamOptions}
+        statView={effectiveStatViewMode}
+        onStatView={setStatViewMode}
+        showStatView={isPreseason}
+        onClear={clearSheetFilters}
       />
 
+      <AddPlayerSheet
+        key={selectedScoutPlayer ? String(selectedScoutPlayer.id) : 'none'}
+        open={!!(selectedScoutPlayer && myTeam && !isPending)}
+        onClose={closeAddSheet}
+        player={selectedScoutPlayer}
+        myPlayers={myDropOptions}
+        isRosterFull={rosterFull}
+        dropId={selectedDropPlayer}
+        onDropChange={setSelectedDropPlayer}
+        submitting={transactionLoading}
+        onSubmit={handleScoutingTransaction}
+      />
+
+      <PlayerCardModal
+        player={selectedCardPlayer}
+        onClose={() => setSelectedCardPlayer(null)}
+        onProposeTrade={onProposeTrade}
+        primaryAction={cardAction}
+      />
     </div>
   );
 }
