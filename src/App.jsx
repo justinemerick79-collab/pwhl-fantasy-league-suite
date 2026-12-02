@@ -386,10 +386,10 @@ function App() {
   const isCommissioner = activeLeagueData && currentUser && currentUser.uid === activeLeagueData.ownerId;
 
   return (
-    <div className="min-h-screen text-slate-800 font-sans" style={{ backgroundColor: '#FAFAF8' }}>
+    <div className="min-h-screen text-slate-800 font-sans" style={{ backgroundColor: 'var(--bg-app)' }}>
       
       {(simulationState?.testModeActive || leagueSimState.isSimulation) && (
-        <div className="border-b px-4 py-2 flex flex-col md:flex-row justify-between items-center gap-3 z-50" style={{ backgroundColor: '#F5F5F3', borderColor: '#E5E5E3' }}>
+        <div className="border-b px-4 py-2 flex flex-col md:flex-row justify-between items-center gap-3 z-50" style={{ backgroundColor: 'var(--bg-surface-alt)', borderColor: 'var(--border-primary)' }}>
           <div className="flex items-center gap-3 flex-wrap justify-center md:justify-start">
             <span className="flex items-center gap-1.5 text-[10px] font-bold tracking-wider uppercase text-slate-600">
               <span className="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse"></span>
@@ -423,7 +423,7 @@ function App() {
               <RotateCw className={`w-3 h-3 ${isSyncingStats ? 'animate-spin' : ''}`} /> {isSyncingStats ? 'Syncing...' : 'Sync Stats'}
             </button>
             <button onClick={handleDeactivateSimulation} disabled={isDayAdvancing || isSkippingWeek || isTeardownLoading}
-              className="bg-white hover:bg-red-50 border text-slate-600 hover:text-red-600 disabled:bg-slate-100 disabled:text-slate-400 text-[10px] font-semibold uppercase tracking-wider px-3 py-1.5 rounded-lg active:scale-95 transition-all flex items-center gap-1.5 cursor-pointer disabled:cursor-not-allowed" style={{ borderColor: '#E5E5E3' }}>
+              className="bg-white hover:bg-red-50 border text-slate-600 hover:text-red-600 disabled:bg-slate-100 disabled:text-slate-400 text-[10px] font-semibold uppercase tracking-wider px-3 py-1.5 rounded-lg active:scale-95 transition-all flex items-center gap-1.5 cursor-pointer disabled:cursor-not-allowed" style={{ borderColor: 'var(--border-primary)' }}>
               <LogOut className="w-3 h-3" /> {isTeardownLoading ? 'Deactivating...' : 'Deactivate'}
             </button>
           </div>
@@ -431,14 +431,14 @@ function App() {
       )}
 
       {/* ── 1. GLOBAL NAVIGATION HEADER ── */}
-      <nav className="bg-white border-b px-6 py-3 flex justify-between items-center z-40 select-none" style={{ borderColor: '#E5E5E3' }}>
+      <nav className="bg-white border-b px-6 py-3 flex justify-between items-center z-40 select-none" style={{ borderColor: 'var(--border-primary)' }}>
         {/* Left Branding & League Selector */}
         <div className="flex items-center gap-4">
           <div 
             onClick={handleNavHome}
             className="flex items-center gap-2.5 cursor-pointer group"
           >
-            <div className="w-8 h-8 rounded-lg flex items-center justify-center font-sports font-black text-white text-sm transition-all" style={{ backgroundColor: '#4A5568' }}>
+            <div className="w-8 h-8 rounded-lg flex items-center justify-center font-sports font-black text-white text-sm transition-all" style={{ backgroundColor: 'var(--accent-primary)' }}>
               PW
             </div>
             <div>
@@ -456,15 +456,15 @@ function App() {
             <div className="relative">
               <button 
                 onClick={() => setIsSwitchMenuOpen(!isSwitchMenuOpen)}
-                className="flex items-center gap-2 bg-white hover:bg-gray-50 border px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-600 transition-all cursor-pointer" style={{ borderColor: '#E5E5E3' }}
+                className="flex items-center gap-2 bg-white hover:bg-gray-50 border px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-600 transition-all cursor-pointer" style={{ borderColor: 'var(--border-primary)' }}
               >
                 <span className="max-w-[160px] truncate">{activeLeagueName}</span>
                 <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
               </button>
 
               {isSwitchMenuOpen && (
-                <div className="absolute left-0 mt-1.5 w-60 rounded-xl bg-white border shadow-lg p-1.5 z-50 animate-scale-up" style={{ borderColor: '#E5E5E3' }}>
-                  <div className="px-3 py-1.5 text-[9px] font-semibold uppercase tracking-wider text-slate-400 border-b mb-1" style={{ borderColor: '#F0F0EE' }}>My Leagues</div>
+                <div className="absolute left-0 mt-1.5 w-60 rounded-xl bg-white border shadow-lg p-1.5 z-50 animate-scale-up" style={{ borderColor: 'var(--border-primary)' }}>
+                  <div className="px-3 py-1.5 text-[9px] font-semibold uppercase tracking-wider text-slate-400 border-b mb-1" style={{ borderColor: 'var(--border-subtle)' }}>My Leagues</div>
                   {myLeagues.map(l => (
                     <button
                       key={l.id}
@@ -476,7 +476,7 @@ function App() {
                     </button>
                   ))}
 
-                  <div className="border-t my-1" style={{ borderColor: '#F0F0EE' }}></div>
+                  <div className="border-t my-1" style={{ borderColor: 'var(--border-subtle)' }}></div>
                   
                   <button 
                     onClick={() => { setShowGetStarted(true); setIsSwitchMenuOpen(false); }}
@@ -485,7 +485,7 @@ function App() {
                     <Plus className="w-3.5 h-3.5 text-slate-400" /> Create or Join a League
                   </button>
                   
-                  <div className="border-t my-1" style={{ borderColor: '#F0F0EE' }}></div>
+                  <div className="border-t my-1" style={{ borderColor: 'var(--border-subtle)' }}></div>
                   
                   <button 
                     onClick={() => handleSetActiveLeague(null, '')}
@@ -514,14 +514,14 @@ function App() {
             <div className="relative">
               <button 
                 onClick={() => setIsAccountMenuOpen(!isAccountMenuOpen)}
-                className="w-8 h-8 rounded-lg bg-slate-100 border flex items-center justify-center font-semibold text-xs text-slate-600 active:scale-95 transition-transform cursor-pointer" style={{ borderColor: '#E5E5E3' }}
+                className="w-8 h-8 rounded-lg bg-slate-100 border flex items-center justify-center font-semibold text-xs text-slate-600 active:scale-95 transition-transform cursor-pointer" style={{ borderColor: 'var(--border-primary)' }}
               >
                 {currentUser.email ? currentUser.email.charAt(0).toUpperCase() : "U"}
               </button>
 
               {isAccountMenuOpen && (
-                <div className="absolute right-0 mt-1.5 w-52 rounded-xl bg-white border shadow-lg p-1.5 z-50" style={{ borderColor: '#E5E5E3' }}>
-                  <div className="px-3 py-2 text-[10px] text-slate-400 truncate border-b mb-1" style={{ borderColor: '#F0F0EE' }}>
+                <div className="absolute right-0 mt-1.5 w-52 rounded-xl bg-white border shadow-lg p-1.5 z-50" style={{ borderColor: 'var(--border-primary)' }}>
+                  <div className="px-3 py-2 text-[10px] text-slate-400 truncate border-b mb-1" style={{ borderColor: 'var(--border-subtle)' }}>
                     Signed in as<br/><strong className="text-slate-700 font-semibold text-xs truncate block">{currentUser.email}</strong>
                   </div>
                   
@@ -554,7 +554,7 @@ function App() {
           ) : (
             <button 
               onClick={() => { setAuthModalMode('login'); setIsAuthModalOpen(true); }}
-              className="text-white px-4 py-2 rounded-lg text-xs font-semibold active:scale-95 transition-transform cursor-pointer" style={{ backgroundColor: '#4A5568' }}
+              className="text-white px-4 py-2 rounded-lg text-xs font-semibold active:scale-95 transition-transform cursor-pointer" style={{ backgroundColor: 'var(--accent-primary)' }}
             >
               Log in
             </button>
@@ -564,7 +564,7 @@ function App() {
 
       {/* ── SUB-HEADER NAVIGATION BAR (5 CORE TABS) ── */}
       {currentUser && activeLeagueId && !isAdminView && !showGetStarted && currentTab !== 'draft_room' && currentTab !== 'settings' && currentTab !== 'manager' && (
-        <div className="bg-white border-b px-4 flex overflow-x-auto scrollbar-none select-none justify-center" style={{ borderColor: '#E5E5E3' }}>
+        <div className="bg-white border-b px-4 flex overflow-x-auto scrollbar-none select-none justify-center" style={{ borderColor: 'var(--border-primary)' }}>
           <div className="flex gap-0">
             {[
               { key: 'matchup', label: 'Matchup' },
@@ -579,7 +579,7 @@ function App() {
                   key={tab.key}
                   onClick={() => setCurrentTab(tab.key)}
                   className={`py-3 px-5 text-xs font-semibold tracking-wide border-b-2 transition-all duration-150 cursor-pointer ${isActive ? 'text-slate-800 font-bold' : 'border-transparent text-slate-400 hover:text-slate-600'}`}
-                  style={isActive ? { borderColor: '#4A5568' } : {}}
+                  style={isActive ? { borderColor: 'var(--accent-primary)' } : {}}
                 >
                   {tab.label}
                 </button>
@@ -605,13 +605,13 @@ function App() {
             <div className="mt-10 flex gap-3 justify-center">
               <button
                 onClick={() => { setAuthModalMode('login'); setIsAuthModalOpen(true); }}
-                className="px-6 py-3 text-white text-xs font-semibold rounded-lg active:scale-95 transition-all cursor-pointer" style={{ backgroundColor: '#4A5568' }}
+                className="px-6 py-3 text-white text-xs font-semibold rounded-lg active:scale-95 transition-all cursor-pointer" style={{ backgroundColor: 'var(--accent-primary)' }}
               >
                 Log in
               </button>
               <button
                 onClick={() => { setAuthModalMode('signup'); setIsAuthModalOpen(true); }}
-                className="px-6 py-3 bg-white border text-xs font-semibold text-slate-600 active:scale-95 transition-all cursor-pointer rounded-lg" style={{ borderColor: '#E5E5E3' }}
+                className="px-6 py-3 bg-white border text-xs font-semibold text-slate-600 active:scale-95 transition-all cursor-pointer rounded-lg" style={{ borderColor: 'var(--border-primary)' }}
               >
                 Create Account
               </button>

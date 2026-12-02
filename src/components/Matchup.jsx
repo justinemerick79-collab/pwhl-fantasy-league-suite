@@ -767,7 +767,7 @@ export default function Matchup({ activeLeagueId, setCurrentTab }) {
     <div className="relative font-sans select-none antialiased text-slate-800">
       
       {/* ── HEADER ── */}
-      <div className="flex justify-between items-end mb-6 border-b pb-4" style={{ borderColor: '#E5E5E3' }}>
+      <div className="flex justify-between items-end mb-6 border-b pb-4" style={{ borderColor: 'var(--border-primary)' }}>
         <div>
           <h1 className="font-sports text-2xl font-bold tracking-tight text-slate-800">
             Week {currentWeek} Matchup
@@ -1145,7 +1145,7 @@ export default function Matchup({ activeLeagueId, setCurrentTab }) {
                 <span>Win Probability</span>
                 <span className="text-slate-700 font-bold">{winProb}% {myTeam.teamName.split(' ').pop()}</span>
               </div>
-              <div className="h-2 rounded-lg bg-slate-100 overflow-hidden flex border" style={{ borderColor: '#E5E5E3' }}>
+              <div className="h-2 rounded-lg bg-slate-100 overflow-hidden flex border" style={{ borderColor: 'var(--border-primary)' }}>
                 <div className="h-full bg-slate-600" style={{ width: `${winProb}%` }}></div>
                 <div className="h-full bg-slate-200" style={{ width: `${100 - winProb}%` }}></div>
               </div>
@@ -1317,7 +1317,7 @@ export default function Matchup({ activeLeagueId, setCurrentTab }) {
                   const notStarted = isFutureOfSim || (!isLive && !isFinal);
                   
                   return (
-                    <div key={game.id} className="bg-white border rounded-xl p-4 flex flex-col gap-3" style={{ borderColor: '#E5E5E3' }}>
+                    <div key={game.id} className="bg-white border rounded-xl p-4 flex flex-col gap-3" style={{ borderColor: 'var(--border-primary)' }}>
                       <div className="flex justify-between items-center">
                         <span className="text-[10px] font-medium text-slate-400">
                           {game.venue || 'TBA Location'}

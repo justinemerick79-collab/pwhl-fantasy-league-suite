@@ -1,15 +1,24 @@
 @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=Outfit:wght@500;600;700;800;900&family=Oswald:wght@500;600;700&display=swap');
 
 :root {
-  --bg-app: #FAFAF8;
+  /* Brand — approved by the CEO 2026-12-01. See .claude/skills/pwhl-ui-design/references/design-tokens.md */
+  --brand-ink: #0B1026;
+  --brand-primary: #3D2EFF;
+  --brand-primary-hover: #2F1FD6;
+  --brand-primary-tint: #EEEDFF;
+  --brand-primary-border: #DCD9FF;
+  --brand-highlight: #D4FF3A; /* Volt: on --brand-ink only, never on white */
+
+  --bg-app: #F6F7FB;
   --bg-surface: #FFFFFF;
-  --bg-surface-alt: #F5F5F3;
-  --text-primary: #1A1A1A;
-  --text-secondary: #6B7280;
-  --text-tertiary: #9CA3AF;
-  --border-primary: #E5E5E3;
-  --border-subtle: #F0F0EE;
-  --accent-primary: #4A5568;
+  --bg-surface-alt: #EEF0F5;
+  --text-primary: #0B1026;
+  --text-secondary: #64748B;
+  --text-tertiary: #94A3B8;
+  --border-primary: #E6E8F0;
+  --border-subtle: #EEF0F5;
+  --border-strong: #CBD5E1;
+  --accent-primary: var(--brand-primary);
   --accent-action: #059669;
   --accent-warning: #D97706;
   --accent-danger: #DC2626;
@@ -46,7 +55,7 @@ body {
 }
 
 .glass-panel:hover {
-  border-color: #D1D1CF;
+  border-color: var(--border-strong);
 }
 
 .btn-primary {
@@ -65,7 +74,7 @@ body {
 }
 
 .btn-primary:hover {
-  background: #3D4654;
+  background: var(--brand-primary-hover);
 }
 
 .btn-primary:active {
@@ -89,7 +98,7 @@ body {
 
 .btn-secondary:hover {
   background: var(--bg-surface-alt);
-  border-color: #D1D1CF;
+  border-color: var(--border-strong);
 }
 
 .btn-secondary:active {
@@ -320,8 +329,8 @@ body {
 }
 
 .badge-primary {
-  background: rgba(74, 85, 104, 0.1);
-  color: var(--accent-primary);
+  background: var(--brand-primary-tint);
+  color: var(--brand-primary-hover);
 }
 
 .badge-success {

@@ -507,7 +507,7 @@ export default function Players({ activeLeagueId, onProposeTrade }) {
     <div className="font-sans select-none antialiased animate-fade-in text-slate-800">
       
       {/* ── HEADER ── */}
-      <header className="mb-6 border-b pb-4" style={{ borderColor: '#E5E5E3' }}>
+      <header className="mb-6 border-b pb-4" style={{ borderColor: 'var(--border-primary)' }}>
         <h1 className="font-sports text-2xl font-bold tracking-tight text-slate-800">
           Players
         </h1>
