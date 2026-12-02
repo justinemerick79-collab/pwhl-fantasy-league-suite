@@ -1,6 +1,6 @@
 ---
 name: triage-bugs
-description: Triage new PWHL Fantasy bugs — reproduce, find the cause in the code, set severity and labels, and propose a fix. Use when a bug is reported (by the CEO, a beta manager, or an issue), or daily during the beta.
+description: Triage new Jailbreak Fantasy Hockey bugs — reproduce, find the cause in the code, set severity and labels, and propose a fix. Use when a bug is reported (by the CEO, a beta manager, or an issue), or daily during the beta.
 ---
 
 # Triage bugs

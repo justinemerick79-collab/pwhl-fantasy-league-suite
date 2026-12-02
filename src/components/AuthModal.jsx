@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useAuth } from '../contexts/AuthContext';
-import { X, Shield } from 'lucide-react';
+import { X } from 'lucide-react';
 
 export default function AuthModal({ isOpen, onClose, initialMode = 'login' }) {
   // Seeded from the caller's requested mode. The caller remounts this component
@@ -63,9 +63,7 @@ export default function AuthModal({ isOpen, onClose, initialMode = 'login' }) {
         </button>
 
         <div className="flex flex-col items-center mb-6">
-          <div className="w-10 h-10 rounded-lg bg-slate-100 border border-slate-200 flex items-center justify-center text-slate-700 mb-2">
-            <Shield className="w-5 h-5" />
-          </div>
+          <img src="/brand/jailbreak-logo.png" alt="Jailbreak Fantasy Hockey" className="h-14 w-auto mb-3" />
           <h2 className="font-sports text-xl font-bold text-center text-slate-800">
             {isLogin ? 'Sign In' : 'Create Account'}
           </h2>

@@ -442,17 +442,10 @@ function App() {
             onClick={handleNavHome}
             className="flex items-center gap-2.5 cursor-pointer group"
           >
-            <div className="w-8 h-8 rounded-lg flex items-center justify-center font-sports font-black text-white text-sm transition-all" style={{ backgroundColor: 'var(--accent-primary)' }}>
-              PW
-            </div>
-            <div>
-              <span className="font-sports font-bold text-sm tracking-tight text-slate-800 block leading-none">
-                PWHL Fantasy
-              </span>
-              <span className="text-[9px] uppercase font-semibold tracking-widest text-slate-400 block mt-0.5">
-                League Suite
-              </span>
-            </div>
+            <img src="/brand/jailbreak-logo.png" alt="" className="h-8 w-auto" />
+            <span className="font-sports font-bold text-base tracking-tight text-[var(--text-primary)] leading-none">
+              Jailbreak
+            </span>
           </div>
 
           {/* Active League Dropdown Selector */}
@@ -597,15 +590,10 @@ function App() {
       {!currentUser && (
         <div className="max-w-3xl mx-auto px-6 py-20 animate-fade-in">
           <div className="text-center max-w-xl mx-auto">
-            <p className="text-[11px] uppercase font-semibold tracking-widest text-slate-400 mb-3">
-              Professional Fantasy Sports Platform
-            </p>
-            <h1 className="font-sports text-4xl sm:text-5xl font-extrabold text-slate-800 tracking-tight leading-tight">
-              PWHL Fantasy League Suite
+            <img src="/brand/jailbreak-logo.png" alt="" className="w-56 sm:w-64 h-auto mx-auto" />
+            <h1 className="font-sports text-3xl sm:text-4xl font-bold text-[var(--text-primary)] tracking-tight leading-tight mt-6">
+              Jailbreak Fantasy Hockey
             </h1>
-            <p className="text-sm text-slate-500 mt-4 font-medium leading-relaxed max-w-md mx-auto">
-              The premier fantasy hockey platform for the Professional Women's Hockey League. Draft rosters, manage daily lineups, and compete head-to-head.
-            </p>
             <div className="mt-10 flex gap-3 justify-center">
               <button
                 onClick={() => { setAuthModalMode('login'); setIsAuthModalOpen(true); }}

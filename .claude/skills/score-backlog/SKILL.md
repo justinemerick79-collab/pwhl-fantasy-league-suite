@@ -1,6 +1,6 @@
 ---
 name: score-backlog
-description: Score and rank the PWHL Fantasy GitHub backlog with launch gates, evidence levels and RICE, then publish the ranked table. Use when the CEO or head of product asks to re-prioritize, after new evidence arrives, or monthly.
+description: Score and rank the Jailbreak Fantasy Hockey GitHub backlog with launch gates, evidence levels and RICE, then publish the ranked table. Use when the CEO or head of product asks to re-prioritize, after new evidence arrives, or monthly.
 ---
 
 # Score the backlog

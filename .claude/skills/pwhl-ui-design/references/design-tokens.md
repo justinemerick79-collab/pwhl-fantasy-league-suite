@@ -83,10 +83,20 @@ the letter carries the meaning, the colour helps scanning.
 Do not take PWHL team colours or marks for the app's own brand — the app is not affiliated with the PWHL.
 Use team logos only to identify a real team. (Ask `growth-monetization` before any wider use of PWHL marks.)
 
+## Logo
+
+Files: `public/brand/jailbreak-logo.png` (480 px wide, transparent), `public/brand/icon-512.png`,
+`public/brand/favicon-32.png` / `favicon-64.png`, `public/apple-touch-icon.png` (180 px). Its colours are the brand
+colours: Ultramarine figure and net, Ink stick and net mesh, Volt puck.
+
+- Place it on white or Ice. It has white cut-lines, so it does not work on Ink or a photo.
+- Minimum height 32 px (header). Landing: 224–256 px wide. Sign-in sheet: 56 px tall.
+- Decorative next to the name, so `alt=""`; where it stands alone, `alt="Jailbreak Fantasy Hockey"`.
+- Do not recolour, crop the figure, or add effects. A simplified mark for very small sizes (16 px) does not exist yet.
+
 ## Type
 
-Fonts are loaded in `src/index.css`: **Inter** (UI) and **Outfit** (`.font-sports`, display). Oswald is loaded
-but adds nothing — do not use it in new work.
+Fonts are loaded in `src/index.css`: **Inter** (UI) and **Outfit** (`.font-sports`, display). Oswald was removed on 2026-12-01.
 
 | Role | Class | Size | Weight |
 |---|---|---|---|
@@ -151,4 +161,5 @@ Record the answer here when made. Until then, do not change these across the app
 2. **Position chip colours.** **Decided (CEO, 2026-12-01)** with the brand, see Position colours.
 3. **Dark mode.** **Decided (CEO, 2026-11-30): no dark mode for now.** Do not add `dark:` classes. Keep every colour
    in a `:root` variable so dark mode stays a one-file change if it comes back.
-4. **App name and mark** for the header, icon and splash screen (the header shows a letter in a slate square today).
+4. **App name and mark.** **Decided (CEO, 2026-12-01):** the app is **Jailbreak Fantasy Hockey** (short: Jailbreak),
+   with the skater-and-net logo. See Logo below.

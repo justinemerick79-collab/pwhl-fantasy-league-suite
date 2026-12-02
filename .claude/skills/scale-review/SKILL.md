@@ -1,6 +1,6 @@
 ---
 name: scale-review
-description: Run the PWHL Fantasy monthly scale, cost and security review of Firebase — Firestore read/write patterns, document size limits, Cloud Functions timeouts, security rules and a cost model by user count. Use monthly, before a gate, or before a change to data access, functions or rules ships.
+description: Run the Jailbreak Fantasy Hockey monthly scale, cost and security review of Firebase — Firestore read/write patterns, document size limits, Cloud Functions timeouts, security rules and a cost model by user count. Use monthly, before a gate, or before a change to data access, functions or rules ships.
 ---
 
 # Scale review

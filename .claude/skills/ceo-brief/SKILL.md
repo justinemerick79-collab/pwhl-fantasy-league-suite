@@ -1,6 +1,6 @@
 ---
 name: ceo-brief
-description: Make the weekly PWHL Fantasy CEO brief — a one-page status, decisions-needed and next-steps document in Google Drive (00 CEO Briefings). Use when the CEO asks for a brief, a status update, "where are we", or on the Monday schedule.
+description: Make the weekly Jailbreak Fantasy Hockey CEO brief — a one-page status, decisions-needed and next-steps document in Google Drive (00 CEO Briefings). Use when the CEO asks for a brief, a status update, "where are we", or on the Monday schedule.
 ---
 
 # CEO brief
