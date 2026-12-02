@@ -66,12 +66,20 @@ export default function Players({ activeLeagueId, onProposeTrade }) {
   const {
     playersList,
     pwhlTeams,
+    projectionsList,
     gamesList,
     resolvedSeasonId,
     isFallbackUniverse
   } = activeSeasonData;
 
   const seasonDataLoading = loadingStates[seasonId] === true;
+
+  // pwhl_projections/{season}/player_projections, by bare player id ({ projected_season_stats, overallRank, … }).
+  // Player docs carry no projections of their own.
+  const projectionById = useMemo(
+    () => new Map((projectionsList || []).map(pr => [String(pr.playerId), pr])),
+    [projectionsList]
+  );
   
   // Search & Filter state
   const [searchQuery, setSearchQuery] = useState('');
@@ -420,8 +428,9 @@ export default function Players({ activeLeagueId, onProposeTrade }) {
 
   const processedPlayers = playersList.map(player => {
     let statsObj;
+    const projection = projectionById.get(String(player.player_id || player.id));
     if (effectiveStatViewMode === 'projections') {
-      statsObj = player.projections || {};
+      statsObj = projection?.projected_season_stats || {};
     } else if (effectiveStatViewMode === 'lastSeason') {
       const pIdStr = String(player.id);
       const match = lastSeasonStats.find(s => s.playerId === pIdStr);
@@ -472,7 +481,7 @@ export default function Players({ activeLeagueId, onProposeTrade }) {
       blk_so,
       hits,
       points: calculatedPoints,
-      overallRank: player.overallRank,
+      overallRank: projection?.overallRank ?? 999, // 999 = unranked: last when sorted by rank, shown as "—"
       isUndroppable,
       isOnWaivers
     };
