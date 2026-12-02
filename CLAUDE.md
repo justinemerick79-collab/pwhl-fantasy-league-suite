@@ -110,8 +110,10 @@ Current state when run against the emulator with the repo's own rules:
 | `test-home-cards.js` | **passes** — pure logic, no emulator: `npx tsx test-home-cards.js` |
 | `test-team-logos.js` | **passes** — needs the Storage emulator too: `--only functions,firestore,auth,storage` |
 | `test-news.js` | **passes** — saved feeds in `test-fixtures/news/`, no network; `--only firestore,auth` |
+| `test-public-home.js` | **passes** — what signed-out visitors may read (rules, REST, no token); `--only firestore,auth` |
+| `test-pwhl-schedule.js` | **passes** — pure logic, no emulator: `npx tsx test-pwhl-schedule.js` |
 
-All twenty-five pass. Tests that run the real sync must wait for the background `onGameSummaryWritten` writes to
+All twenty-seven pass. Tests that run the real sync must wait for the background `onGameSummaryWritten` writes to
 stop before cleanup (see `test-season-weeks.js`), or leftover players leak into later tests (`test-bot-draft.js`). `test-admin-callables.js` also needs the Functions emulator on port 5001, so start all three
 emulators — or run any of these via `firebase emulators:exec --only functions,firestore,auth "npx tsx <script>"`,
 which starts the emulators, sets both env vars, runs the script and shuts down.
@@ -382,7 +384,7 @@ Bare `YYYY-MM-DD` strings are deliberately parsed as `T08:00:00-08:00` to avoid 
 **When adding date logic, call `getSimulatedDate()` — never `new Date()` directly.** Both legacy and
 per-league paths must keep working.
 
-The clock listeners (`simulation_state`, the active league's simulation fields) and `DataContext`'s season list
+The clock listeners (`app_settings/active_season`, `simulation_state`, the active league's simulation fields) and `DataContext`'s season list
 restart when the signed-in user changes. The rules refuse them while signed out, and a failed listener never retries, so before 2026-12-02 a login
 kept the real date until a reload (no simulation bar; Matchup showed the wrong week).
 
@@ -455,7 +457,10 @@ admin). They are shown in LM Tools (`league/ToolsView.jsx` Teams card, `PlayoffS
 - Roster pre-draft is an empty state; in preseason it opens on week 1's first game day.
 - App keeps a live listener on the active league doc, so stage changes (draft completes) reach the shell at once.
   `DraftBanner` shows "You're up in the draft" on other tabs while a draft runs.
-- **Home** (`/`, `home/Home.jsx`; CEO, 2026-12-02): login lands here, and so does every signed-in screen while the
+- **Home** (`/`, `home/Home.jsx`; CEO, 2026-12-02): the landing page for **everyone**. Signed out it is the only screen:
+  a top card (logo, "Fantasy hockey for the PWHL.", Create account, Sign in), "Sign in" in the header where the avatar
+  goes, then the public schedule and news. Any other path redirects to `/` while signed out. The auth sheet says
+  **Sign in** / **Create account** (never "Log in" / "Sign up"). Signed in, login lands here, and so does every screen while the
   account has no league. Bottom bar: Home · Matchup · Roster · Players · League. The account sheet ("More") is the
   header avatar at every width. The logo and the Home tab go Home; the header league switcher is hidden there. A
   league chosen on Home becomes active and opens on its first tab. Other paths (`/roster` …) still open directly.
@@ -703,6 +708,21 @@ League info no longer has a My team form. The logo is one field on the team doc:
   screen with a team avatar must pass `logo`.
 - **Limits**: keep `MAX_STORED_BYTES` (functions), `MAX_LOGO_STORED_BYTES` (browser) and `storage.rules` in step.
 
+### Home PWHL schedule
+
+`home/ScheduleSection.jsx` (CEO, 2026-12-02), between the league cards and News, public. Rules in
+`src/services/pwhlSchedule.js` (pure; `test-pwhl-schedule.js`): `pwhl_games` from today (Pacific) on, today's finished
+games kept until the day ends, ordered by start time (`GameDateISO8601`, shown in the viewer's time zone), 12 at most,
+TBD dates left out. Status follows Matchup: `'2'` live, `'3'` final (unofficial), `'4'` final; today's score, period and
+clock come from `live_state/current` (only when its `date` is the game's day). A card opens the tray (`home/GameSheet.jsx`):
+teams, time or score, venue, broadcasters, tickets and calendar links (https only, new tab), and for a started game
+shots, scorers and goalies from `game_box_scores/{id}` (`boxSummary`). It uses the real clock, never the simulated date.
+
+**Public reads** (`firestore.rules`, `test-public-home.js`): signed out, a visitor may `get` single docs from
+`pwhl_games`, `pwhl_teams`, `live_state`, `game_box_scores`, `news_items`, and `list` only `pwhl_games` and
+`news_items` with a limit of 50 or less. Everything else (players, seasons, leagues, users) still needs sign-in.
+A new signed-out read must fit these rules; keep the limit on every list query.
+
 ### Home news
 
 `functions/news.js` (CEO, 2026-12-02). `newsSyncScheduled` (every 30 min) and the admin `runNewsSync` callable (Admin Console → News → Refresh news) read RSS
@@ -712,7 +732,7 @@ a team name — add a new team there). The PWHL site has no RSS; Google News is 
 
 - A link must be https on the source's own host; an image must be https on its image hosts, else none. Titles are plain text.
 - A feed that fails or parses to nothing keeps its old items; status per source in `news_sources/{key}` (admin read).
-- Pruned to 30 days and the newest 60. `news_items` is readable by any signed-in user, written only by the server.
+- Pruned to 30 days and the newest 60. `news_items` is public (single items, lists of 50 at most), written only by the server.
 - `home/NewsSection.jsx` lists the newest 15 under the league cards; each row opens the article in a new tab
   (`noopener noreferrer`). With no news, the section is hidden. Times use the real clock (news is real-world).
 
@@ -724,7 +744,8 @@ only logs `[analytics] …` to the console unless `?analyticsDebug` is in the UR
 names, emails or free text.** Events: `sign_up`, `login`, `league_create`, `league_join`, `draft_pick`,
 `lineup_change`, `add_drop`, `waiver_claim`, `trade_propose`, `trade_accept`/`trade_reject`, `matchup_view`, and on Home
 `home_view` (`league_count`, once per visit after the list loads), `home_card_tap` (`league_id`, `target` = the tab
-opened or `join_or_create`, `stage`) and `news_open` (`article_id`, `source`, `position`).
+opened, `join_or_create`, `create_account` or `sign_in`, `stage`), `news_open` (`article_id`, `source`, `position`) and
+`schedule_game_open` (`game_id`, `state`). `home_view` also carries `signed_in`.
 Service-level events are logged in `leagueService.js` after the write succeeds, so every screen that calls the
 service is covered. As of 2026-11-28 Google Analytics is **not yet enabled** for the project (no `measurementId`);
 events queue locally and are dropped until it is.

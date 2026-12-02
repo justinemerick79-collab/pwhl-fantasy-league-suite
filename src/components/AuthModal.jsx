@@ -108,10 +108,10 @@ export default function AuthModal({ isOpen, onClose, initialMode = 'login' }) {
   const busy = loading || resetting;
 
   return (
-    <Sheet open={isOpen} onClose={handleClose} ariaLabel={isLogin ? 'Log in' : 'Sign up'}>
+    <Sheet open={isOpen} onClose={handleClose} ariaLabel={isLogin ? 'Sign in' : 'Create account'}>
       <div className="flex flex-col items-center gap-3 mb-5">
         <img src="/brand/jailbreak-logo.png" alt="Jailbreak Fantasy Hockey" className="h-14 w-auto mx-auto" />
-        <h2 className="text-xl font-bold text-[var(--text-primary)]">{isLogin ? 'Log in' : 'Sign up'}</h2>
+        <h2 className="text-xl font-bold text-[var(--text-primary)]">{isLogin ? 'Sign in' : 'Create account'}</h2>
       </div>
 
       <form onSubmit={handleSubmit} className="flex flex-col gap-4">
@@ -145,7 +145,7 @@ export default function AuthModal({ isOpen, onClose, initialMode = 'login' }) {
         <InlineError>{error}</InlineError>
 
         <Button type="submit" variant="primary" size="lg" fullWidth loading={loading} disabled={resetting}>
-          {isLogin ? 'Log in' : 'Sign up'}
+          {isLogin ? 'Sign in' : 'Create account'}
         </Button>
       </form>
 
@@ -167,7 +167,7 @@ export default function AuthModal({ isOpen, onClose, initialMode = 'login' }) {
       <div className="mt-3 flex items-center justify-center text-sm text-[var(--text-secondary)]">
         <span>{isLogin ? 'New here?' : 'Have an account?'}</span>
         <button type="button" onClick={switchMode} className={textButton}>
-          {isLogin ? 'Sign up' : 'Log in'}
+          {isLogin ? 'Create account' : 'Sign in'}
         </button>
       </div>
     </Sheet>

@@ -34,7 +34,9 @@ export function TimeTravelProvider({ children }) {
   const uid = currentUser?.uid || null;
 
   useEffect(() => {
-    // Listen to global app_settings/active_season document
+    // Listen to global app_settings/active_season document. Signed in only: the rules refuse it signed out and a
+    // refused listener never retries, so it restarts when the user changes (signed-out Home, then Sign in).
+    if (!uid) return undefined;
     const docRef = doc(db, 'app_settings', 'active_season');
     const unsubscribe = onSnapshot(docRef, (snap) => {
       if (snap.exists()) {
@@ -49,7 +51,7 @@ export function TimeTravelProvider({ children }) {
     });
 
     return () => unsubscribe();
-  }, []);
+  }, [uid]);
 
   useEffect(() => {
     // Listen to global admin_settings/simulation_state document (backward compatibility)

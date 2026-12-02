@@ -1,0 +1,164 @@
+import { useState } from 'react';
+import { CalendarPlus, ExternalLink, MapPin, Ticket, Tv } from 'lucide-react';
+import { Sheet } from '../ui/Sheet';
+import { boxSummary, dayLabel, timeLabel } from '../../services/pwhlSchedule';
+import { useBoxScore } from './useSchedule';
+import { StatusPill } from '../ui/StatusPill';
+
+// The game tray (CEO, 2026-12-02). Every game: teams, time or score, venue, where to watch, tickets.
+// A started game adds what a live game needs: period and clock, shots, who scored, and the goalies
+// (game_box_scores/{id}, written by the live poller, so these follow the game every few minutes).
+
+export function GameStatusLine({ game, nowMs }) {
+  if (game.state === 'live') return <StatusPill tone="live">LIVE · {game.period}{game.clock ? ` ${game.clock}` : ''}</StatusPill>;
+  if (game.state === 'unofficial') return <StatusPill tone="warning">{game.finalLabel} (unofficial)</StatusPill>;
+  if (game.state === 'final') return <StatusPill tone="neutral">{game.finalLabel}</StatusPill>;
+  return (
+    <span className="text-xs font-semibold text-[var(--text-secondary)] tabular-nums">
+      {dayLabel(game.startMs, nowMs)} · {timeLabel(game.startMs)}
+    </span>
+  );
+}
+
+export function TeamLogo({ team, size = 'sm' }) {
+  const [failed, setFailed] = useState(false);
+  const box = size === 'lg' ? 'w-14 h-14' : 'w-6 h-6';
+  if (!team.logo || failed) {
+    return (
+      <span aria-hidden="true" className={`${box} shrink-0 rounded-full bg-[var(--bg-surface-alt)] flex items-center justify-center
+        ${size === 'lg' ? 'text-sm' : 'text-[12px] leading-none'} font-semibold text-[var(--text-secondary)]`}>
+        {size === 'lg' ? team.code : team.code.slice(0, 1)}
+      </span>
+    );
+  }
+  return <img src={team.logo} alt="" onError={() => setFailed(true)} className={`${box} shrink-0 object-contain`} />;
+}
+
+function Side({ team, goals, started, lead }) {
+  return (
+    <div className="flex flex-col items-center gap-2 min-w-0 text-center">
+      <TeamLogo team={team} size="lg" />
+      <span className="text-sm font-semibold leading-tight text-[var(--text-primary)]">{team.name}</span>
+      {started && <span className={`font-sports text-4xl tabular-nums ${lead ? 'font-black' : 'font-bold text-[var(--text-secondary)]'}`}>{goals}</span>}
+    </div>
+  );
+}
+
+function LiveDetails({ game }) {
+  const box = useBoxScore(game.id);
+  if (!box) return null;
+  const s = boxSummary(box);
+  const code = (side) => (side === 'home' ? game.home.code : game.away.code);
+  return (
+    <div className="flex flex-col gap-4">
+      {s.hasShots && (
+        <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-3 text-center">
+          <span className="font-sports text-lg font-bold tabular-nums">{s.shots.visitor}</span>
+          <span className="text-xs font-semibold text-[var(--text-secondary)]">Shots</span>
+          <span className="font-sports text-lg font-bold tabular-nums">{s.shots.home}</span>
+        </div>
+      )}
+      {s.points.length > 0 && (
+        <DetailList title="Scoring">
+          {s.points.map(p => (
+            <li key={`${p.team}-${p.name}`} className="flex items-center gap-2 text-sm">
+              <span className="w-10 shrink-0 text-xs font-semibold text-[var(--text-secondary)]">{code(p.team)}</span>
+              <span className="flex-1 min-w-0 truncate text-[var(--text-primary)]">{p.name}</span>
+              <span className="tabular-nums text-[var(--text-secondary)]">{p.goals} G · {p.assists} A</span>
+            </li>
+          ))}
+        </DetailList>
+      )}
+      {s.goalies.length > 0 && (
+        <DetailList title="Goalies">
+          {s.goalies.map(g => (
+            <li key={`${g.team}-${g.name}`} className="flex items-center gap-2 text-sm">
+              <span className="w-10 shrink-0 text-xs font-semibold text-[var(--text-secondary)]">{code(g.team)}</span>
+              <span className="flex-1 min-w-0 truncate text-[var(--text-primary)]">{g.name}</span>
+              <span className="tabular-nums text-[var(--text-secondary)]">{g.saves}/{g.shotsAgainst} saves</span>
+            </li>
+          ))}
+        </DetailList>
+      )}
+    </div>
+  );
+}
+
+function DetailList({ title, children }) {
+  return (
+    <div className="flex flex-col gap-2">
+      <h3 className="text-xs font-semibold text-[var(--text-secondary)]">{title}</h3>
+      <ul className="flex flex-col gap-2">{children}</ul>
+    </div>
+  );
+}
+
+function LinkOut({ href, icon: Icon, children }) {
+  return (
+    <a
+      href={href}
+      target="_blank"
+      rel="noopener noreferrer"
+      className="flex-1 min-h-[44px] inline-flex items-center justify-center gap-2 rounded-lg border border-[var(--border-primary)]
+        px-3 text-sm font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-surface-alt)]"
+    >
+      <Icon className="w-4 h-4" aria-hidden="true" />
+      {children}
+      <ExternalLink className="w-3.5 h-3.5 text-[var(--text-secondary)]" aria-hidden="true" />
+      <span className="sr-only">(opens in a new tab)</span>
+    </a>
+  );
+}
+
+export default function GameSheet({ game, nowMs, onClose }) {
+  const g = game;
+  return (
+    <Sheet open={Boolean(g)} onClose={onClose} title={g ? `${g.away.code} at ${g.home.code}` : ''}>
+      {g && (
+        <div className="flex flex-col gap-5">
+          <div className="flex flex-col items-center gap-1 text-center">
+            <GameStatusLine game={g} nowMs={nowMs} />
+            {g.started && (
+              <span className="text-xs text-[var(--text-secondary)]">{dayLabel(g.startMs, nowMs)} · {timeLabel(g.startMs)}</span>
+            )}
+            {g.gameType && g.gameType !== 'Regular Season' && (
+              <span className="text-xs text-[var(--text-secondary)]">{g.gameType}</span>
+            )}
+          </div>
+
+          <div className="grid grid-cols-[1fr_auto_1fr] items-start gap-3">
+            <Side team={g.away} goals={g.awayGoals} started={g.started} lead={g.awayGoals > g.homeGoals} />
+            <span className="pt-5 text-sm font-semibold text-[var(--text-secondary)]">at</span>
+            <Side team={g.home} goals={g.homeGoals} started={g.started} lead={g.homeGoals > g.awayGoals} />
+          </div>
+
+          {g.started && <LiveDetails game={g} />}
+
+          {(g.venue || g.broadcasters.length > 0) && (
+            <dl className="flex flex-col gap-3 text-sm">
+              {g.venue && (
+                <div className="flex items-start gap-3">
+                  <dt><MapPin className="w-4 h-4 mt-0.5 text-[var(--text-secondary)]" aria-label="Venue" /></dt>
+                  <dd className="text-[var(--text-primary)]">{g.venue}{g.location && <span className="text-[var(--text-secondary)]"> · {g.location}</span>}</dd>
+                </div>
+              )}
+              {g.broadcasters.length > 0 && (
+                <div className="flex items-start gap-3">
+                  <dt><Tv className="w-4 h-4 mt-0.5 text-[var(--text-secondary)]" aria-label="Watch on" /></dt>
+                  <dd className="text-[var(--text-primary)]">{g.broadcasters.join(', ')}</dd>
+                </div>
+              )}
+            </dl>
+          )}
+
+          {(g.ticketsUrl || (!g.started && g.calendarUrl)) && (
+            <div className="flex gap-2">
+              {g.ticketsUrl && <LinkOut href={g.ticketsUrl} icon={Ticket}>Tickets</LinkOut>}
+              {!g.started && g.calendarUrl && <LinkOut href={g.calendarUrl} icon={CalendarPlus}>Calendar</LinkOut>}
+            </div>
+          )}
+        </div>
+      )}
+    </Sheet>
+  );
+}
