@@ -43,6 +43,7 @@ const ADMIN_ONLY = [
   "generateSeasonProjections",
   "runDataSync",
   "runExternalSync",
+  "runNewsSync",
 ];
 const TEST_EMAIL = "admin_callables_temp@example.com";
 const TEST_PASSWORD = "TempPassword123!";

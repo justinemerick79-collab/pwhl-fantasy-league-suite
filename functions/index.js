@@ -2937,3 +2937,19 @@ exports.onDailyGameStatsWritten = onDocumentWritten({
   if (r.written) console.log(`[Live score] ${dateStr}: ${r.written} matchups updated in ${r.leagues} leagues`);
   return null;
 });
+
+// PWHL news for Home (news.js): headlines, links and images from a fixed list of RSS feeds; no article text.
+exports.newsSyncScheduled = onSchedule(
+  { schedule: "every 30 minutes", timeZone: "America/Los_Angeles", region: "us-central1", timeoutSeconds: 120 },
+  async () => {
+    const { runNewsSync } = require("./news");
+    await runNewsSync(db);
+    return null;
+  });
+
+/** Admin: refresh the news now (Admin console, or right after a deploy). */
+exports.runNewsSync = onCall({ region: "us-central1", timeoutSeconds: 120 }, async (request) => {
+  await requireAdmin(request, "refresh the news");
+  const { runNewsSync } = require("./news");
+  return runNewsSync(db);
+});

@@ -109,8 +109,9 @@ Current state when run against the emulator with the repo's own rules:
 | `test-live-scores.js` | **passes** — `--only firestore,auth` is enough (calls the module directly) |
 | `test-home-cards.js` | **passes** — pure logic, no emulator: `npx tsx test-home-cards.js` |
 | `test-team-logos.js` | **passes** — needs the Storage emulator too: `--only functions,firestore,auth,storage` |
+| `test-news.js` | **passes** — saved feeds in `test-fixtures/news/`, no network; `--only firestore,auth` |
 
-All twenty-four pass. Tests that run the real sync must wait for the background `onGameSummaryWritten` writes to
+All twenty-five pass. Tests that run the real sync must wait for the background `onGameSummaryWritten` writes to
 stop before cleanup (see `test-season-weeks.js`), or leftover players leak into later tests (`test-bot-draft.js`). `test-admin-callables.js` also needs the Functions emulator on port 5001, so start all three
 emulators — or run any of these via `firebase emulators:exec --only functions,firestore,auth "npx tsx <script>"`,
 which starts the emulators, sets both env vars, runs the script and shuts down.
@@ -465,7 +466,7 @@ admin). They are shown in LM Tools (`league/ToolsView.jsx` Teams card, `PlayoffS
   champion / final place. Matchup is greyed with the reason when there is no matchup. Each card listens to its league,
   teams, three weeks of matchups (playoff rounds are stored under their last week), the season's week map and, while
   drafting, the draft state (`home/useLeagueCard.js`). Scores: settled `homeScore`/`awayScore`, else `liveScore`
-  (below), with a LIVE badge while today's `daily_game_stats` status is `live`. News is step 4.
+  (below), with a LIVE badge while today's `daily_game_stats` status is `live`. News below the cards: see "Home news".
   The card row is `relative` on purpose: the Countdown's `sr-only` text is absolutely positioned and otherwise
   escapes the row's overflow clip, which made the whole page scroll sideways.
 - Default league on first load: a live draft first, then the league this account last opened
@@ -701,6 +702,19 @@ League info no longer has a My team form. The logo is one field on the team doc:
 - **Display**: `ui/TeamAvatar` takes `logo` on every screen; an image that fails to load shows initials. A new
   screen with a team avatar must pass `logo`.
 - **Limits**: keep `MAX_STORED_BYTES` (functions), `MAX_LOGO_STORED_BYTES` (browser) and `storage.rules` in step.
+
+### Home news
+
+`functions/news.js` (CEO, 2026-12-02). `newsSyncScheduled` (every 30 min) and the admin `runNewsSync` callable read RSS
+feeds and write `news_items/{id}` (id = sha1 of the link): title, link, source, date, image — **never article text**.
+Sources: The IX Sports' PWHL feed (all items) and Daily Faceoff's main feed (only items matching `PWHL_RE`: the league or
+a team name — add a new team there). The PWHL site has no RSS; Google News is not used.
+
+- A link must be https on the source's own host; an image must be https on its image hosts, else none. Titles are plain text.
+- A feed that fails or parses to nothing keeps its old items; status per source in `news_sources/{key}` (admin read).
+- Pruned to 30 days and the newest 60. `news_items` is readable by any signed-in user, written only by the server.
+- `home/NewsSection.jsx` lists the newest 15 under the league cards; each row opens the article in a new tab
+  (`noopener noreferrer`). With no news, the section is hidden. Times use the real clock (news is real-world).
 
 ### Product analytics
 

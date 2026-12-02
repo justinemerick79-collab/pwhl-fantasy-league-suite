@@ -2,11 +2,12 @@ import { useState } from 'react';
 import { Plus } from 'lucide-react';
 import { ErrorState, Skeleton } from '../ui/States';
 import LeagueCard from './LeagueCard';
+import NewsSection from './NewsSection';
 
 // Home, at the base URL (CEO, 2026-12-02). Every manager lands here after login.
 // One card per league, side by side: swipe on a phone (scroll-snap, the next card peeks in), dots show where you
 // are. Order: a live draft first, then the league opened last, then the rest. A small "Join or start a league"
-// card comes last; with no league it is the only card, full width. News comes in a later step.
+// card comes last; with no league it is the only card, full width. PWHL news below (NewsSection).
 
 const JOIN_CLASS = `rounded-xl border border-dashed border-slate-300 bg-white text-[var(--brand-primary-hover)] font-semibold
   flex flex-col items-center justify-center gap-2 text-center px-4 hover:bg-[var(--bg-surface-alt)] cursor-pointer`;
@@ -16,7 +17,7 @@ function orderLeagues(leagues, activeLeagueId) {
   return leagues.map((l, i) => ({ l, i })).sort((a, b) => rank(a.l) - rank(b.l) || a.i - b.i).map(x => x.l);
 }
 
-export default function Home({ leagues, loading, error, onRetry, activeLeagueId, uid, now, onOpenLeague, onJoinOrCreate }) {
+function LeagueCards({ leagues, loading, error, onRetry, activeLeagueId, uid, now, onOpenLeague, onJoinOrCreate }) {
   const [index, setIndex] = useState(0);
   // Order fixed at first render of a list (by id), so the cards don't jump when the active league changes.
   const [orderFor, setOrderFor] = useState({ ids: '', order: [] });
@@ -80,5 +81,14 @@ export default function Home({ leagues, loading, error, onRetry, activeLeagueId,
         </div>
       )}
     </section>
+  );
+}
+
+export default function Home(props) {
+  return (
+    <div className="flex flex-col gap-6">
+      <LeagueCards {...props} />
+      <NewsSection />
+    </div>
   );
 }

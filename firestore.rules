@@ -285,5 +285,16 @@ service cloud.firestore {
       allow read: if isAuthenticated();
       allow write: if isAuthenticated() && isAdmin();
     }
+
+    // PWHL news on Home (functions/news.js): headlines and links, written only by the server.
+    match /news_items/{id} {
+      allow read: if isAuthenticated();
+      allow write: if false;
+    }
+    // Per-feed status (last success, last error) for admins.
+    match /news_sources/{id} {
+      allow read: if isAuthenticated() && isAdmin();
+      allow write: if false;
+    }
   }
 }
