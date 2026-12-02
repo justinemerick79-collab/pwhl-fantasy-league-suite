@@ -279,7 +279,7 @@ export default function PlayerCardModal({ player: initialPlayer, playerId, onClo
       onClick={onClose}
     >
       <div 
-        className="w-full max-w-xl max-h-[78vh] bg-white border border-slate-200/80 rounded-2xl overflow-hidden shadow-2xl relative flex flex-col animate-scale-up text-slate-800"
+        className="w-full max-w-xl max-h-[78dvh] bg-white border border-slate-200/80 rounded-2xl overflow-hidden shadow-2xl relative flex flex-col animate-scale-up text-slate-800"
         onClick={e => e.stopPropagation()}
       >
         {/* Header / Profile section with team branding */}

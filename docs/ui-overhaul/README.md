@@ -100,9 +100,9 @@ Found during the audit. These give managers wrong information or break flows, wh
 
 ### 1 · Foundation (S, one PR) — [#73](https://github.com/justinemerick79-collab/pwhl-fantasy-league-suite/issues/73)
 
-- [ ] `index.css` base-class fixes listed above — SH-47, SH-48, SH-49, SH-50, SH-51, SH-52, SH-53, SH-07
-- [ ] `index.html`: `viewport-fit=cover`, title "PWHL Fantasy", pin Tailwind, `theme-color`, temporary favicon — SH-05, SH-44, SH-45, SH-46
-- [ ] `100dvh` everywhere — SH-06, LG-34
+- [x] `index.css` base-class fixes listed above — SH-47, SH-48, SH-49, SH-50, SH-51, SH-52, SH-53, SH-07
+- [x] `index.html`: `viewport-fit=cover`, title "PWHL Fantasy", pin Tailwind, `theme-color`, temporary favicon — SH-05, SH-44, SH-45, SH-46
+- [x] `100dvh` everywhere — SH-06, LG-34
 
 ### 2 · Kit, part 1: feedback (M) — unblocks removing all 70 `alert()`/`confirm()` — [#74](https://github.com/justinemerick79-collab/pwhl-fantasy-league-suite/issues/74)
 

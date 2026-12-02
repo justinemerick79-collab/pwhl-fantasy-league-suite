@@ -583,7 +583,7 @@ export default function Matchup({ activeLeagueId, setCurrentTab }) {
 
   if (!activeLeagueId) {
     return (
-      <div className="min-h-[80vh] flex flex-col items-center justify-center px-6 text-center select-none">
+      <div className="min-h-[80dvh] flex flex-col items-center justify-center px-6 text-center select-none">
         <div className="w-20 h-20 rounded-full bg-indigo-50 border border-indigo-100 flex items-center justify-center text-4xl mb-6 shadow-md animate-pulse">
           🏆
         </div>
@@ -597,7 +597,7 @@ export default function Matchup({ activeLeagueId, setCurrentTab }) {
 
   if (loading) {
     return (
-      <div className="min-h-[80vh] flex items-center justify-center">
+      <div className="min-h-[80dvh] flex items-center justify-center">
         <div className="text-xs font-black tracking-widest text-gray-400 uppercase animate-pulse">
           Syncing Matchup Data...
         </div>
@@ -964,7 +964,7 @@ export default function Matchup({ activeLeagueId, setCurrentTab }) {
       {/* ── DRAFT DETAILS & LOBBY MODAL ── */}
       {isDraftDetailsOpen && leagueData && (
         <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-md z-50 flex items-center justify-center p-4">
-          <div className="bg-white border border-slate-200/80 w-full max-w-lg rounded-2xl overflow-hidden shadow-xl flex flex-col max-h-[85vh] animate-scale-up text-slate-800">
+          <div className="bg-white border border-slate-200/80 w-full max-w-lg rounded-2xl overflow-hidden shadow-xl flex flex-col max-h-[85dvh] animate-scale-up text-slate-800">
             
             {/* Modal Header */}
             <div className="p-6 border-b border-slate-200 flex items-center justify-between">
@@ -1082,7 +1082,7 @@ export default function Matchup({ activeLeagueId, setCurrentTab }) {
 
       {/* ── 2. PRE-DRAFT MATCHUP SHADOW SHEET ── */}
       {isOffWeek ? (
-        <div className="w-full bg-[#0F172A] border border-slate-800 rounded-[32px] p-8 shadow-lg flex flex-col items-center justify-center text-center gap-4 animate-scale-up min-h-[40vh]">
+        <div className="w-full bg-[#0F172A] border border-slate-800 rounded-[32px] p-8 shadow-lg flex flex-col items-center justify-center text-center gap-4 animate-scale-up min-h-[40dvh]">
           <div className="w-16 h-16 rounded-2xl bg-indigo-500/10 border border-indigo-500/30 flex items-center justify-center text-indigo-400 shadow-inner">
             <Moon className="w-8 h-8 animate-pulse" />
           </div>

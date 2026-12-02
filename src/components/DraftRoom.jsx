@@ -484,7 +484,7 @@ export default function DraftRoom({ activeLeagueId, setCurrentTab }) {
 
   if (loadError) {
     return (
-      <div className="min-h-[80vh] flex flex-col items-center justify-center gap-3 select-none">
+      <div className="min-h-[80dvh] flex flex-col items-center justify-center gap-3 select-none">
         <p className="text-sm font-semibold text-gray-700">Couldn't load the draft</p>
         <button
           onClick={() => {
@@ -502,7 +502,7 @@ export default function DraftRoom({ activeLeagueId, setCurrentTab }) {
 
   if (loading || playersLoading) {
     return (
-      <div className="min-h-[80vh] flex items-center justify-center select-none">
+      <div className="min-h-[80dvh] flex items-center justify-center select-none">
         <div className="text-xs font-black tracking-widest text-gray-400 uppercase animate-pulse">
           Connecting to Arena Draft Feed...
         </div>
@@ -593,7 +593,7 @@ export default function DraftRoom({ activeLeagueId, setCurrentTab }) {
   // Render pre-draft lobby countdown view
   if (!isDraftActiveOrCompleted && leagueData?.draftDate && getSimulatedDate().getTime() < new Date(leagueData.draftDate).getTime()) {
     return (
-      <div className="font-sans antialiased text-gray-800 select-none min-h-[70vh] flex flex-col items-center justify-center text-center p-6 bg-white border border-gray-200 rounded-[32px] shadow-sm animate-scale-up">
+      <div className="font-sans antialiased text-gray-800 select-none min-h-[70dvh] flex flex-col items-center justify-center text-center p-6 bg-white border border-gray-200 rounded-[32px] shadow-sm animate-scale-up">
         <div className="w-full text-left mb-4">
           <button 
             onClick={() => setCurrentTab('matchup')}
@@ -1054,7 +1054,7 @@ export default function DraftRoom({ activeLeagueId, setCurrentTab }) {
             </div>
 
             {/* Players Grid Table — Combined Skater + Goalie Columns */}
-            <div className="overflow-x-auto min-h-[40vh]">
+            <div className="overflow-x-auto min-h-[40dvh]">
               <table className="w-full border-collapse text-left text-xs font-semibold min-w-[1100px]">
                 <thead>
                   <tr className="border-b border-gray-100 text-[10px] uppercase font-black text-gray-400 tracking-widest">

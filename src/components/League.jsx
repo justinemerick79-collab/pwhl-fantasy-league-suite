@@ -243,7 +243,7 @@ export default function League({ activeLeagueId, initialTab, setActiveLeagueId }
 
   if (!activeLeagueId) {
     return (
-      <div className="min-h-[80vh] flex flex-col items-center justify-center px-6 text-center select-none">
+      <div className="min-h-[80dvh] flex flex-col items-center justify-center px-6 text-center select-none">
         <div className="w-16 h-16 rounded-full bg-indigo-50 border border-indigo-100 flex items-center justify-center text-3xl mb-6 shadow-sm animate-pulse">
           🏆
         </div>
@@ -257,7 +257,7 @@ export default function League({ activeLeagueId, initialTab, setActiveLeagueId }
 
   if (loading) {
     return (
-      <div className="min-h-[80vh] flex items-center justify-center">
+      <div className="min-h-[80dvh] flex items-center justify-center">
         <div className="text-xs font-black tracking-widest text-gray-400 uppercase animate-pulse">
           Loading League Hub...
         </div>
@@ -267,7 +267,7 @@ export default function League({ activeLeagueId, initialTab, setActiveLeagueId }
 
   if (loadError) {
     return (
-      <div className="min-h-[80vh] flex flex-col items-center justify-center px-6 text-center">
+      <div className="min-h-[80dvh] flex flex-col items-center justify-center px-6 text-center">
         <h2 className="text-lg font-sports font-black text-gray-900 leading-tight">Couldn't load league</h2>
         <button
           onClick={fetchLeagueDetails}
@@ -281,7 +281,7 @@ export default function League({ activeLeagueId, initialTab, setActiveLeagueId }
 
   if (!leagueData) {
     return (
-      <div className="min-h-[80vh] flex flex-col items-center justify-center px-6 text-center">
+      <div className="min-h-[80dvh] flex flex-col items-center justify-center px-6 text-center">
         <h2 className="text-lg font-sports font-black text-gray-900 leading-tight">League Not Found</h2>
       </div>
     );
@@ -502,7 +502,7 @@ export default function League({ activeLeagueId, initialTab, setActiveLeagueId }
   }
 
   return (
-    <div className="min-h-screen px-4 pt-6 pb-24 font-sans select-none antialiased text-slate-800">
+    <div className="min-h-[100dvh] px-4 pt-6 pb-24 font-sans select-none antialiased text-slate-800">
       
       {/* ── LEAGUE HEADER ── */}
       <header className="mb-6 flex justify-between items-end flex-wrap gap-4">
@@ -1509,7 +1509,7 @@ export default function League({ activeLeagueId, initialTab, setActiveLeagueId }
       {/* ── PROPOSE TRADE MODAL ── */}
       {showProposeModal && myTeam && (
         <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-md z-50 flex items-center justify-center p-4">
-          <div className="w-full max-w-lg bg-white border border-slate-200/80 rounded-2xl p-6 shadow-xl relative animate-scale-up max-h-[85vh] overflow-y-auto text-slate-800">
+          <div className="w-full max-w-lg bg-white border border-slate-200/80 rounded-2xl p-6 shadow-xl relative animate-scale-up max-h-[85dvh] overflow-y-auto text-slate-800">
             <div className="flex justify-between items-center border-b border-slate-200 pb-3">
               <h3 className="text-xs font-black uppercase text-slate-900 tracking-wider flex items-center gap-2">
                 <ArrowRightLeft className="w-4 h-4 text-indigo-600" /> Propose Trade Deal

@@ -1,4 +1,4 @@
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=Outfit:wght@500;600;700;800;900&family=Oswald:wght@500;600;700&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Outfit:wght@500;600;700;800;900&display=swap');
 
 :root {
   /* Brand — approved by the CEO 2026-12-01. See .claude/skills/pwhl-ui-design/references/design-tokens.md */
@@ -36,12 +36,30 @@ body {
   background-color: var(--bg-app);
   color: var(--text-primary);
   min-height: 100vh;
+  min-height: 100dvh;
   overflow-x: hidden;
+  /* viewport-fit=cover (index.html): keep content out of the notch in landscape. */
+  padding-left: env(safe-area-inset-left);
+  padding-right: env(safe-area-inset-right);
+}
+
+/* Keyboard focus is always visible (SH-48). Mouse and touch focus show nothing. */
+:focus-visible {
+  outline: 2px solid var(--brand-primary);
+  outline-offset: 2px;
+}
+
+/* iOS zooms the page when a field under 16px gets focus (SH-07). Touch screens only,
+   so dense desktop forms keep their size. */
+@media (pointer: coarse) {
+  input, select, textarea {
+    font-size: 16px !important;
+  }
 }
 
 /* Sports Display Athletic Header Class */
 .font-sports {
-  font-family: 'Outfit', 'Oswald', sans-serif;
+  font-family: 'Outfit', system-ui, sans-serif;
   letter-spacing: -0.02em;
 }
 
@@ -54,27 +72,44 @@ body {
   transition: border-color 0.2s ease;
 }
 
-.glass-panel:hover {
-  border-color: var(--border-strong);
+@media (hover: hover) {
+  .glass-panel:hover {
+    border-color: var(--border-strong);
+  }
 }
 
 .btn-primary {
   background: var(--accent-primary);
   color: white;
   border: none;
+  min-height: 44px;
   padding: 10px 20px;
-  border-radius: 10px;
+  border-radius: 8px;
   font-weight: 600;
-  font-size: 0.85rem;
+  font-size: 0.875rem;
   cursor: pointer;
   transition: all 0.15s ease;
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 8px;
 }
 
-.btn-primary:hover {
-  background: var(--brand-primary-hover);
+@media (hover: hover) {
+  .btn-primary:hover {
+    background: var(--brand-primary-hover);
+  }
+  .btn-secondary:hover {
+    background: var(--bg-surface-alt);
+    border-color: var(--border-strong);
+  }
+}
+
+.btn-primary:disabled,
+.btn-secondary:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+  transform: none;
 }
 
 .btn-primary:active {
@@ -85,20 +120,17 @@ body {
   background: var(--bg-surface);
   color: var(--text-primary);
   border: 1px solid var(--border-primary);
+  min-height: 44px;
   padding: 10px 20px;
-  border-radius: 10px;
+  border-radius: 8px;
   font-weight: 600;
-  font-size: 0.85rem;
+  font-size: 0.875rem;
   cursor: pointer;
   transition: all 0.15s ease;
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 8px;
-}
-
-.btn-secondary:hover {
-  background: var(--bg-surface-alt);
-  border-color: var(--border-strong);
 }
 
 .btn-secondary:active {
@@ -109,13 +141,11 @@ body {
 .modal-overlay {
   position: fixed;
   inset: 0;
-  background-color: rgba(0, 0, 0, 0.4);
+  background-color: rgba(11, 16, 38, 0.5); /* --brand-ink at 50% */
   display: flex;
   justify-content: center;
   align-items: center;
   z-index: 1000;
-  backdrop-filter: blur(4px);
-  -webkit-backdrop-filter: blur(4px);
 }
 
 .modal-content {
@@ -129,21 +159,37 @@ body {
   box-shadow: 0 20px 40px -12px rgba(0, 0, 0, 0.15);
 }
 
+/* Phones: a modal is a bottom sheet (SH-53). */
+@media (max-width: 767px) {
+  .modal-overlay {
+    align-items: flex-end;
+  }
+  .modal-content {
+    max-width: none;
+    max-height: 90dvh;
+    overflow-y: auto;
+    border-radius: 16px 16px 0 0;
+    padding: 16px 16px calc(16px + env(safe-area-inset-bottom));
+  }
+}
+
 .input-field {
   width: 100%;
-  padding: 12px 16px;
+  min-height: 44px;
+  padding: 10px 14px;
   background: var(--bg-surface);
   border: 1px solid var(--border-primary);
-  border-radius: 10px;
+  border-radius: 8px;
   color: var(--text-primary);
-  font-size: 0.9rem;
+  font-size: 1rem;
   font-weight: 500;
-  transition: border-color 0.2s;
+  transition: border-color 0.2s, box-shadow 0.2s;
 }
 
 .input-field:focus {
   outline: none;
-  border-color: var(--accent-primary);
+  border-color: var(--brand-primary);
+  box-shadow: 0 0 0 3px var(--brand-primary-tint);
 }
 
 .input-field::placeholder {
@@ -208,7 +254,7 @@ body {
   font-size: 1.85rem;
   font-weight: 800;
   color: var(--text-primary);
-  font-family: 'Outfit', 'Oswald', sans-serif;
+  font-family: 'Outfit', system-ui, sans-serif;
   letter-spacing: -0.02em;
 }
 
@@ -254,9 +300,11 @@ body {
   gap: 8px;
 }
 
-.tab-btn:hover {
-  color: var(--text-primary);
-  background: rgba(0, 0, 0, 0.04);
+@media (hover: hover) {
+  .tab-btn:hover {
+    color: var(--text-primary);
+    background: rgba(0, 0, 0, 0.04);
+  }
 }
 
 .tab-btn.active {
@@ -303,8 +351,10 @@ body {
   transition: background-color 0.15s ease;
 }
 
-.data-table tbody tr:hover {
-  background-color: var(--bg-surface-alt);
+@media (hover: hover) {
+  .data-table tbody tr:hover {
+    background-color: var(--bg-surface-alt);
+  }
 }
 
 .data-table tbody tr:last-child td {
@@ -334,18 +384,18 @@ body {
 }
 
 .badge-success {
-  background: rgba(5, 150, 105, 0.1);
-  color: var(--accent-action);
+  background: #ECFDF5;
+  color: #047857;
 }
 
 .badge-warning {
-  background: rgba(217, 119, 6, 0.1);
-  color: var(--accent-warning);
+  background: #FFFBEB;
+  color: #B45309;
 }
 
 .badge-danger {
-  background: rgba(220, 38, 38, 0.1);
-  color: var(--accent-danger);
+  background: #FEF2F2;
+  color: #B91C1C;
 }
 
 /* Form Controls & Filters */
@@ -380,3 +430,12 @@ body {
   font-size: 0.9rem;
 }
 
+/* Respect "reduce motion" (SH-49): no pulses, pings, spins or scale-ins. */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

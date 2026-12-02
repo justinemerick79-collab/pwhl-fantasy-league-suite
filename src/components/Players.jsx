@@ -249,7 +249,7 @@ export default function Players({ activeLeagueId, onProposeTrade }) {
 
   if (!activeLeagueId) {
     return (
-      <div className="min-h-[80vh] flex flex-col items-center justify-center px-6 text-center select-none animate-fade-in">
+      <div className="min-h-[80dvh] flex flex-col items-center justify-center px-6 text-center select-none animate-fade-in">
         <div className="w-16 h-16 rounded-full bg-indigo-50 border border-indigo-100 flex items-center justify-center text-3xl mb-6 shadow-sm animate-pulse">
           🔍
         </div>
@@ -263,7 +263,7 @@ export default function Players({ activeLeagueId, onProposeTrade }) {
 
   if (loading || loadingLeague || seasonsLoading || seasonDataLoading) {
     return (
-      <div className="min-h-[80vh] flex items-center justify-center select-none animate-fade-in">
+      <div className="min-h-[80dvh] flex items-center justify-center select-none animate-fade-in">
         <div className="text-xs font-black tracking-widest text-gray-400 uppercase animate-pulse">
           Syncing scouts database...
         </div>
