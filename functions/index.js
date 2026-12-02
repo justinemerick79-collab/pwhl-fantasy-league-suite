@@ -18,7 +18,7 @@ const { loadRankLines, projectedPoints } = require("./draftRanking");
 const { loadSeasonPlayerPool } = require("./universeSeason");
 const { runProjections } = require("./projections/run");
 const { runExternalSync } = require("./external/sync");
-const { createLeagueForUser, joinLeagueForUser, requireSignedIn } = require("./leagueMembership");
+const { createLeagueForUser, joinLeagueForUser, deleteLeagueForUser, requireSignedIn } = require("./leagueMembership");
 const rosterActions = require("./rosterActions");
 
 // Re-export the live poller
@@ -39,6 +39,13 @@ exports.createLeague = onCall({ region: "us-central1" }, async (request) => {
 exports.joinLeague = onCall({ region: "us-central1" }, async (request) => {
   const uid = requireSignedIn(request);
   return joinLeagueForUser(db, uid, request.data || {});
+});
+/** Deletes a league and all its subcollections. Commissioner or admin only (checked inside). */
+exports.deleteLeague = onCall({ region: "us-central1", timeoutSeconds: 300 }, async (request) => {
+  requireSignedIn(request);
+  return deleteLeagueForUser(db, request.auth, request.data || {}, {
+    isAdmin: (auth) => rosterActions.isAdminUid(db, auth),
+  });
 });
 
 /**

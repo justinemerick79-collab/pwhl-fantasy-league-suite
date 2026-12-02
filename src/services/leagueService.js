@@ -13,7 +13,6 @@ import {
   updateDoc
 } from 'firebase/firestore';
 import { normalizePosition } from './pwhlService';
-import { notifyTradeEvent } from './notificationService';
 
 // Safe date parser: avoids UTC midnight shift for bare "YYYY-MM-DD" strings
 function parseDateSafe(dateStr) {
@@ -90,18 +89,14 @@ function assertSignedInAs(userId) {
 }
 
 /**
- * Deletes an existing league securely via transaction.
- * 
- * @param {string} leagueId 
+ * Deletes a league and everything under it (teams, lineups, matchups, draft, waivers, claims,
+ * trades). Runs on the server (`deleteLeague` callable, functions/leagueMembership.js), which
+ * checks the caller is the commissioner or an admin.
+ *
+ * @param {string} leagueId
  */
 export async function deleteLeague(leagueId) {
-  const leagueRef = doc(db, "fantasy_leagues", leagueId);
-  await runTransaction(db, async (transaction) => {
-    const snap = await transaction.get(leagueRef);
-    if (snap.exists()) {
-      transaction.delete(leagueRef);
-    }
-  });
+  return callServer('deleteLeague', { leagueId });
 }
 
 /**
@@ -381,16 +376,6 @@ export async function submitTradeProposal(leagueId, proposerTeamId, receiverTeam
   const { tradeId } = await callServer('submitTradeProposal', { leagueId, proposerTeamId, receiverTeamId, proposerSends, receiverSends, proposerDrops, receiverDrops });
   track('trade_propose', { league_id: leagueId, players_sent: proposerSends.length, players_received: receiverSends.length });
 
-  try {
-    const teamsSnap = await getDocs(collection(db, `fantasy_leagues/${leagueId}/teams`));
-    const teamsMap = {};
-    teamsSnap.forEach(tDoc => teamsMap[tDoc.id] = { id: tDoc.id, ...tDoc.data() });
-    const tradeData = { tradeId, proposerTeamId, receiverTeamId, proposerSends, receiverSends, proposerDrops, receiverDrops, status: 'pending' };
-    await notifyTradeEvent('proposed', leagueId, tradeData, { proposerTeamId, receiverTeamId, teamsMap });
-  } catch (nErr) {
-    console.error("Notification dispatch error:", nErr);
-  }
-
   return tradeId;
 }
 
@@ -402,23 +387,7 @@ export async function respondToTrade(leagueId, tradeId, userId, response, receiv
   await callServer('respondToTrade', { leagueId, tradeId, response, receiverDrops });
   track(response === 'accept' ? 'trade_accept' : 'trade_reject', { league_id: leagueId });
 
-  try {
-    const tradeRef = doc(db, `fantasy_leagues/${leagueId}/trades`, tradeId);
-    const teamsSnap = await getDocs(collection(db, `fantasy_leagues/${leagueId}/teams`));
-    const teamsMap = {};
-    teamsSnap.forEach(tDoc => teamsMap[tDoc.id] = { id: tDoc.id, ...tDoc.data() });
-    const tradeSnap = await getDoc(tradeRef);
-    if (response === 'accept' && tradeSnap.exists()) {
-      await notifyTradeEvent('accepted', leagueId, { tradeId, ...tradeSnap.data() }, {
-        proposerTeamId: tradeSnap.data().proposerTeamId,
-        receiverTeamId: tradeSnap.data().receiverTeamId,
-        teamsMap
-      });
-      // An 'accepted_immediate' trade is processed by the onTradeWritten trigger.
-    }
-  } catch (nErr) {
-    console.error("Trade acceptance notification error:", nErr);
-  }
+  // An 'accepted_immediate' trade is processed by the onTradeWritten trigger.
 }
 
 /**
