@@ -1,7 +1,5 @@
 import { useState, useEffect, useRef, useMemo } from 'react';
-import { 
-  Trophy, Users, Calendar, Zap, Shield, Copy, ChevronLeft, ChevronRight, Moon
-} from 'lucide-react';
+import { Trophy, Moon } from 'lucide-react';
 import { db } from '../firebase.js';
 import { doc, collection, getDocs, query, where, updateDoc, onSnapshot } from 'firebase/firestore';
 import { useAuth } from '../contexts/AuthContext';
@@ -14,36 +12,16 @@ import { track } from '../services/analytics';
 import { useLiveDay, useLiveGames } from '../hooks/useLiveStats';
 import LiveBadge from './LiveBadge';
 import { isLeaguePreDraft, leagueMemberIds } from '../services/leagueStatus';
+import { userErrorMessage } from '../services/userErrors';
+import { DayPicker } from './ui/DayPicker';
+import { EmptyState, ErrorState, Skeleton, SkeletonRows, UpdatingIndicator } from './ui/States';
+import Scoreboard from './matchup/Scoreboard';
+import LeagueStageCard from './matchup/LeagueStageCard';
+import LineupCompare from './matchup/LineupCompare';
+import { GamesPanel } from './matchup/GameCard';
+import DraftLobbySheet from './matchup/DraftLobbySheet';
+import { formatShortDate, formatTime, getActiveStatsText } from './matchup/matchupFormat';
 
-const getActiveStatsText = (player, stats) => {
-  if (!stats) return '';
-  const isGoalie = player.position === 'G' || player.pos === 'G';
-  
-  if (isGoalie) {
-    const parts = [];
-    if (stats.timeOnIce !== undefined) {
-      const m = Math.floor(stats.timeOnIce / 60);
-      const s = stats.timeOnIce % 60;
-      parts.push(`${m}:${String(s).padStart(2, '0')} TOI`);
-    }
-    if (stats.wins > 0) parts.push('W');
-    else if (stats.losses > 0) parts.push('L');
-    else if (stats.overtimeLosses > 0) parts.push('OTL');
-    
-    if (stats.saves !== undefined) parts.push(`${stats.saves} Sv`);
-    if (stats.goalsAgainst !== undefined) parts.push(`${stats.goalsAgainst} GA`);
-    if (stats.shutouts > 0) parts.push('SO');
-    return parts.join(' | ');
-  } else {
-    const parts = [];
-    if (stats.goals > 0) parts.push(`${stats.goals} G`);
-    if (stats.assists > 0) parts.push(`${stats.assists} A`);
-    if (stats.shotsOnGoal > 0) parts.push(`${stats.shotsOnGoal} SOG`);
-    if (stats.hits > 0) parts.push(`${stats.hits} Hit`);
-    if (stats.blockedShots > 0) parts.push(`${stats.blockedShots} Blk`);
-    return parts.join(' | ');
-  }
-};
 
 export default function Matchup({ activeLeagueId, setCurrentTab }) {
   const { currentUser } = useAuth();
@@ -134,6 +112,11 @@ export default function Matchup({ activeLeagueId, setCurrentTab }) {
   const [timeLeft, setTimeLeft] = useState({ days: 0, hours: 0, minutes: 0, seconds: 0, totalMs: 0 });
   const [isDraftDetailsOpen, setIsDraftDetailsOpen] = useState(false);
   const [selectedCardPlayer, setSelectedCardPlayer] = useState(null);
+  // Load failures, stamped with what failed (league id / matchup slice) so the error
+  // state is derived and a stamp from another league or day never shows (MU-29).
+  const [leagueErrorFor, setLeagueErrorFor] = useState(null);
+  const [teamsErrorFor, setTeamsErrorFor] = useState(null);
+  const [matchupErrorKey, setMatchupErrorKey] = useState(null);
 
   const [weeklyMatchups, setWeeklyMatchups] = useState([]);
   const [dailyPlayerStats, setDailyPlayerStats] = useState({});
@@ -243,7 +226,7 @@ export default function Matchup({ activeLeagueId, setCurrentTab }) {
         const options = { month: 'short', day: 'numeric' };
         return {
           isOffWeek: !!wk.isOffWeek,
-          weekDateRange: `${start.toLocaleDateString('en-US', options)} - ${end.toLocaleDateString('en-US', options)}`
+          weekDateRange: `${start.toLocaleDateString([], options)} – ${end.toLocaleDateString([], options)}`
         };
       }
     }
@@ -304,7 +287,7 @@ export default function Matchup({ activeLeagueId, setCurrentTab }) {
 
   // Extract factual team details from Firestore loaded lists (memoized for reference stability)
   const myTeam = useMemo(() => {
-    return teams.find(t => t.ownerId === currentUser?.uid) || { teamName: "My Team", avatar: "🏒" };
+    return teams.find(t => t.ownerId === currentUser?.uid) || { teamName: "My Team" };
   }, [teams, currentUser?.uid]);
 
   const myTeamMatchup = useMemo(() => {
@@ -345,17 +328,21 @@ export default function Matchup({ activeLeagueId, setCurrentTab }) {
       if (snap.exists()) {
         setLeagueData(snap.data());
       }
+      setLeagueErrorFor(null);
     }, err => {
       console.error("Error loading league status:", err);
+      setLeagueErrorFor(activeLeagueId);
     });
 
     // 2. Fetch league teams list to show factual team names in background
     const tRef = collection(db, `fantasy_leagues/${activeLeagueId}/teams`);
     getDocs(tRef).then((snap) => {
       setTeams(snap.docs.map(d => ({ id: d.id, ...d.data() })));
+      setTeamsErrorFor(null);
       setLoading(false);
     }).catch(err => {
       console.error("Error loading teams list:", err);
+      setTeamsErrorFor(activeLeagueId);
       setLoading(false);
     });
 
@@ -389,6 +376,7 @@ export default function Matchup({ activeLeagueId, setCurrentTab }) {
           fetchHomeLineups,
           fetchAwayLineups
         ]);
+        setMatchupErrorKey(null);
 
         const allMatchups = matchupsSnap.docs.map(d => ({ id: d.id, ...d.data() }));
         // A multi-week playoff round is stored under its last week; roundWeeks
@@ -494,6 +482,7 @@ export default function Matchup({ activeLeagueId, setCurrentTab }) {
 
       } catch (err) {
         console.error("Error loading matchup data / points:", err);
+        setMatchupErrorKey(matchupDataKey);
       } finally {
         // Runs after the awaits above, so this is not a synchronous setState in
         // the effect body. In `finally` so a failed load still clears the
@@ -584,27 +573,22 @@ export default function Matchup({ activeLeagueId, setCurrentTab }) {
 
 
   if (!activeLeagueId) {
-    return (
-      <div className="min-h-[80dvh] flex flex-col items-center justify-center px-6 text-center select-none">
-        <div className="w-20 h-20 rounded-full bg-indigo-50 border border-indigo-100 flex items-center justify-center text-4xl mb-6 shadow-md animate-pulse">
-          🏆
-        </div>
-        <h2 className="text-2xl font-sports font-black text-gray-900 tracking-tight">No Active League</h2>
-        <p className="text-gray-500 mt-2 max-w-sm text-xs font-semibold leading-relaxed">
-          Unlock your team command center! Create or join a fantasy league in the League tab to view live weekly matchups.
-        </p>
-      </div>
-    );
+    return <EmptyState icon={<Trophy className="w-8 h-8" />} title="Join or start a league" className="min-h-[60dvh]" />;
   }
 
   if (loading) {
     return (
-      <div className="min-h-[80dvh] flex items-center justify-center">
-        <div className="text-xs font-black tracking-widest text-gray-400 uppercase animate-pulse">
-          Syncing Matchup Data...
-        </div>
+      <div className="flex flex-col gap-4">
+        <Skeleton className="h-8 w-32" />
+        <Skeleton className="h-36 rounded-2xl" />
+        <SkeletonRows count={6} />
       </div>
     );
+  }
+
+  // Load failures (MU-29). Stamped by league or matchup slice, so a stale stamp never shows.
+  if (leagueErrorFor === activeLeagueId && !leagueData) {
+    return <ErrorState title="Couldn't load league" />;
   }
 
   // Pre-draft = the league's status, not a guess from member count or draftDate
@@ -762,626 +746,273 @@ export default function Matchup({ activeLeagueId, setCurrentTab }) {
 
   const comparisonLineups = buildStartingLineups();
 
+  // ── Lifecycle stage before the season (one card, nothing behind it) ──
+  let stage = null;
+  if (isDrafting) stage = 'live';
+  else if (isPending) {
+    if (!isFull) stage = 'waiting';
+    else if (!hasDraftDate) stage = 'unscheduled';
+    else if (isDraftImminent) stage = 'soon';
+    else stage = 'scheduled';
+  }
+
+  const handleCopyInvite = async () => {
+    try {
+      await navigator.clipboard.writeText(leagueData.inviteCode);
+      toast('Copied');
+    } catch (err) {
+      console.error(err);
+      toast("Couldn't copy. Copy the code by hand.", { tone: 'error' });
+    }
+  };
+
+  // ── Draft lobby (details sheet) ──
+  const isDraftActive = leagueData?.status === 'drafting';
+  const isDraftCompleted = leagueData?.status === 'active';
+  const isLobbyOpen = hasDraftDate && (timeLeft.totalMs <= 60 * 60 * 1000);
+  const isTestAdmin = simulationState?.testModeActive && isCommissioner;
+  const canEnterDraft = Boolean(isLobbyOpen || isDraftActive || isDraftCompleted || isTestAdmin);
+  let enterDraftLabel = 'Go to draft';
+  if (isDraftCompleted) enterDraftLabel = 'Draft results';
+  else if (isDraftActive) enterDraftLabel = 'Go to draft';
+  else if (isTestAdmin && !hasDraftDate) enterDraftLabel = 'Start draft';
+
+  const handleEnterDraft = async () => {
+    if (isTestAdmin && leagueData.status !== 'drafting' && leagueData.status !== 'active') {
+      const simulatedNow = getSimulatedDate();
+      const newDraftDate = new Date(simulatedNow.getTime() + 60000).toISOString();
+      try {
+        const leagueRef = doc(db, 'fantasy_leagues', activeLeagueId);
+        await updateDoc(leagueRef, { draftDate: newDraftDate });
+      } catch (err) {
+        console.error("Failed to fast-start draft in simulation mode:", err);
+        toast(userErrorMessage(err, "Couldn't start the draft."), { tone: 'error' });
+      }
+    }
+    setIsDraftDetailsOpen(false);
+    setCurrentTab('draft_room');
+  };
+
+  const draftOrderRows = (leagueData?.draftOrder || leagueMemberIds(leagueData)).map((uid, idx) => {
+    const team = teams.find(t => t.ownerId === uid);
+    return { id: uid, name: team ? team.teamName : `Team ${idx + 1}`, isCommissioner: uid === leagueData?.ownerId };
+  });
+
+  // ── Day picker: the days of the week viewed; chevrons jump to the start of the next/previous week ──
+  const selectedDayStr = selectedMatchupDate ? getLocalDateStr(selectedMatchupDate) : '';
+  const weekDays = [];
+  if (matchupWeekBounds) {
+    const cur = new Date(matchupWeekBounds.start.getTime());
+    while (cur <= matchupWeekBounds.end) {
+      const ds = getLocalDateStr(cur);
+      weekDays.push({ date: ds, isToday: ds === todayStr });
+      cur.setDate(cur.getDate() + 1);
+    }
+  }
+  const weekStartDate = (weekNum) => {
+    const wk = seasonWeeks.find(w => w.week === weekNum);
+    return wk ? parseDateStr(getPSTDateStr(wk.start)) : null;
+  };
+  const prevWeekStart = weekStartDate(resolvedCurrentWeek - 1);
+  const nextWeekStart = weekStartDate(resolvedCurrentWeek + 1);
+
+  // Retry re-runs the matchup load: a new Date of the same day changes the effect's
+  // selectedMatchupDate dep without moving the day (the date-sync guards see no change).
+  const retryMatchupLoad = () => setSelectedMatchupDate(d => (d ? new Date(d.getTime()) : d));
+
+  // ── Lineup rows: game line and today's points ──
+  const getDailyGameText = (player) => {
+    if (!player || !selectedMatchupDate) return null;
+    const dateStr = getLocalDateStr(selectedMatchupDate);
+    const game = pwhlGames.find(g => {
+      if (!g.date_played && !g.date) return false;
+      const gDateStr = (g.date_played || g.date || '').split('T')[0].split(' ')[0];
+      if (gDateStr !== dateStr) return false;
+      return (String(g.home_team) === String(player.team_id) || String(g.visiting_team) === String(player.team_id));
+    });
+    if (game) {
+      const isHome = String(game.home_team) === String(player.team_id);
+      const oppCode = isHome ? (game.visiting_team_code || game.visiting_team) : (game.home_team_code || game.home_team);
+      const timeStr = formatTime(parseDateStr(game.GameDateISO8601 || game.date_time_played || game.date_played || game.date));
+      return isHome ? `vs ${oppCode} ${timeStr}` : `@ ${oppCode} ${timeStr}`;
+    }
+    return 'No game';
+  };
+  const lineupMeta = (p) => [getDailyGameText(p), getActiveStatsText(p, dailyPlayerStatsBreakdown[p.id])].filter(Boolean).join(' · ');
+  const lineupPoints = (p) => dailyPlayerStats[p.id] || 0.0;
+
+  // ── Games of the day viewed (status rules unchanged; LiveBadge's four states) ──
+  const gamesLoading = seasonsLoading || seasonDataLoading;
+  const dayGames = (() => {
+    if (!selectedMatchupDate || pwhlGames.length === 0) return [];
+    const dateStr = getLocalDateStr(selectedMatchupDate);
+    const simPST = getPSTDateStr(getSimulatedDate());
+    const teamCode = (id, code, name) => pwhlTeams[String(id)]?.code || code || name || id;
+    return pwhlGames.filter(g => {
+      if (!g.date_played && !g.date) return false;
+      const gDateStr = (g.date_played || g.date || '').split('T')[0].split(' ')[0];
+      return gDateStr === dateStr;
+    }).map(game => {
+      const gameDate = parseDateStr(game.GameDateISO8601 || game.date_time_played || game.date_played || game.date);
+      const gamePST = getGameDatePSTStr(game.GameDateISO8601 || game.date_time_played || game.date_played || game.date);
+      const isFutureOfSim = gamePST > simPST;
+      // Today's games: live status, score, period and clock from live_state/current.
+      const lg = liveGames && liveGames.date === dateStr ? liveGames.byId[String(game.game_id || game.id)] : null;
+      const realStatus = String(lg?.status ?? game.status ?? '');
+      const isLive = !isFutureOfSim && (realStatus === '2' || realStatus === '3');
+      // A game is final when its status says so, or it is on a day before today.
+      const isFinal = !isFutureOfSim && !isLive && (realStatus === '4' || gamePST < simPST);
+      const state = isLive ? (realStatus === '3' ? 'unofficial' : 'live') : (isFinal ? 'final' : 'scheduled');
+      return {
+        id: game.id,
+        state,
+        period: lg?.period || game.period || '1',
+        clock: lg?.clock ? String(lg.clock).replace(/^00:/, '') : '',
+        time: formatTime(gameDate),
+        homeGoals: lg?.homeGoals ?? game.home_goal_count ?? game.home_score ?? 0,
+        awayGoals: lg?.visitorGoals ?? game.visiting_goal_count ?? game.visiting_score ?? 0,
+        homeCode: teamCode(game.home_team, game.home_team_code, game.home_team_name),
+        homeLogo: pwhlTeams[String(game.home_team)]?.logo || '',
+        awayCode: teamCode(game.visiting_team, game.visiting_team_code, game.visiting_team_name),
+        awayLogo: pwhlTeams[String(game.visiting_team)]?.logo || '',
+      };
+    });
+  })();
+
+  // ── No-matchup states ──
+  const teamsFailed = teamsErrorFor === activeLeagueId;
+  const matchupFailed = matchupErrorKey === matchupDataKey;
+  const leagueStartWeek = seasonWeeks.find(w => w.week === (leagueData?.currentWeek || 1));
+  const leagueStartDate = leagueStartWeek ? parseDateStr(getPSTDateStr(leagueStartWeek.start)) : null;
+  if (leagueStartDate) leagueStartDate.setHours(0, 0, 0, 0);
+  const noGamesPlayed = !myTeam?.wins && !myTeam?.losses && !myTeam?.ties;
+  const beforeSeason = Boolean(leagueStartDate && getSimulatedDate() < leagueStartDate && noGamesPlayed);
+  const nextPlayWeek = isOffWeek
+    ? [...seasonWeeks].filter(w => w.week > resolvedCurrentWeek && !w.isOffWeek).sort((a, b) => a.week - b.week)[0]
+    : null;
+  const cardClass = 'rounded-xl border border-[var(--border-primary)] bg-white';
+
+  let topCard;
+  if (teamsFailed) {
+    topCard = <ErrorState title="Couldn't load teams" className={cardClass} />;
+  } else if (matchupFailed) {
+    topCard = <ErrorState title="Couldn't load matchup" onRetry={retryMatchupLoad} className={cardClass} />;
+  } else if (isOffWeek) {
+    topCard = (
+      <EmptyState
+        icon={<Moon className="w-8 h-8" />}
+        title="Off week"
+        action={nextPlayWeek ? <p className="text-sm text-slate-500">Next matchup {formatShortDate(parseDateStr(getPSTDateStr(nextPlayWeek.start)))}</p> : null}
+        className={cardClass}
+      />
+    );
+  } else if (hasMatchup) {
+    topCard = <Scoreboard myTeam={myTeam} oppTeam={resolvedOppTeam} myScore={myScoreCalc} oppScore={oppScoreCalc} />;
+  } else if (matchupsRefreshing && loadedMatchupKey === null) {
+    topCard = <Skeleton className="h-36 rounded-2xl" />;
+  } else if (beforeSeason) {
+    topCard = <LeagueStageCard stage="preseason" seasonStart={leagueStartDate} onViewRoster={() => setCurrentTab('roster')} />;
+  } else {
+    topCard = (
+      <EmptyState
+        icon={isEliminated ? <Trophy className="w-8 h-8" /> : <Moon className="w-8 h-8" />}
+        title={noMatchupTitle}
+        className={cardClass}
+      />
+    );
+  }
+
   return (
-    <div className="relative font-sans select-none antialiased text-slate-800">
-      
-      {/* ── HEADER ── */}
-      <div className="flex justify-between items-end mb-6 border-b pb-4" style={{ borderColor: 'var(--border-primary)' }}>
-        <div>
-          <h1 className="font-sports text-2xl font-bold tracking-tight text-slate-800">
-            Week {resolvedCurrentWeek} Matchup
-          </h1>
-          <p className="text-xs text-slate-500 font-medium mt-0.5 flex items-center gap-2 flex-wrap">{weekDateRange} {isViewingToday && <LiveBadge liveDay={liveDay} />}</p>
-        </div>
-        {matchupsRefreshing && (
-          <div className="flex items-center gap-2 text-slate-400 animate-fade-in">
-            <div className="w-3 h-3 rounded-full border-2 border-slate-300 border-t-slate-500 animate-spin"></div>
-            <span className="text-[10px] font-black uppercase tracking-wider">Updating</span>
-          </div>
-        )}
-      </div>
-
-      {/* ── 1. DRAFT STATUS BANNER/CARD AT THE TOP (Pre-Draft State) ── */}
-      {(isPending || isDrafting) && (
-        <div className="mb-8 animate-scale-up">
-          
-          {/* STATE 1: WAITING FOR LEAGUE TO FILL */}
-          {!isFull && !isDrafting && (
-            <div className="w-full bg-white border border-slate-200/80 rounded-2xl p-6 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
-              <div className="flex items-center gap-4 text-left">
-                <div className="w-14 h-14 rounded-2xl bg-indigo-50 border border-indigo-200 flex items-center justify-center text-indigo-700">
-                  <Users className="w-7 h-7" />
-                </div>
-                <div>
-                  <h2 className="font-sports text-xl font-black text-slate-900 leading-tight">Waiting for League to Fill</h2>
-                  <p className="text-xs text-slate-500 font-medium mt-1">
-                    Franchise Recruitment: {memberCount} of {leagueData.maxTeams} teams joined
-                  </p>
-                </div>
-              </div>
-
-              {/* Invite Code Panel */}
-              <div className="flex items-center gap-3 bg-slate-50 border border-slate-200 px-4 py-2.5 rounded-xl shadow-sm">
-                <span className="text-[10px] font-black text-slate-500 uppercase tracking-widest px-1">Invite Code:</span>
-                <span className="text-sm font-black tracking-widest text-indigo-700">{leagueData.inviteCode}</span>
-                <button 
-                  onClick={async () => {
-                    try {
-                      await navigator.clipboard.writeText(leagueData.inviteCode);
-                      toast('Copied');
-                    } catch (err) {
-                      console.error(err);
-                      toast("Couldn't copy. Copy the code by hand.", { tone: 'error' });
-                    }
-                  }}
-                  className="text-[10px] font-black uppercase text-indigo-700 bg-indigo-50 border border-indigo-200 px-3 py-1.5 rounded-lg hover:bg-indigo-100 active:scale-95 transition-all cursor-pointer"
-                >
-                  <Copy className="w-3 h-3 inline mr-1" /> Copy
-                </button>
-              </div>
-
-              {isCommissioner ? (
-                <button
-                  onClick={() => setCurrentTab('manager')}
-                  className="px-6 py-4 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-black uppercase tracking-wider shadow-sm active:scale-95 transition-transform cursor-pointer"
-                >
-                  <Shield className="w-3.5 h-3.5 inline mr-1.5" /> LM Toolset
-                </button>
-              ) : (
-                <div className="py-3 px-5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-black uppercase text-slate-400 tracking-wider">
-                  Waiting for members
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* STATE 2: LEAGUE FULL, DRAFT NOT SCHEDULED */}
-          {isFull && !hasDraftDate && !isDrafting && (
-            <div className="w-full bg-white border border-amber-200 rounded-2xl p-6 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
-              <div className="flex items-center gap-4 text-left">
-                <div className="w-14 h-14 rounded-2xl bg-amber-50 border border-amber-200 flex items-center justify-center text-amber-600">
-                  <Calendar className="w-7 h-7 animate-pulse" />
-                </div>
-                <div>
-                  <h2 className="font-sports text-xl font-black text-slate-900 leading-tight">Draft Not Scheduled</h2>
-                  <p className="text-xs text-slate-500 font-medium mt-1">
-                    League is full and locked! The League Manager must schedule the draft in the LM Toolset.
-                  </p>
-                </div>
-              </div>
-
-              {isCommissioner ? (
-                <div className="flex gap-2">
-                  {simulationState?.testModeActive && (
-                    <button
-                      onClick={() => setIsDraftDetailsOpen(true)}
-                      className="px-5 py-4 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-black uppercase tracking-wider active:scale-95 transition-all shadow-sm cursor-pointer"
-                    >
-                      Draft Lobby
-                    </button>
-                  )}
-                  <button
-                    onClick={() => setCurrentTab('manager')}
-                    className="px-6 py-4 bg-slate-50 border border-slate-200 text-slate-700 hover:bg-slate-100 rounded-xl text-xs font-black uppercase tracking-wider active:scale-95 transition-transform cursor-pointer"
-                  >
-                    Edit Draft Settings
-                  </button>
-                </div>
-              ) : (
-                <div className="py-3 px-5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-black uppercase text-slate-400 tracking-wider">
-                  Waiting for Commissioner
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* STATE 3: DRAFT SCHEDULED */}
-          {isFull && hasDraftDate && !isDraftImminent && !isDrafting && (
-            <div className="w-full bg-white border border-slate-200/80 rounded-2xl p-6 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
-              <div className="flex items-center gap-4 text-left">
-                <div className="w-14 h-14 rounded-2xl bg-indigo-50 border border-indigo-200 flex items-center justify-center text-indigo-700">
-                  <Trophy className="w-7 h-7" />
-                </div>
-                <div>
-                  <h2 className="font-sports text-xl font-black text-slate-900 leading-tight">Draft Scheduled</h2>
-                  <p className="text-xs text-slate-400 font-medium mt-1">
-                    Lobby opens: {new Date(leagueData.draftDate).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' })}
-                  </p>
-                </div>
-              </div>
-
-              {/* Countdown Panel */}
-              <div className="flex items-center gap-2 bg-slate-900 border border-slate-800 p-3 rounded-2xl shadow-inner">
-                <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest px-1 mr-1">Countdown:</span>
-                <span className="text-sm font-black text-indigo-400 bg-indigo-500/10 px-2.5 py-1.5 rounded-xl border border-indigo-500/30">{timeLeft.days}d</span>
-                <span className="text-sm font-black text-indigo-400 bg-indigo-500/10 px-2.5 py-1.5 rounded-xl border border-indigo-500/30">{timeLeft.hours}h</span>
-                <span className="text-sm font-black text-indigo-400 bg-indigo-500/10 px-2.5 py-1.5 rounded-xl border border-indigo-500/30">{timeLeft.minutes}m</span>
-                <span className="text-sm font-black text-indigo-400 bg-indigo-500/10 px-2.5 py-1.5 rounded-xl border border-indigo-500/30 animate-pulse">{timeLeft.seconds}s</span>
-              </div>
-
-              <div className="flex items-center gap-2">
-                <button
-                  onClick={() => setIsDraftDetailsOpen(true)}
-                  className="px-5 py-4 bg-indigo-600 hover:bg-indigo-500 text-white rounded-2xl text-xs font-black uppercase tracking-wider active:scale-95 transition-all shadow-lg shadow-indigo-600/20 cursor-pointer"
-                >
-                  Draft Lobby
-                </button>
-                {isCommissioner && (
-                  <button
-                    onClick={() => setCurrentTab('manager')}
-                    className="px-5 py-4 bg-slate-800 border border-slate-700 text-slate-200 hover:bg-slate-700 rounded-2xl text-xs font-black uppercase tracking-wider active:scale-95 transition-all cursor-pointer"
-                  >
-                    LM Settings
-                  </button>
-                )}
-              </div>
-            </div>
-          )}
-
-          {/* STATE 4: DRAFT IMMINENT */}
-          {isFull && hasDraftDate && isDraftImminent && !isDrafting && (
-            <div className="w-full bg-[#0F172A] border-2 border-indigo-500/80 rounded-[28px] p-6 shadow-xl flex flex-col md:flex-row md:items-center justify-between gap-4">
-              <div className="flex items-center gap-4 text-left">
-                <div className="w-14 h-14 rounded-2xl bg-indigo-500/20 border border-indigo-400/40 flex items-center justify-center text-indigo-300 animate-pulse">
-                  <Zap className="w-7 h-7" />
-                </div>
-                <div>
-                  <h2 className="font-sports text-xl font-black text-white leading-tight">Draft is Imminent!</h2>
-                  <p className="text-xs text-slate-400 font-medium mt-1">
-                    {timeLeft.totalMs > 0 ? `Lobby opens in: ${timeLeft.minutes}m ${timeLeft.seconds}s` : 'Draft lobby is now OPEN!'}
-                  </p>
-                </div>
-              </div>
-
-              <button
-                onClick={() => setIsDraftDetailsOpen(true)}
-                className="px-8 py-4 bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-500 hover:to-violet-500 text-white rounded-2xl text-xs font-black uppercase tracking-wider shadow-xl shadow-indigo-600/30 active:scale-95 transition-transform animate-pulse cursor-pointer"
-              >
-                ENTER DRAFT
-              </button>
-            </div>
-          )}
-
-          {/* STATE 5: ACTIVE DRAFT */}
-          {isDrafting && (
-            <div className="w-full bg-[#0F172A] border-2 border-emerald-500/80 rounded-[28px] p-6 shadow-xl flex flex-col md:flex-row md:items-center justify-between gap-4 animate-scale-up">
-              <div className="flex items-center gap-4 text-left">
-                <div className="w-14 h-14 rounded-2xl bg-emerald-500/20 border border-emerald-400/40 flex items-center justify-center text-emerald-300 animate-pulse">
-                  <Zap className="w-7 h-7" />
-                </div>
-                <div>
-                  <h2 className="font-sports text-xl font-black text-emerald-400 leading-tight">Draft is LIVE!</h2>
-                  <p className="text-xs text-slate-400 font-medium mt-1">
-                    The league draft is actively in progress. Re-enter now to make your picks!
-                  </p>
-                </div>
-              </div>
-
-              <button
-                onClick={() => setCurrentTab('draft_room')}
-                className="px-8 py-4 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white rounded-2xl text-xs font-black uppercase tracking-wider shadow-xl shadow-emerald-600/30 active:scale-95 transition-transform animate-pulse cursor-pointer"
-              >
-                ENTER DRAFT ROOM
-              </button>
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* ── DRAFT DETAILS & LOBBY MODAL ── */}
-      {isDraftDetailsOpen && leagueData && (
-        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-md z-50 flex items-center justify-center p-4">
-          <div className="bg-white border border-slate-200/80 w-full max-w-lg rounded-2xl overflow-hidden shadow-xl flex flex-col max-h-[85dvh] animate-scale-up text-slate-800">
-            
-            {/* Modal Header */}
-            <div className="p-6 border-b border-slate-200 flex items-center justify-between">
-              <div>
-                <span className="text-[9px] font-black uppercase tracking-widest text-indigo-700 bg-indigo-50 px-2.5 py-1 rounded-lg border border-indigo-200">
-                  Pre-Draft Lobby
-                </span>
-                <h3 className="font-sports text-2xl font-black text-slate-900 mt-1">Draft Chamber</h3>
-              </div>
-              <button 
-                onClick={() => setIsDraftDetailsOpen(false)}
-                className="w-8 h-8 rounded-xl bg-slate-100 text-slate-500 hover:text-slate-900 flex items-center justify-center text-sm font-bold transition-colors cursor-pointer"
-              >
-                &times;
-              </button>
-            </div>
-
-            {/* Modal Content Body */}
-            <div className="p-6 overflow-y-auto space-y-6">
-              <div className="grid grid-cols-2 gap-3">
-                <div className="bg-slate-50 border border-slate-200 p-3.5 rounded-xl">
-                  <span className="text-[9px] font-black text-slate-500 uppercase tracking-widest block">Draft Type</span>
-                  <span className="text-xs font-black text-slate-900 mt-0.5 block uppercase">Live Snake Draft</span>
-                </div>
-                <div className="bg-slate-50 border border-slate-200 p-3.5 rounded-xl">
-                  <span className="text-[9px] font-black text-slate-500 uppercase tracking-widest block">Time Per Pick</span>
-                  <span className="text-xs font-black text-slate-900 mt-0.5 block uppercase">{leagueData.pickTimeSeconds || 60} Seconds</span>
-                </div>
-              </div>
-
-              {hasDraftDate && (
-                <div className="bg-slate-50 border border-slate-200 p-4 rounded-xl flex items-center justify-between">
-                  <span className="text-[10px] font-black text-slate-500 uppercase tracking-widest">Time Remaining</span>
-                  <div className="flex gap-2">
-                    <span className="text-xs font-black text-indigo-700 bg-indigo-50 px-2.5 py-1.5 rounded-lg border border-indigo-200">{timeLeft.days}d</span>
-                    <span className="text-xs font-black text-indigo-700 bg-indigo-50 px-2.5 py-1.5 rounded-lg border border-indigo-200">{timeLeft.hours}h</span>
-                    <span className="text-xs font-black text-indigo-700 bg-indigo-50 px-2.5 py-1.5 rounded-lg border border-indigo-200">{timeLeft.minutes}m</span>
-                    <span className="text-xs font-black text-indigo-700 bg-indigo-50 px-2.5 py-1.5 rounded-lg border border-indigo-200 animate-pulse">{timeLeft.seconds}s</span>
-                  </div>
-                </div>
-              )}
-
-              <div>
-                <label className="text-[10px] font-black text-slate-500 uppercase tracking-widest block mb-2">Locked Snake Draft Order</label>
-                <div className="space-y-2 border border-slate-200 rounded-xl p-4 bg-slate-50/50">
-                  {(leagueData.draftOrder || leagueMemberIds(leagueData)).map((uid, idx) => {
-                    const team = teams.find(t => t.ownerId === uid);
-                    return (
-                      <div key={uid} className="flex items-center justify-between bg-white border border-slate-200 p-2.5 rounded-xl shadow-sm">
-                        <div className="flex items-center gap-3">
-                          <span className="w-5 h-5 rounded-md bg-indigo-50 border border-indigo-200 flex items-center justify-center text-[9px] font-black text-indigo-700">
-                            {idx + 1}
-                          </span>
-                          <span className="text-xs font-black text-slate-800">
-                            {team ? team.teamName : `Owner (${uid.slice(0, 6)})`}
-                          </span>
-                        </div>
-                        <span className="text-[9px] font-bold text-slate-500 uppercase tracking-wider">
-                          {uid === leagueData.ownerId ? 'LM' : 'Member'}
-                        </span>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            </div>
-
-            <div className="p-6 border-t border-slate-200 bg-slate-50 flex flex-col gap-3">
-              {(() => {
-                const isDraftActive = leagueData.status === 'drafting';
-                const isDraftCompleted = leagueData.status === 'active';
-                const isLobbyOpen = hasDraftDate && (timeLeft.totalMs <= 60 * 60 * 1000);
-                const isTestAdmin = simulationState?.testModeActive && isCommissioner;
-                const canEnter = isLobbyOpen || isDraftActive || isDraftCompleted || isTestAdmin;
-
-                let buttonText = "Enter Draft Room";
-                if (isDraftCompleted) buttonText = "View Draft Recap";
-                else if (isDraftActive) buttonText = "Enter Live Draft";
-                else if (isTestAdmin && !hasDraftDate) buttonText = "Start & Enter Draft Room";
-
-                return (
-                  <>
-                    <button
-                      onClick={async () => {
-                        if (isTestAdmin && leagueData.status !== 'drafting' && leagueData.status !== 'active') {
-                          const simulatedNow = getSimulatedDate();
-                          const newDraftDate = new Date(simulatedNow.getTime() + 60000).toISOString();
-                          try {
-                            const leagueRef = doc(db, 'fantasy_leagues', activeLeagueId);
-                            await updateDoc(leagueRef, { draftDate: newDraftDate });
-                          } catch (err) {
-                            console.error("Failed to fast-start draft in simulation mode:", err);
-                          }
-                        }
-                        setIsDraftDetailsOpen(false);
-                        setCurrentTab('draft_room');
-                      }}
-                      disabled={!canEnter}
-                      className={`w-full py-3.5 rounded-xl text-xs font-black uppercase tracking-wider transition-all active:scale-95 shadow-sm flex items-center justify-center gap-2 cursor-pointer ${canEnter ? 'bg-indigo-600 hover:bg-indigo-500 text-white' : 'bg-slate-100 border border-slate-200 text-slate-400 cursor-not-allowed'}`}
-                    >
-                      {buttonText}
-                    </button>
-                    {!canEnter && (
-                      <span className="text-[10px] text-slate-500 font-semibold text-center mt-1">
-                        Draft Lobby opens 1 hour prior to scheduled date
-                      </span>
-                    )}
-                  </>
-                );
-              })()}
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* ── 2. PRE-DRAFT MATCHUP SHADOW SHEET ── */}
-      {isOffWeek ? (
-        <div className="w-full bg-[#0F172A] border border-slate-800 rounded-[32px] p-8 shadow-lg flex flex-col items-center justify-center text-center gap-4 animate-scale-up min-h-[40dvh]">
-          <div className="w-16 h-16 rounded-2xl bg-indigo-500/10 border border-indigo-500/30 flex items-center justify-center text-indigo-400 shadow-inner">
-            <Moon className="w-8 h-8 animate-pulse" />
-          </div>
-          <div>
-            <h2 className="font-sports text-2xl font-black text-white leading-tight">Off Week</h2>
-            <p className="text-xs text-slate-400 font-medium mt-2 max-w-sm mx-auto">
-              No PWHL games are scheduled for this week. No matchups will occur, so sit back, relax, and rest your roster!
-            </p>
-          </div>
-        </div>
+    <div className="relative text-[var(--text-primary)]">
+      {stage ? (
+        <LeagueStageCard
+          stage={stage}
+          memberCount={memberCount}
+          maxTeams={leagueData?.maxTeams}
+          inviteCode={leagueData?.inviteCode}
+          onCopyInvite={handleCopyInvite}
+          isCommissioner={Boolean(isCommissioner)}
+          onScheduleDraft={() => setCurrentTab('manager')}
+          showTestLobby={Boolean(simulationState?.testModeActive)}
+          draftDate={leagueData?.draftDate}
+          now={getSimulatedDate()}
+          draftOpen={timeLeft.totalMs <= 0}
+          onOpenDetails={() => setIsDraftDetailsOpen(true)}
+          onGoToDraft={handleEnterDraft}
+        />
       ) : (
-        <div className={`${(isPending || isDrafting) ? 'blur-[1.5px] opacity-45 pointer-events-none' : ''} transition-all duration-300`}>
-        
-        <div className="flex flex-col gap-6">
-          
-          {!hasMatchup ? (
-          <div className="bg-white border border-slate-200/80 rounded-2xl p-8 shadow-sm flex flex-col items-center justify-center text-center gap-3">
-            <div className="w-14 h-14 rounded-2xl bg-slate-100 border border-slate-200 flex items-center justify-center text-slate-500">
-              {isEliminated ? <Trophy className="w-7 h-7" /> : <Moon className="w-7 h-7" />}
-            </div>
-            <h2 className="font-sports text-xl font-black text-slate-900 leading-tight">
-              {matchupsRefreshing && loadedMatchupKey === null ? 'Loading...' : noMatchupTitle}
-            </h2>
-          </div>
-          ) : (
-          <div className="bg-white border border-slate-200/80 rounded-2xl p-8 shadow-sm relative overflow-hidden">
-            <div className="flex justify-between items-center max-w-4xl mx-auto">
-              {/* Team A */}
-              <div className="text-center w-[40%] flex flex-col items-center">
-                <div className="w-20 h-20 rounded-2xl bg-indigo-50 border border-indigo-200 flex items-center justify-center text-2xl font-black text-indigo-700 shadow-sm">
-                  {myTeam.teamName ? myTeam.teamName.slice(0, 2).toUpperCase() : 'MY'}
-                </div>
-                <h3 className="text-sm font-black text-slate-900 mt-4 truncate w-full">{myTeam.teamName}</h3>
-                <p className="text-[10px] text-indigo-600 font-bold mt-0.5 uppercase tracking-widest">You</p>
-                
-                <p className="text-4xl font-black text-slate-900 mt-4 tracking-tight">{myScoreCalc.toFixed(1)}</p>
-              </div>
-
-              {/* VS Score Counter */}
-              <div className="flex flex-col items-center justify-center w-[20%]">
-                <div className="text-[12px] font-black text-slate-400 tracking-widest uppercase mb-2">VS</div>
-                <div className="px-3 py-1.5 rounded-xl bg-slate-100 border border-slate-200 text-xs font-black text-slate-800 shadow-sm">
-                  {myTeam ? `${myTeam.wins || 0}-${myTeam.losses || 0}-${myTeam.ties || 0}` : "0-0"}
-                </div>
-              </div>
-
-              {/* Team B */}
-              <div className="text-center w-[40%] flex flex-col items-center">
-                <div className="w-20 h-20 rounded-2xl bg-slate-100 border border-slate-200 flex items-center justify-center text-2xl font-black text-slate-700 shadow-sm">
-                  {resolvedOppTeam.teamName ? resolvedOppTeam.teamName.slice(0, 2).toUpperCase() : 'OP'}
-                </div>
-                <h3 className="text-sm font-black text-slate-900 mt-4 truncate w-full">{resolvedOppTeam.teamName}</h3>
-                <p className="text-[10px] text-slate-500 font-bold mt-0.5 uppercase tracking-widest">Opponent</p>
-                
-                <p className="text-4xl font-black text-slate-900 mt-4 tracking-tight">{oppScoreCalc.toFixed(1)}</p>
+        <>
+          <header className="flex items-start justify-between gap-3 mb-4">
+            <div className="min-w-0">
+              <h1 className="font-sports text-2xl font-bold text-[var(--text-primary)]">Week {resolvedCurrentWeek}</h1>
+              <div className="mt-1 flex items-center gap-2 flex-wrap text-sm text-slate-500">
+                <span>{weekDateRange}</span>
+                {isViewingToday && <LiveBadge liveDay={liveDay} />}
               </div>
             </div>
-          </div>
-          )}
+            <UpdatingIndicator show={matchupsRefreshing} className="mt-2 shrink-0" />
+          </header>
 
-          <div className="bg-white border border-slate-200/80 rounded-2xl p-3 shadow-sm flex items-center justify-between">
-            <button
-              onClick={() => {
-                const newD = new Date(selectedMatchupDate);
-                newD.setDate(newD.getDate() - 1);
-                setSelectedMatchupDate(newD);
-              }}
-              disabled={!selectedMatchupDate || !seasonBounds.start || selectedMatchupDate <= seasonBounds.start}
-              className="px-5 py-3.5 bg-slate-50 border border-slate-200 rounded-xl hover:bg-slate-100 disabled:opacity-40 transition-all text-[10px] font-black uppercase tracking-widest text-slate-700 flex items-center gap-1.5 cursor-pointer disabled:cursor-not-allowed"
-            >
-              <ChevronLeft className="w-4 h-4 text-indigo-600" /> Prev Day
-            </button>
-            <div className="text-center">
-              <span className="text-[10px] font-black uppercase text-slate-400 tracking-widest block mb-1">Matchup Day</span>
-              <h3 className="text-sm font-black text-slate-900">
-                {selectedMatchupDate ? new Date(selectedMatchupDate).toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' }) : 'Loading...'}
-              </h3>
+          <div className="flex flex-col gap-4">
+            {topCard}
+
+            <div className={`${cardClass} p-2`}>
+              <DayPicker
+                days={weekDays}
+                value={selectedDayStr}
+                onChange={(ds) => setSelectedMatchupDate(parseDateStr(ds))}
+                onPrevWeek={() => prevWeekStart && setSelectedMatchupDate(prevWeekStart)}
+                onNextWeek={() => nextWeekStart && setSelectedMatchupDate(nextWeekStart)}
+                canPrev={Boolean(prevWeekStart)}
+                canNext={Boolean(nextWeekStart)}
+                weekLabel={selectedMatchupDate ? formatShortDate(selectedMatchupDate) : ''}
+              />
             </div>
-            <button
-              onClick={() => {
-                const newD = new Date(selectedMatchupDate);
-                newD.setDate(newD.getDate() + 1);
-                setSelectedMatchupDate(newD);
-              }}
-              disabled={!selectedMatchupDate || !seasonBounds.end || selectedMatchupDate >= seasonBounds.end}
-              className="px-5 py-3.5 bg-slate-50 border border-slate-200 rounded-xl hover:bg-slate-100 disabled:opacity-40 transition-all text-[10px] font-black uppercase tracking-widest text-slate-700 flex items-center gap-1.5 cursor-pointer disabled:cursor-not-allowed"
-            >
-              Next Day <ChevronRight className="w-4 h-4 text-indigo-600" />
-            </button>
+
+            {hasMatchup && !isOffWeek && !teamsFailed && !matchupFailed && (
+              <LineupCompare
+                rows={comparisonLineups}
+                myName={myTeam.teamName}
+                oppName={resolvedOppTeam.teamName}
+                pointsFor={lineupPoints}
+                metaFor={lineupMeta}
+                onOpenPlayer={setSelectedCardPlayer}
+              />
+            )}
+
+            <GamesPanel
+              dateLabel={selectedMatchupDate ? formatShortDate(selectedMatchupDate) : ''}
+              games={dayGames}
+              loading={gamesLoading}
+            />
           </div>
-
-          {hasMatchup && (
-          <div className="bg-white border border-slate-200/80 rounded-2xl p-6 shadow-sm overflow-hidden">
-            <div className="space-y-3">
-              <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 flex justify-between text-[10px] font-black uppercase text-slate-500 tracking-widest px-6">
-                <span className="w-[45%] text-left">{myTeam.teamName.split(' ').pop()} Athletes</span>
-                <span className="w-[10%] text-center">POS</span>
-                <span className="w-[45%] text-right">{resolvedOppTeam.teamName.split(' ').pop()} Athletes</span>
-              </div>
-
-              {comparisonLineups.length > 0 ? (
-                comparisonLineups.map((row, idx) => {
-                  const myP = row.myPlayer;
-                  const oppP = row.oppPlayer;
-                  const myPts = myP ? (dailyPlayerStats[myP.id] || 0.0) : 0.0;
-                  const oppPts = oppP ? (dailyPlayerStats[oppP.id] || 0.0) : 0.0;
-                  
-                  const getDailyGameText = (player) => {
-                    if (!player || !selectedMatchupDate) return null;
-                    const dateStr = getLocalDateStr(selectedMatchupDate);
-                    const game = pwhlGames.find(g => {
-                      if (!g.date_played && !g.date) return false;
-                      const gDateStr = (g.date_played || g.date || '').split('T')[0].split(' ')[0];
-                      if (gDateStr !== dateStr) return false;
-                      return (String(g.home_team) === String(player.team_id) || String(g.visiting_team) === String(player.team_id));
-                    });
-                    if (game) {
-                      const isHome = String(game.home_team) === String(player.team_id);
-                      const oppCode = isHome ? (game.visiting_team_code || game.visiting_team) : (game.home_team_code || game.home_team);
-                      const timeStr = parseDateStr(game.GameDateISO8601 || game.date_time_played || game.date_played || game.date).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
-                      return isHome ? `vs ${oppCode} ${timeStr}` : `@ ${oppCode} ${timeStr}`;
-                    }
-                    return "No Game Today";
-                  };
-
-                  return (
-                    <div key={idx} className="bg-slate-50 border border-slate-200 rounded-xl p-4 flex justify-between items-center text-xs shadow-sm hover:border-slate-300 transition-all">
-                      <div className="w-[45%] flex gap-3 min-w-0 pr-2">
-                        {myP ? (
-                          <>
-                            <div className="w-10 h-10 rounded-xl bg-slate-100 border border-slate-200 overflow-hidden shrink-0 hidden sm:block">
-                              <img src={myP.player_image} alt={myP.name} className="w-full h-full object-cover" onError={(e) => e.target.style.display='none'} />
-                            </div>
-                            <div className="truncate flex-1">
-                              <span className="font-black text-slate-900 cursor-pointer hover:text-indigo-600 transition-colors" onClick={() => setSelectedCardPlayer(myP)}>{myP.name}</span>
-                              <span className="text-[10px] text-slate-500 font-medium block mt-0.5 truncate">{getDailyGameText(myP)}</span>
-                              {myP && dailyPlayerStatsBreakdown[myP.id] && getActiveStatsText(myP, dailyPlayerStatsBreakdown[myP.id]) ? (
-                                <span className="text-[10px] text-emerald-700 font-bold block mt-0.5 truncate" title={getActiveStatsText(myP, dailyPlayerStatsBreakdown[myP.id])}>
-                                  {getActiveStatsText(myP, dailyPlayerStatsBreakdown[myP.id])}
-                                </span>
-                              ) : null}
-                              <span className="text-xs text-indigo-600 font-black block mt-1">{myPts.toFixed(1)} pts</span>
-                            </div>
-                          </>
-                        ) : (
-                          <span className="text-slate-400 italic flex items-center h-10">Empty Slot</span>
-                        )}
-                      </div>
-
-                      <div className="w-[10%] text-center shrink-0">
-                        <span className="text-[10px] font-semibold text-slate-500">
-                          {row.slotPos}
-                        </span>
-                      </div>
-
-                      <div className="w-[45%] flex gap-3 min-w-0 pl-2 justify-end text-right">
-                        {oppP ? (
-                          <>
-                            <div className="truncate flex-1">
-                              <span className="font-black text-slate-900 cursor-pointer hover:text-indigo-600 transition-colors" onClick={() => setSelectedCardPlayer(oppP)}>{oppP.name}</span>
-                              <span className="text-[10px] text-slate-500 font-medium block mt-0.5 truncate">{getDailyGameText(oppP)}</span>
-                              {oppP && dailyPlayerStatsBreakdown[oppP.id] && getActiveStatsText(oppP, dailyPlayerStatsBreakdown[oppP.id]) ? (
-                                <span className="text-[10px] text-emerald-700 font-bold block mt-0.5 truncate" title={getActiveStatsText(oppP, dailyPlayerStatsBreakdown[oppP.id])}>
-                                  {getActiveStatsText(oppP, dailyPlayerStatsBreakdown[oppP.id])}
-                                </span>
-                              ) : null}
-                              <span className="text-xs text-slate-700 font-black block mt-1">{oppPts.toFixed(1)} pts</span>
-                            </div>
-                            <div className="w-10 h-10 rounded-xl bg-slate-100 border border-slate-200 overflow-hidden shrink-0 hidden sm:block">
-                              <img src={oppP.player_image} alt={oppP.name} className="w-full h-full object-cover" onError={(e) => e.target.style.display='none'} />
-                            </div>
-                          </>
-                        ) : (
-                          <span className="text-slate-400 italic flex items-center h-10 justify-end">Empty Slot</span>
-                        )}
-                      </div>
-                    </div>
-                  );
-                })
-              ) : (
-                <div className="text-center py-16 px-4 text-xs font-bold text-slate-400 italic border border-dashed border-slate-200 rounded-2xl bg-slate-50 shadow-sm flex flex-col items-center justify-center gap-2">
-                  <Users className="w-8 h-8 text-slate-400 mb-2" />
-                  <span>No active rosters. Comparisons will sync post-draft.</span>
-                </div>
-              )}
-            </div>
-          </div>
-          )}
-
-          <div className="bg-white border border-slate-200/80 rounded-2xl p-6 shadow-sm overflow-hidden mb-12">
-            <h3 className="text-xs font-black uppercase tracking-wider text-slate-500 mb-5 flex items-center gap-2 px-2">
-              <Calendar className="w-4 h-4 text-indigo-600" /> PWHL Games Today
-            </h3>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {(() => {
-                if (!selectedMatchupDate || pwhlGames.length === 0) return null;
-                const dateStr = getLocalDateStr(selectedMatchupDate);
-                const dailyGames = pwhlGames.filter(g => {
-                  if (!g.date_played && !g.date) return false;
-                  const gDateStr = (g.date_played || g.date || '').split('T')[0].split(' ')[0];
-                  return gDateStr === dateStr;
-                });
-                
-                if (dailyGames.length === 0) {
-                  return <div className="col-span-full text-center py-8 text-xs font-bold text-slate-400 italic">No PWHL games scheduled for this day.</div>;
-                }
-
-                const simDate = getSimulatedDate();
-
-                return dailyGames.map(game => {
-                  const gameDate = parseDateStr(game.GameDateISO8601 || game.date_time_played || game.date_played || game.date);
-                  const timeStr = gameDate.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
-                  const gamePST = getGameDatePSTStr(game.GameDateISO8601 || game.date_time_played || game.date_played || game.date);
-                  const simPST = getPSTDateStr(simDate);
-                  const isFutureOfSim = gamePST > simPST;
-                  // Today's games: live status, score, period and clock from live_state/current.
-                  const lg = liveGames && liveGames.date === dateStr ? liveGames.byId[String(game.game_id || game.id)] : null;
-                  const realStatus = String(lg?.status ?? game.status ?? '');
-                  const isLive = !isFutureOfSim && (realStatus === '2' || realStatus === '3');
-                  // A game is final when its status says so, or it is on a day before today.
-                  // (It used to treat every game *on* today as final, even before puck drop.)
-                  const isFinal = !isFutureOfSim && !isLive && (realStatus === '4' || gamePST < simPST);
-                  const homeGoals = lg?.homeGoals ?? game.home_goal_count ?? game.home_score ?? 0;
-                  const visitorGoals = lg?.visitorGoals ?? game.visiting_goal_count ?? game.visiting_score ?? 0;
-                  const notStarted = isFutureOfSim || (!isLive && !isFinal);
-                  
-                  return (
-                    <div key={game.id} className="bg-white border rounded-xl p-4 flex flex-col gap-3" style={{ borderColor: 'var(--border-primary)' }}>
-                      <div className="flex justify-between items-center">
-                        <span className="text-[10px] font-medium text-slate-400">
-                          {game.venue || 'TBA Location'}
-                        </span>
-                        {isLive ? (
-                          <div className="flex items-center gap-1.5 text-[10px] font-bold text-emerald-700">
-                            <span className="relative flex h-1.5 w-1.5">
-                              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-                              <span className="relative inline-flex rounded-full h-1.5 w-1.5 bg-emerald-600"></span>
-                            </span>
-                            {realStatus === '3' ? 'FINAL (unofficial)' : `LIVE · P${lg?.period || game.period || '1'}${lg?.clock ? ` ${String(lg.clock).replace(/^00:/, '')}` : ''}`}
-                          </div>
-                        ) : isFinal ? (
-                          <span className="text-[10px] font-medium text-slate-400">
-                            FINAL
-                          </span>
-                        ) : (
-                          <span className="text-[10px] font-medium text-slate-500">
-                            {timeStr}
-                          </span>
-                        )}
-                      </div>
-                      
-                      <div className="flex justify-between items-center">
-                        <div className="flex items-center gap-2 w-[40%]">
-                          <div className="text-xs font-semibold text-slate-800">{game.home_team_name || game.home_team || 'Home'}</div>
-                        </div>
-                        <div className="flex justify-center items-center gap-2 w-[20%]">
-                          {notStarted ? (
-                            <span className="text-xs font-medium text-slate-400">vs</span>
-                          ) : (
-                            <>
-                              <span className="text-sm font-bold text-slate-800">{homeGoals}</span>
-                              <span className="text-slate-400 text-xs">-</span>
-                              <span className="text-sm font-bold text-slate-800">{visitorGoals}</span>
-                            </>
-                          )}
-                        </div>
-                        <div className="flex items-center gap-2 w-[40%] justify-end text-right">
-                          <div className="text-xs font-semibold text-slate-800">{game.visiting_team_name || game.visiting_team || 'Away'}</div>
-                        </div>
-                      </div>
-                    </div>
-                  );
-                });
-              })()}
-            </div>
-          </div>
-          
-        </div>
-      </div>
+        </>
       )}
+
+      <DraftLobbySheet
+        open={isDraftDetailsOpen && Boolean(leagueData)}
+        onClose={() => setIsDraftDetailsOpen(false)}
+        pickTimeSeconds={leagueData?.pickTimeSeconds || 60}
+        draftDate={leagueData?.draftDate}
+        now={getSimulatedDate()}
+        showCountdown={hasDraftDate && timeLeft.totalMs > 0}
+        order={draftOrderRows}
+        canEnter={canEnterDraft}
+        enterLabel={enterDraftLabel}
+        onEnter={handleEnterDraft}
+      />
 
       {selectedCardPlayer && (
         <PlayerCardModal player={selectedCardPlayer} onClose={() => setSelectedCardPlayer(null)} />
       )}
 
-      <MatchupResultModal 
-        isOpen={showResultModal} 
-        onClose={() => setShowResultModal(false)} 
-        matchup={completedMatchup} 
-        myTeam={myTeam} 
-        oppTeam={completedOppTeam} 
-        weekNum={resolvedCurrentWeek - 1} 
+      <MatchupResultModal
+        isOpen={showResultModal}
+        onClose={() => setShowResultModal(false)}
+        matchup={completedMatchup}
+        myTeam={myTeam}
+        oppTeam={completedOppTeam}
+        weekNum={resolvedCurrentWeek - 1}
         isByeWeek={isCompletedWeekBye}
       />
     </div>

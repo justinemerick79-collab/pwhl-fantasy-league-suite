@@ -120,12 +120,12 @@ Found during the audit. These give managers wrong information or break flows, wh
 
 ### 4 · Matchup — the in-season home screen (L) — [#76](https://github.com/justinemerick79-collab/pwhl-fantasy-league-suite/issues/76)
 
-- [ ] `LeagueStageCard` for every pre-season stage; no blurred fake matchup — MU-07, MU-08, MU-30–MU-33
-- [ ] `Scoreboard` (Ink/Volt, records, sticky) — MU-09, MU-43
-- [ ] `DayPicker` + `LineupCompare` with compact `PlayerRow` — MU-10–MU-14
-- [ ] Games panel with `GameStatus` matching the live badge — MU-15–MU-17
-- [ ] Result modal as a peak (win = Ink/Volt), bracket champion card — MU-35, MU-36, MU-39–MU-41
-- [ ] Tokens, tiny text, weights, motion, errors — MU-18–MU-29, MU-37, MU-42, MU-44
+- [x] `LeagueStageCard` for every pre-season stage; no blurred fake matchup — MU-07, MU-08, MU-30–MU-33
+- [x] `Scoreboard` (Ink/Volt, records) — MU-09, MU-43 (not sticky: needs JS, left out)
+- [x] `DayPicker` + `LineupCompare` with compact `PlayerRow` — MU-10–MU-14
+- [x] Games panel with `GameStatus` matching the live badge — MU-15–MU-17
+- [x] Result modal as a peak (win = Ink/Volt), bracket champion card — MU-35, MU-36, MU-39–MU-41
+- [x] Tokens, tiny text, weights, motion, errors — MU-18–MU-29, MU-37, MU-42, MU-44
 
 ### 5 · Roster + player card (L) — [#77](https://github.com/justinemerick79-collab/pwhl-fantasy-league-suite/issues/77)
 
