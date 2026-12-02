@@ -390,7 +390,7 @@ function App() {
   const isCommissioner = activeLeagueData && currentUser && currentUser.uid === activeLeagueData.ownerId;
 
   return (
-    <div className="min-h-screen text-slate-800 font-sans" style={{ backgroundColor: 'var(--bg-app)' }}>
+    <div className="min-h-[100dvh] text-slate-800 font-sans" style={{ backgroundColor: 'var(--bg-app)' }}>
       
       {(simulationState?.testModeActive || leagueSimState.isSimulation) && (
         <div className="border-b px-4 py-2 flex flex-col md:flex-row justify-between items-center gap-3 z-50" style={{ backgroundColor: 'var(--bg-surface-alt)', borderColor: 'var(--border-primary)' }}>
@@ -647,7 +647,7 @@ function App() {
 
       {/* ── 4. STAGE 3: GET STARTED (no league open, or "Create or Join a League" chosen) ── */}
       {currentUser && !isAdminView && (!activeLeagueId || showGetStarted) && (
-        <div className="px-4 py-16 max-w-3xl mx-auto min-h-[80vh] flex flex-col justify-center select-none">
+        <div className="px-4 py-16 max-w-3xl mx-auto min-h-[80dvh] flex flex-col justify-center select-none">
           {loadingLeagues && !activeLeagueId ? (
             <div className="py-20 text-center text-slate-400 text-xs font-medium tracking-wider animate-pulse">Loading leagues...</div>
           ) : leaguesError && !activeLeagueId ? (

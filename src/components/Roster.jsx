@@ -381,7 +381,7 @@ export default function Roster({ activeLeagueId }) {
 
   if (!activeLeagueId) {
     return (
-      <div className="min-h-[80vh] flex flex-col items-center justify-center px-6 text-center select-none">
+      <div className="min-h-[80dvh] flex flex-col items-center justify-center px-6 text-center select-none">
         <div className="w-16 h-16 rounded-full bg-indigo-50 border border-indigo-100 flex items-center justify-center text-3xl mb-6 shadow-sm animate-pulse">
            skating
         </div>
@@ -395,7 +395,7 @@ export default function Roster({ activeLeagueId }) {
 
   if (loading || loadingLeague || seasonsLoading || seasonDataLoading) {
     return (
-      <div className="min-h-[80vh] flex items-center justify-center">
+      <div className="min-h-[80dvh] flex items-center justify-center">
         <div className="text-xs font-black tracking-widest text-gray-400 uppercase animate-pulse">
           Loading Roster Data...
         </div>
@@ -405,7 +405,7 @@ export default function Roster({ activeLeagueId }) {
 
   if (!myTeam) {
     return (
-      <div className="min-h-[80vh] flex flex-col items-center justify-center px-6 text-center">
+      <div className="min-h-[80dvh] flex flex-col items-center justify-center px-6 text-center">
         <div className="text-3xl mb-4">🏒</div>
         <h2 className="text-lg font-sports font-black text-gray-900 leading-tight">No Team Found</h2>
         <p className="text-xs text-slate-500 mt-2 max-w-xs font-semibold leading-relaxed">
@@ -945,7 +945,7 @@ export default function Roster({ activeLeagueId }) {
       )}
 
       {lineupFirstLoad ? (
-        <div className="min-h-[40vh] flex items-center justify-center">
+        <div className="min-h-[40dvh] flex items-center justify-center">
           <div className="text-xs font-black tracking-widest text-slate-400 uppercase animate-pulse">Syncing Daily Lineup...</div>
         </div>
       ) : (
