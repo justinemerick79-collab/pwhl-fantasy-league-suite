@@ -339,8 +339,8 @@ per-league paths must keep working.
 `getSystemDate`; `onLeagueSimulatedDateWritten` also runs it when a simulation's date moves; `onTradeWritten`
 processes an `accepted_immediate` trade at once. Each waiver run reads everything before writing and tracks rosters
 in memory (the old client version failed when two waivers expired together and kept only one of a team's wins);
-each trade is re-read inside its own transaction and processed only if still waiting. The client only *submits*
-claims, drops and trade responses.
+each trade is re-read inside its own transaction and processed only if still waiting. Claims, drops and trade
+responses are submitted through server callables too (see "Roster actions run on the server").
 
 Services that need simulation state outside React re-read it from Firestore via their own local
 `checkIsSimulation()` helpers (in `statsEngine.js` and `pwhlService.js`), which read
@@ -374,14 +374,32 @@ league). `test-league-rules.js` checks each line below as real signed-in users.
 - **Read:** members (`members`, falling back to legacy `userIds`) and admins only — the league and everything under it.
   The league list query must stay `where('members', 'array-contains', uid)`; the rule is written to match it.
 - **League doc:** created only by the server. The commissioner may change anything except `inviteCode`, `season_id`,
-  `createdAt`. Other members may only set `status: 'active'` in the same write that completes the draft (`getAfter`).
-- **Teams:** created only by the server. The owner edits their own team except `ownerId`; the commissioner and admins
-  edit any. While `draft/state.status == 'active'` any member may change another team's `players` / `activePlayers` /
-  `benchPlayers` only — a timed-out pick is written by whichever client notices.
-- **matchups:** server only. **draft:** commissioner creates/deletes, members update. **waivers, waiver_claims,
-  trades:** members.
-- **Known gap:** members are still trusted inside their own league — a manager can write their own roster directly,
-  and members can write draft, waiver and trade docs. Closing it means moving add/drop, picks and trades to callables.
+  `createdAt`. Other members cannot change it.
+- **Teams:** created only by the server. The owner may change only `teamName` and `avatar`; the commissioner and
+  admins may edit any team (commissioner power, as on other fantasy sites).
+- **Daily lineups:** the team owner, for today or later (date rule below), and every player in `activeLineup` and
+  `bench` must be on the team's `players` (empty slots `''` / `null` allowed). Never deleted from the browser.
+- **draft:** commissioner (start/restart). **matchups, waivers, waiver_claims, trades:** server only.
+- A new client write under `fantasy_leagues` must fit one of these rules, or go through a callable. Add a check to
+  `test-league-rules.js` for it.
+
+### Roster actions run on the server
+
+`functions/rosterActions.js` — callables `submitDraftPick`, `toggleAutoDraftStatus`, `submitAddDrop`,
+`submitWaiverClaim`, `cancelWaiverClaim`, `submitTradeProposal`, `respondToTrade`, `vetoTrade`, `cancelTradeProposal`,
+`moveRosterPlayer`. The `leagueService` functions of the same names are thin wrappers (same signatures, same error
+messages). The server always acts as `request.auth.uid`; a `userId` argument is checked against the signed-in user in
+the browser and otherwise ignored.
+
+- **Draft picks:** a manual pick only on your own turn. An auto-pick (`isAutoPick`) may come from any member once the
+  clock has run out or the team on the clock is on auto-draft, and from the commissioner/admin any time (force pick).
+  The pick always goes to the team on the clock. The player is still chosen by the browser
+  (`DraftRoom.getTopAvailablePlayer`) and checked by the server (undrafted, exists, position limits).
+- A player who exists in no `pwhl_players` doc is refused (draft and add). Positions come from the league season's
+  `<season>_<player>` doc, then any season's — `moveRosterPlayer` used to read the bare id, find nothing, and treat
+  every player as a forward.
+- "Now" for waiver deadlines and trade dates is the per-league simulation date, else the global one (a bare date is
+  08:00 Pacific, as in the browser), else the clock (`rosterActions.leagueNow`).
 - A new client write under `fantasy_leagues` must fit one of these rules, or go through a callable. Add a check to
   `test-league-rules.js` for it.
 
