@@ -6,13 +6,14 @@ import AdminPanel from './components/AdminPanel';
 import GetStarted from './components/GetStarted';
 import AppHeader from './components/shell/AppHeader';
 import TabBar from './components/shell/TabBar';
-import { LEAGUE_TABS, resolveDisplayTab } from './components/shell/navigation';
+import { LEAGUE_TABS, LEAGUE_PAGE_TABS, resolveDisplayTab } from './components/shell/navigation';
 import DraftBanner from './components/shell/DraftBanner';
 import SimulationBar from './components/shell/SimulationBar';
 import { LeagueSheet, AccountSheet } from './components/shell/ShellSheets';
 import { Button } from './components/ui/Button';
 import { ErrorState, Skeleton } from './components/ui/States';
 import { SegmentedControl } from './components/ui/Form';
+import { ChevronLeft } from 'lucide-react';
 import Matchup from './components/Matchup';
 import Roster from './components/Roster';
 import Players from './components/Players';
@@ -282,7 +283,7 @@ function App() {
     } else {
       setIsAdminView(false);
       const tabName = path.slice(1); // strip leading slash
-      const validTabs = ['matchup', 'roster', 'players', 'teams', 'standings', 'transactions', 'settings', 'manager', 'draft_room'];
+      const validTabs = ['matchup', 'roster', 'players', 'draft_room', ...LEAGUE_TABS, 'settings'];
       if (validTabs.includes(tabName)) {
         setCurrentTab(tabName);
       } else {
@@ -462,7 +463,9 @@ function App() {
 
   const stage = getLeagueStage(activeLeagueData, { now: getSimulatedDate() });
   const preDraft = isPreDraftStage(stage);
-  const displayTab = resolveDisplayTab(currentTab, preDraft, Boolean(stage));
+  const resolvedTab = resolveDisplayTab(currentTab, preDraft, Boolean(stage), { drafting: stage === 'drafting' });
+  // LM Tools is the commissioner's only; anyone else lands on the League menu.
+  const displayTab = resolvedTab === 'manager' && activeLeagueData && !isCommissioner ? 'league_menu' : resolvedTab;
 
   const showTabs = Boolean(currentUser && activeLeagueId && !isAdminView && !showGetStarted);
   const isLeagueTab = LEAGUE_TABS.includes(displayTab);
@@ -470,9 +473,10 @@ function App() {
     ...(preDraft
       ? [{ value: 'teams', label: 'Teams' }]
       : [{ value: 'standings', label: 'Standings' }, { value: 'transactions', label: 'Moves' }]),
-    { value: 'settings', label: 'Settings' },
-    ...(isCommissioner ? [{ value: 'manager', label: 'Tools' }] : []),
+    { value: 'league_menu', label: 'Menu' },
   ];
+  // League pages (info, schedule, activity, draft recap, LM Tools) show a back link to the menu instead.
+  const isLeaguePage = LEAGUE_PAGE_TABS.includes(displayTab);
   // The switcher list, with the active league's live doc in place of its one-off read.
   const sheetLeagues = liveActiveData
     ? myLeagues.map(l => (l.id === activeLeagueId ? { id: l.id, ...liveActiveData } : l))
@@ -575,7 +579,17 @@ function App() {
       {/* League screens. Bottom padding clears the phone tab bar. */}
       {showTabs && (
         <main className="max-w-6xl mx-auto px-4 pt-4 md:pt-6 pb-[calc(80px+env(safe-area-inset-bottom))] md:pb-10">
-          {isLeagueTab && (
+          {isLeagueTab && isLeaguePage && (
+            <button
+              type="button"
+              onClick={() => selectTab('league_menu')}
+              className="mb-3 -ml-2 inline-flex items-center gap-1 min-h-[44px] px-2 rounded-lg text-sm font-semibold
+                text-[var(--brand-primary)] hover:bg-[var(--brand-primary-tint)] cursor-pointer"
+            >
+              <ChevronLeft className="w-4 h-4" aria-hidden="true" /> Menu
+            </button>
+          )}
+          {isLeagueTab && !isLeaguePage && (
             <SegmentedControl
               label="League"
               options={leagueSubTabs}
@@ -599,7 +613,9 @@ function App() {
           {displayTab === 'teams' && <League activeLeagueId={activeLeagueId} initialTab="teams" setActiveLeagueId={handleSetActiveLeague} />}
           {displayTab === 'standings' && <League activeLeagueId={activeLeagueId} initialTab="standings" setActiveLeagueId={handleSetActiveLeague} />}
           {displayTab === 'transactions' && <League activeLeagueId={activeLeagueId} initialTab="transactions" setActiveLeagueId={handleSetActiveLeague} />}
-          {displayTab === 'settings' && <League activeLeagueId={activeLeagueId} initialTab="schedule" setActiveLeagueId={handleSetActiveLeague} />}
+          {['league_menu', 'league_info', 'schedule', 'activity', 'draft_recap'].includes(displayTab) && (
+            <League activeLeagueId={activeLeagueId} initialTab={displayTab} setActiveLeagueId={handleSetActiveLeague} onNavigate={selectTab} />
+          )}
           {displayTab === 'manager' && isCommissioner && <League activeLeagueId={activeLeagueId} initialTab="manager" setActiveLeagueId={handleSetActiveLeague} />}
           {displayTab === 'draft_room' && <DraftRoom activeLeagueId={activeLeagueId} setCurrentTab={setCurrentTab} />}
         </main>

@@ -14,6 +14,7 @@
 const { HttpsError } = require("firebase-functions/v2/https");
 const { Timestamp } = require("firebase-admin/firestore");
 const { normalizePosition } = require("./dailyGameStats");
+const { logActivity, addDropType } = require("./activityLog");
 
 const DEFAULT_ROSTER = { bench: 4, forwards: { starters: 6 }, defense: { starters: 4 }, goalies: { starters: 1 } };
 
@@ -308,6 +309,11 @@ async function submitAddDrop(db, auth, data) {
     if (updated.length > maxSize) throw fail("failed-precondition", `Roster limit exceeded. Max roster size is ${maxSize} players.`);
 
     tx.update(teamRef, { players: updated });
+    logActivity(tx, leagueRef, {
+      type: addDropType(addPlayerId, dropPlayerId),
+      atMs: now.getTime(),
+      teams: [{ teamId: teamRef.id, added: [addPlayerId], dropped: [dropPlayerId] }],
+    });
     if (dropPlayerId) {
       tx.set(leagueRef.collection("waivers").doc(dropPlayerId), {
         playerId: dropPlayerId,

@@ -974,7 +974,7 @@ export default function Matchup({ activeLeagueId, setCurrentTab }) {
         ) : null}
         <div className="flex flex-col md:flex-row gap-2">
           <Button variant="primary" onClick={() => setCurrentTab('roster')} className="w-full md:w-auto">Set lineup</Button>
-          <Button variant="secondary" onClick={() => setCurrentTab('draft_room')} className="w-full md:w-auto">Draft results</Button>
+          <Button variant="secondary" onClick={() => setCurrentTab('draft_recap')} className="w-full md:w-auto">Draft recap</Button>
         </div>
       </div>
     );

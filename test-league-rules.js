@@ -123,6 +123,10 @@ try {
   const callErr = async (fn) => { try { await fn(); return null; } catch (e) { return e.message; } };
   await allowed("add a free agent (server)", () => svc.submitAddDrop(lg.leagueId, teamB.id, uids.B, "8801", null));
   check(((await getDoc(teamBRef)).data().players || []).includes("8801"), "the added player is on B's roster");
+  await denied("member writes the activity log directly", () => setDoc(doc(db, `fantasy_leagues/${lg.leagueId}/activity`, "fake"), { type: "add" }));
+  const activity = (await getDocs(collection(db, `fantasy_leagues/${lg.leagueId}/activity`))).docs.map(d => d.data());
+  check(activity.some(a => a.type === "add" && a.teams?.[0]?.teamId === teamB.id && a.teams[0].added.includes("8801")),
+    "the add is in the league activity log, readable by a member");
   err = await callErr(() => svc.submitAddDrop(lg.leagueId, teamA.id, uids.A, "8802", null));
   check(err === "Sign in first.", `acting as another user is stopped in the browser ("${err}")`);
   err = await callErr(() => svc.submitAddDrop(lg.leagueId, teamA.id, uids.B, "8802", null));
@@ -199,7 +203,7 @@ try {
   // Seed one document in every subcollection a league has, so the check proves none is left behind.
   const subDocs = [
     `teams/${teamA.id}/daily_lineups/${day}`, "matchups/del-test", "draft/state", "waivers/del-test",
-    "waiver_claims/del-test", "trades/del-test",
+    "waiver_claims/del-test", "trades/del-test", "activity/del-test",
   ];
   for (const p of subDocs) await adb.doc(`fantasy_leagues/${lg.leagueId}/${p}`).set({ seeded: true });
   err = await callErr(() => svc.deleteLeague(lg.leagueId)); // signed in as B, a member but not the commissioner
@@ -209,7 +213,7 @@ try {
   await allowed("commissioner deletes the league (server)", () => svc.deleteLeague(lg.leagueId));
   check(!(await adb.doc(`fantasy_leagues/${lg.leagueId}`).get()).exists, "the league document is gone");
   const left = [];
-  for (const sub of ["teams", "matchups", "draft", "waivers", "waiver_claims", "trades"]) {
+  for (const sub of ["teams", "matchups", "draft", "waivers", "waiver_claims", "trades", "activity"]) {
     const n = (await adb.collection(`fantasy_leagues/${lg.leagueId}/${sub}`).get()).size;
     if (n) left.push(`${sub}: ${n}`);
   }
