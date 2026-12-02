@@ -320,7 +320,9 @@ export async function fetchPlayerGameHistory(playerId, pos, teamCode, seasonId, 
         const oppScore = parseInt(isHome ? gameDoc.visiting_goal_count : gameDoc.home_goal_count);
 
         let result;
-        if (myScore > oppScore) {
+        if (Number.isNaN(myScore) || Number.isNaN(oppScore)) {
+          result = undefined; // no score in the game doc yet: show no result rather than "T NaN-NaN"
+        } else if (myScore > oppScore) {
           result = `W ${myScore}-${oppScore}`;
         } else if (myScore < oppScore) {
           if (gameDoc.overtime === '1' || gameDoc.shootout === '1') {

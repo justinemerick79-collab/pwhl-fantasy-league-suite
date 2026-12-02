@@ -1,8 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
-import { 
-  Users, Shield, Activity, 
-  Lock, ChevronLeft, ChevronRight
-} from 'lucide-react';
+import { ArrowUpDown, Loader2, Lock, Users } from 'lucide-react';
 import { db } from '../firebase.js';
 import { doc, getDoc, collection, query, where, getDocs } from 'firebase/firestore';
 import { useAuth } from '../contexts/AuthContext';
@@ -13,45 +10,22 @@ import { saveDailyLineup, getDailyLineup, getLocalDateStr, getPSTDateStr } from 
 import PlayerCardModal from './PlayerCardModal';
 import { useLiveDay } from '../hooks/useLiveStats';
 import LiveBadge from './LiveBadge';
-import PwhlTeamLabel from './PwhlTeamLabel';
 import { isLeaguePreDraft } from '../services/leagueStatus';
 import { useToast } from '../contexts/FeedbackContext';
+import { userErrorMessage } from '../services/userErrors';
+import { Button, IconButton } from './ui/Button';
+import { DayPicker } from './ui/DayPicker';
+import { StatusPill } from './ui/StatusPill';
+import { EmptyState, ErrorState, Skeleton, SkeletonRows, UpdatingIndicator } from './ui/States';
+import LineupSlotRow, { LockedTag } from './roster/LineupSlotRow';
+import MoveSheet from './roster/MoveSheet';
+import { dayStatLine, gameLineText, gameTimeText } from './roster/rosterFormat';
+import { formatPoints } from './matchup/matchupFormat';
 
-const getActiveStatsText = (player, stats) => {
-  if (!stats) return '';
-  const isGoalie = player.position === 'G' || player.pos === 'G';
-  
-  if (isGoalie) {
-    const parts = [];
-    if (stats.timeOnIce !== undefined) {
-      const m = Math.floor(stats.timeOnIce / 60);
-      const s = stats.timeOnIce % 60;
-      parts.push(`${m}:${String(s).padStart(2, '0')} TOI`);
-    }
-    if (stats.wins > 0) parts.push('W');
-    else if (stats.losses > 0) parts.push('L');
-    else if (stats.overtimeLosses > 0) parts.push('OTL');
-    
-    if (stats.saves !== undefined) parts.push(`${stats.saves} Sv`);
-    if (stats.goalsAgainst !== undefined) parts.push(`${stats.goalsAgainst} GA`);
-    if (stats.shutouts > 0) parts.push(`${stats.shutouts} SO`);
-    return parts.join(', ');
-  } else {
-    const parts = [];
-    if (stats.goals) parts.push(stats.goals === 1 ? '1 Goal' : `${stats.goals} Goals`);
-    if (stats.assists) parts.push(stats.assists === 1 ? '1 Assist' : `${stats.assists} Assists`);
-    if (stats.plusMinus !== undefined && stats.plusMinus !== 0) {
-      parts.push(`${stats.plusMinus > 0 ? '+' : ''}${stats.plusMinus} +/-`);
-    }
-    if (stats.sog) parts.push(stats.sog === 1 ? '1 Shot' : `${stats.sog} Shots`);
-    if (stats.hits) parts.push(stats.hits === 1 ? '1 Hit' : `${stats.hits} Hits`);
-    if (stats.blocks) parts.push(stats.blocks === 1 ? '1 Block' : `${stats.blocks} Blocks`);
-    if (stats.ppp) parts.push(stats.ppp === 1 ? '1 PPP' : `${stats.ppp} PPP`);
-    if (stats.shp) parts.push(stats.shp === 1 ? '1 SHP' : `${stats.shp} SHP`);
-    if (stats.pim) parts.push(`${stats.pim} PIM`);
-    return parts.join(', ');
-  }
-};
+// Drag-and-drop is an extra for mouse users only; touch screens move players with the Move sheet.
+// Read once: the pointer type of a device does not change while the app runs.
+const FINE_POINTER = typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+  && window.matchMedia('(pointer: fine)').matches;
 
 export default function Roster({ activeLeagueId }) {
   const { currentUser } = useAuth();
@@ -127,6 +101,17 @@ export default function Roster({ activeLeagueId }) {
   const [draggingPlayerId, setDraggingPlayerId] = useState(null);
   const [draggingSource, setDraggingSource] = useState(null); // { type: 'active', slot: 'F1' } or { type: 'bench', index: 0 }
 
+  // Tap-to-move: the Move sheet's subject ({ playerId, source } or { emptySlot }) and the row being saved.
+  const [moveFor, setMoveFor] = useState(null);
+  const [movingId, setMovingId] = useState(null);
+
+  // Load failures, stamped with what failed so a stamp from another league or day never shows (RO-23).
+  const [leagueErrorFor, setLeagueErrorFor] = useState(null);
+  const [teamErrorFor, setTeamErrorFor] = useState(null);
+  const [lineupErrorKey, setLineupErrorKey] = useState(null);
+  // Bumped by Retry to run the lineup load again.
+  const [lineupReload, setLineupReload] = useState(0);
+
   // Load league data
   useEffect(() => {
     if (!activeLeagueId) return;
@@ -139,6 +124,7 @@ export default function Roster({ activeLeagueId }) {
       setLoadingLeague(false);
     }).catch(err => {
       console.error("Error fetching league status:", err);
+      setLeagueErrorFor(activeLeagueId);
       setLoadingLeague(false);
     });
   }, [activeLeagueId]);
@@ -162,6 +148,7 @@ export default function Roster({ activeLeagueId }) {
         }
       } catch (err) {
         console.error("Error fetching user roster:", err);
+        setTeamErrorFor(activeLeagueId);
       } finally {
         setLoading(false);
       }
@@ -299,21 +286,13 @@ export default function Roster({ activeLeagueId }) {
           const actualTeamId = String(p.current_team_id || p.team_id || '');
           
           const statsObj = statsMap[pId];
-          const hasGame = dailyGames.some(g => 
+          const game = dailyGames.find(g => 
             String(g.home_team) === actualTeamId || 
             String(g.visiting_team) === actualTeamId
           );
-          
-          let statsStr;
-          if (hasGame) {
-            if (statsObj) {
-              statsStr = getActiveStatsText({ ...p, pos: normPos }, statsObj) || 'No stats obtained';
-            } else {
-              statsStr = 'Did Not Play / No Stats';
-            }
-          } else {
-            statsStr = 'No Game Today';
-          }
+          // Second line of the row: the game before it starts, the stat line once there are stats.
+          const gameText = game ? gameLineText(game, actualTeamId, pwhlTeams) : '';
+          const statLine = game && statsObj ? (dayStatLine(normPos, statsObj) || '\u2014') : '';
           
           const rating = p.rating || (isGoalie ? 85 : (normPos === 'D' ? 82 : 84));
           
@@ -328,7 +307,8 @@ export default function Roster({ activeLeagueId }) {
             teamLogo: pwhlTeams[actualTeamId]?.logo,
             team: pwhlTeams[actualTeamId]?.code || p.team_name || 'FA',
             rating,
-            stats: statsStr,
+            gameText,
+            statLine,
             points: pointsMap[pId] || 0.0,
             raw: p
           };
@@ -358,15 +338,17 @@ export default function Roster({ activeLeagueId }) {
             id, name: older.name || `${older.first_name || ''} ${older.last_name || ''}`.trim() || `Player ${id}`,
             pos, jersey_number: older.tp_jersey_number || '', teamId: '', teamCode: 'FA', team: 'FA',
             rating: pos === 'G' ? 85 : pos === 'D' ? 82 : 84,
-            stats: 'Not in this season\'s player list', points: pointsMap[id] || 0.0, raw: older,
+            gameText: '', statLine: '', points: pointsMap[id] || 0.0, raw: older,
           };
         });
 
         if (cancelled) return;
         setPlayersMap(map);
         if (lineup) setDailyLineup(lineup);
+        setLineupErrorKey(null);
       } catch (err) {
         console.error("Error loading dynamic players and stats:", err);
+        if (!cancelled) setLineupErrorKey(lineupKey);
       } finally {
         // Stamp in finally so a failed load does not leave the screen loading forever.
         if (!cancelled) setLoadedLineup({ lineupKey, fetchKey });
@@ -379,41 +361,37 @@ export default function Roster({ activeLeagueId }) {
   // itself. It is set by the league-loading effect above, never here, so
   // tracking its identity cannot loop.
   }, [activeLeagueId, activeSeasonId, leagueData, selectedDateStr, myTeam, playersList, pwhlTeams,
-      gamesList, seasonsLoading, seasonDataLoading, getSimulatedDate, seasons, liveVersion]);
+      gamesList, seasonsLoading, seasonDataLoading, getSimulatedDate, seasons, liveVersion, lineupReload]);
 
   if (!activeLeagueId) {
-    return (
-      <div className="min-h-[80dvh] flex flex-col items-center justify-center px-6 text-center select-none">
-        <div className="w-16 h-16 rounded-full bg-indigo-50 border border-indigo-100 flex items-center justify-center text-3xl mb-6 shadow-sm animate-pulse">
-           skating
-        </div>
-        <h2 className="text-xl font-sports font-black text-gray-900 tracking-tight">No Active League</h2>
-        <p className="text-xs text-slate-500 mt-2 max-w-sm font-semibold leading-relaxed">
-          Unlock your roster deck! Join a league to start drafting or managing your active athletes.
-        </p>
-      </div>
-    );
+    return <EmptyState icon={<Users className="w-8 h-8" />} title="Join or start a league" className="min-h-[60dvh]" />;
   }
 
   if (loading || loadingLeague || seasonsLoading || seasonDataLoading) {
     return (
-      <div className="min-h-[80dvh] flex items-center justify-center">
-        <div className="text-xs font-black tracking-widest text-gray-400 uppercase animate-pulse">
-          Loading Roster Data...
-        </div>
+      <div className="flex flex-col gap-4">
+        <Skeleton className="h-8 w-40" />
+        <Skeleton className="h-24 rounded-xl" />
+        <SkeletonRows count={8} />
       </div>
     );
   }
 
+  if (leagueErrorFor === activeLeagueId && !leagueData) {
+    return <ErrorState title="Couldn't load league" />;
+  }
+
   if (!myTeam) {
+    if (teamErrorFor === activeLeagueId) {
+      return <ErrorState title="Couldn't load team" />;
+    }
     return (
-      <div className="min-h-[80dvh] flex flex-col items-center justify-center px-6 text-center">
-        <div className="text-3xl mb-4">🏒</div>
-        <h2 className="text-lg font-sports font-black text-gray-900 leading-tight">No Team Found</h2>
-        <p className="text-xs text-slate-500 mt-2 max-w-xs font-semibold leading-relaxed">
-          You are a member of this league but do not own a team sheet. Please contact the commissioner to configure your rosters.
-        </p>
-      </div>
+      <EmptyState
+        icon={<Users className="w-8 h-8" />}
+        title="No team in this league"
+        action={<p className="text-sm text-slate-500">Ask the commissioner to add your team.</p>}
+        className="min-h-[60dvh]"
+      />
     );
   }
 
@@ -482,9 +460,10 @@ export default function Roster({ activeLeagueId }) {
     try {
       await saveDailyLineup(activeLeagueId, myTeam.id, selectedDateStr, newActiveLineup, newBench);
       setDailyLineup({ activeLineup: newActiveLineup, bench: newBench });
+      return true;
     } catch (err) {
       console.error("Error moving player:", err);
-      toast('Lineup not saved. Try again.', { tone: 'error' });
+      toast(userErrorMessage(err, 'Lineup not saved. Try again.'), { tone: 'error' });
     } finally {
       setIsUpdating(false);
     }
@@ -519,9 +498,10 @@ export default function Roster({ activeLeagueId }) {
     try {
       await saveDailyLineup(activeLeagueId, myTeam.id, selectedDateStr, newActiveLineup, newBench);
       setDailyLineup({ activeLineup: newActiveLineup, bench: newBench });
+      return true;
     } catch (err) {
       console.error("Error swapping player:", err);
-      toast('Lineup not saved. Try again.', { tone: 'error' });
+      toast(userErrorMessage(err, 'Lineup not saved. Try again.'), { tone: 'error' });
     } finally {
       setIsUpdating(false);
     }
@@ -540,9 +520,10 @@ export default function Roster({ activeLeagueId }) {
     try {
       await saveDailyLineup(activeLeagueId, myTeam.id, selectedDateStr, newActiveLineup, newBench);
       setDailyLineup({ activeLineup: newActiveLineup, bench: newBench });
+      return true;
     } catch (err) {
       console.error("Error moving player to bench:", err);
-      toast('Lineup not saved. Try again.', { tone: 'error' });
+      toast(userErrorMessage(err, 'Lineup not saved. Try again.'), { tone: 'error' });
     } finally {
       setIsUpdating(false);
     }
@@ -560,20 +541,20 @@ export default function Roster({ activeLeagueId }) {
     e.dataTransfer.setData('text/plain', playerId);
   };
 
-  const handleDrop = async (e, target) => {
-    e.preventDefault();
-    if (!draggingPlayerId || !draggingSource) return;
-
+  // One move, from one place to another: used by drag-and-drop (handleDrop) and by the Move sheet.
+  // `source` / `target`: { type: 'active', slot: 'F1' } or { type: 'bench', index: 0 }.
+  // Returns true when the lineup was saved.
+  const movePlayer = async ({ playerId, source, target }) => {
     const isSameTarget = (
-      (draggingSource.type === 'active' && target.type === 'active' && draggingSource.slot === target.slot) ||
-      (draggingSource.type === 'bench' && target.type === 'bench' && draggingSource.index === target.index)
+      (source.type === 'active' && target.type === 'active' && source.slot === target.slot) ||
+      (source.type === 'bench' && target.type === 'bench' && source.index === target.index)
     );
     if (isSameTarget) return;
 
     const newActiveLineup = { ...dailyLineup.activeLineup };
     let newBench = [...dailyLineup.bench];
 
-    const playerToMove = draggingPlayerId;
+    const playerToMove = playerId;
     const playerAtTarget = target.type === 'active' ? newActiveLineup[target.slot] : newBench[target.index];
 
     // Verify player position eligibility for the target slot
@@ -586,9 +567,9 @@ export default function Roster({ activeLeagueId }) {
       }
     }
     // If swapping an active player back to the dragging source slot, verify their eligibility
-    if (playerAtTarget && draggingSource.type === 'active') {
+    if (playerAtTarget && source.type === 'active') {
       const p = playersMap[playerAtTarget];
-      const slotPos = draggingSource.slot.charAt(0); // 'F', 'D', or 'G'
+      const slotPos = source.slot.charAt(0); // 'F', 'D', or 'G'
       if (p.pos !== slotPos) {
         toast(`${slotPos === 'F' ? 'Only forwards fit F slots' : slotPos === 'D' ? 'Only defenders fit D slots' : 'Only goalies fit G slots'}`, { tone: 'error' });
         return;
@@ -602,8 +583,8 @@ export default function Roster({ activeLeagueId }) {
       return;
     }
 
-    if (draggingSource.type === 'active') {
-      newActiveLineup[draggingSource.slot] = null;
+    if (source.type === 'active') {
+      newActiveLineup[source.slot] = null;
     } else {
       newBench = newBench.filter(id => id !== playerToMove);
     }
@@ -615,8 +596,8 @@ export default function Roster({ activeLeagueId }) {
     }
 
     if (playerAtTarget) {
-      if (draggingSource.type === 'active') {
-        newActiveLineup[draggingSource.slot] = playerAtTarget;
+      if (source.type === 'active') {
+        newActiveLineup[source.slot] = playerAtTarget;
       } else {
         newBench.push(playerAtTarget);
       }
@@ -628,342 +609,322 @@ export default function Roster({ activeLeagueId }) {
     try {
       await saveDailyLineup(activeLeagueId, myTeam.id, selectedDateStr, newActiveLineup, newBench);
       setDailyLineup({ activeLineup: newActiveLineup, bench: newBench });
+      return true;
     } catch (err) {
       console.error("Failed to save daily lineup:", err);
-      toast('Lineup not saved. Try again.', { tone: 'error' });
+      toast(userErrorMessage(err, 'Lineup not saved. Try again.'), { tone: 'error' });
     } finally {
       setIsUpdating(false);
+    }
+  };
+
+  const handleDrop = async (e, target) => {
+    e.preventDefault();
+    if (!draggingPlayerId || !draggingSource) return;
+    try {
+      await movePlayer({ playerId: draggingPlayerId, source: draggingSource, target });
+    } finally {
       setDraggingPlayerId(null);
       setDraggingSource(null);
     }
   };
 
-  const renderActiveRosterTable = () => {
-    const slots = [];
-    // Forwards F1..F6
-    for (let i = 1; i <= fLimit; i++) slots.push({ key: `F${i}`, label: 'F', pos: 'F' });
-    // Defense D1..D4
-    for (let i = 1; i <= dLimit; i++) slots.push({ key: `D${i}`, label: 'D', pos: 'D' });
-    // Goalies G1
-    for (let i = 1; i <= gLimit; i++) slots.push({ key: `G${i}`, label: 'G', pos: 'G' });
+  // ── Display helpers (no lineup rules here: moves go through movePlayer and the handlers above) ──
+  const slotKeysFor = (pos) => {
+    const limit = pos === 'F' ? fLimit : pos === 'D' ? dLimit : pos === 'G' ? gLimit : 0;
+    const keys = [];
+    for (let i = 1; i <= limit; i++) keys.push(`${pos}${i}`);
+    return keys;
+  };
+  const hasEmptySlot = (pos) => slotKeysFor(pos).some(s => !dailyLineup.activeLineup[s]);
+  const isViewingToday = selectedDateStr === simDateStr;
+  const undroppable = leagueData?.undroppable_players || [];
 
-    return (
-      <div className="overflow-x-auto rounded-2xl border border-slate-200/80 shadow-sm bg-white mb-8">
-        <table className="w-full text-left border-collapse min-w-[600px]">
-          <thead>
-            <tr className="bg-slate-50 border-b border-slate-200">
-              <th className="px-4 py-3 text-[10px] font-black uppercase tracking-widest text-slate-500">Slot</th>
-              <th className="px-4 py-3 text-[10px] font-black uppercase tracking-widest text-slate-500">Player</th>
-              <th className="px-4 py-3 text-[10px] font-black uppercase tracking-widest text-slate-500">Team</th>
-              <th className="px-4 py-3 text-[10px] font-black uppercase tracking-widest text-slate-500">Daily Pts</th>
-              <th className="px-4 py-3 text-[10px] font-black uppercase tracking-widest text-slate-500 text-right">Action</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-100">
-            {slots.map(slot => {
-              const pId = dailyLineup.activeLineup[slot.key];
-              const p = pId ? playersMap[pId] : null;
-              const isLocked = p ? isPlayerLocked(p) : false;
-
-
-              return (
-                <tr 
-                  key={slot.key} 
-                  className={`hover:bg-slate-50 transition-colors ${!isReadOnly && !isLocked ? 'cursor-grab' : ''}`}
-                  draggable={!isReadOnly && !isLocked && !!p}
-                  onDragStart={(e) => handleDragStart(e, pId, { type: 'active', slot: slot.key })}
-                  onDragOver={(e) => e.preventDefault()}
-                  onDrop={(e) => handleDrop(e, { type: 'active', slot: slot.key })}
-                >
-                  <td className="px-4 py-3 whitespace-nowrap w-16">
-                    <span className="text-xs font-semibold text-slate-500">
-                      {slot.key}
-                    </span>
-                  </td>
-                  <td className="px-4 py-3">
-                    {p ? (
-                      <>
-                        <div className="flex items-center gap-2 cursor-pointer group flex-wrap" onClick={() => handlePlayerClick(p)}>
-                          <span className="text-sm font-bold text-slate-900 group-hover:text-indigo-600 transition-colors">{p.name}</span>
-                          {isLocked && <Lock className="w-3.5 h-3.5 text-amber-500 inline" />}
-                          {(leagueData?.undroppable_players || []).includes(String(p.id)) && (
-                            <span className="text-[8px] font-black text-amber-700 bg-amber-50 border border-amber-200 px-1.5 py-0.5 rounded-lg flex items-center gap-1 shrink-0">
-                              <Shield className="w-2.5 h-2.5 text-amber-600" /> CAN'T CUT
-                            </span>
-                          )}
-                        </div>
-                        <div className="text-[10px] text-slate-500 font-semibold tracking-wide uppercase mt-0.5 truncate max-w-[250px]">
-                          {p.stats}
-                        </div>
-                      </>
-                    ) : (
-                      <span className="text-xs font-semibold text-slate-400 italic">Empty Slot</span>
-                    )}
-                  </td>
-                  <td className="px-4 py-3">
-                    {p ? (
-                      <PwhlTeamLabel code={p.team} />
-                    ) : '-'}
-                  </td>
-                  <td className="px-4 py-3">
-                    <span className="text-sm font-sports font-bold text-indigo-600">
-                      {p ? (dailyPointsMap[p.id] || 0.0).toFixed(1) : '0.0'}
-                    </span>
-                  </td>
-                  <td className="px-4 py-3 text-right">
-                    {p && !isReadOnly && !isLocked && (
-                      <button 
-                        onClick={() => handleMoveToBench(p.id, slot.key)}
-                        disabled={isUpdating}
-                        className="px-3 py-1.5 bg-slate-100 border border-slate-200 text-slate-700 hover:border-rose-300 hover:text-rose-600 rounded-xl text-[10px] font-black uppercase tracking-wider transition-all shadow-sm active:scale-95 cursor-pointer"
-                      >
-                        Bench
-                      </button>
-                    )}
-                    {isLocked && p && (
-                      <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest px-2">LOCKED</span>
-                    )}
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
-    );
+  // "Locked — game started 7:00 PM" when the feed gives the start time; else "Locked".
+  const lockReasonFor = (player) => {
+    if (!player) return 'Locked';
+    const game = player.teamId
+      ? pwhlGamesToday.find(g => String(g.home_team) === player.teamId || String(g.visiting_team) === player.teamId)
+      : null;
+    const time = gameTimeText(game);
+    return time ? `Locked — game started ${time}` : 'Locked';
   };
 
-  const renderBenchTable = () => {
-    const benchPlayers = dailyLineup.bench.map(pId => playersMap[pId]).filter(Boolean);
+  // Second line: the stat line once there are stats; before that the game ("vs BOS 7:00 PM").
+  const metaFor = (p) => {
+    if (p.statLine) return p.statLine;
+    if (!p.gameText) return 'No game';
+    return selectedDateStr < simDateStr ? 'DNP' : p.gameText;
+  };
+  const pointsFor = (p) => formatPoints(dailyPointsMap[p.id] || 0.0);
+  const badgesFor = (p) => (undroppable.includes(String(p.id))
+    ? <StatusPill tone="warning" className="shrink-0">Can't drop</StatusPill>
+    : null);
 
+  // Run a move from the sheet or a Start button: spinner on that row, toast when saved.
+  const runRowMove = async (rowId, move, message) => {
+    setMoveFor(null);
+    setMovingId(String(rowId));
+    try {
+      const saved = await move();
+      if (saved) toast(message);
+    } finally {
+      setMovingId(null);
+    }
+  };
+
+  const rowSpinner = (
+    <span className="inline-flex items-center justify-center w-11 h-11" role="status" aria-label="Saving">
+      <Loader2 className="w-5 h-5 animate-spin text-slate-500" aria-hidden="true" />
+    </span>
+  );
+
+  const actionFor = (p, pId, source) => {
+    if (isReadOnly) return null;
+    if (movingId === String(p.id)) return rowSpinner;
+    if (isPlayerLocked(p)) return <LockedTag reason={lockReasonFor(p)} />;
+    if (source.type === 'bench' && hasEmptySlot(p.pos)) {
+      return (
+        <Button
+          variant="secondary"
+          disabled={isUpdating}
+          onClick={() => runRowMove(p.id, () => handleMoveToActive(p.id), 'Moved to starters')}
+        >
+          Start
+        </Button>
+      );
+    }
     return (
-      <div 
-        className="overflow-x-auto rounded-2xl border border-slate-200/80 shadow-sm bg-white mb-8"
-        onDragOver={(e) => e.preventDefault()}
-        onDrop={(e) => handleDrop(e, { type: 'bench', index: dailyLineup.bench.length })}
+      <IconButton
+        label={`Move ${p.name}`}
+        disabled={isUpdating}
+        onClick={() => setMoveFor({ playerId: pId, source })}
+        className="disabled:opacity-40 disabled:cursor-not-allowed"
       >
-        <table className="w-full text-left border-collapse min-w-[600px]">
-          <thead>
-            <tr className="bg-slate-50 border-b border-slate-200">
-              <th className="px-4 py-3 text-[10px] font-black uppercase tracking-widest text-slate-500">Pos</th>
-              <th className="px-4 py-3 text-[10px] font-black uppercase tracking-widest text-slate-500">Player</th>
-              <th className="px-4 py-3 text-[10px] font-black uppercase tracking-widest text-slate-500">Team</th>
-              <th className="px-4 py-3 text-[10px] font-black uppercase tracking-widest text-slate-500">Daily Pts</th>
-              <th className="px-4 py-3 text-[10px] font-black uppercase tracking-widest text-slate-500 text-right">Action</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-100">
-            {benchPlayers.length === 0 && (
-              <tr>
-                <td colSpan="5" className="px-4 py-8 text-center text-xs font-bold text-slate-400 italic">
-                  No players on the bench.
-                </td>
-              </tr>
-            )}
-            {benchPlayers.map((p, idx) => {
-              const isLocked = isPlayerLocked(p);
-              
-              const positionSlots = [];
-              if (p.pos === 'F') {
-                for (let i = 1; i <= fLimit; i++) positionSlots.push(`F${i}`);
-              } else if (p.pos === 'D') {
-                for (let i = 1; i <= dLimit; i++) positionSlots.push(`D${i}`);
-              } else if (p.pos === 'G') {
-                for (let i = 1; i <= gLimit; i++) positionSlots.push(`G${i}`);
-              }
-              
-              const emptySlotExists = positionSlots.some(s => !dailyLineup.activeLineup[s]);
-
-
-              return (
-                <tr 
-                  key={p.id} 
-                  className={`hover:bg-slate-50 transition-colors ${!isReadOnly && !isLocked ? 'cursor-grab' : ''}`}
-                  draggable={!isReadOnly && !isLocked}
-                  onDragStart={(e) => handleDragStart(e, p.id, { type: 'bench', index: idx })}
-                  onDragOver={(e) => e.preventDefault()}
-                  onDrop={(e) => handleDrop(e, { type: 'bench', index: idx })}
-                >
-                  <td className="px-4 py-3 whitespace-nowrap w-16">
-                    <span className="text-xs font-semibold text-slate-500">
-                      {p.pos}
-                    </span>
-                  </td>
-                  <td className="px-4 py-3">
-                    <div className="flex items-center gap-2 cursor-pointer group flex-wrap" onClick={() => handlePlayerClick(p)}>
-                      <span className="text-sm font-bold text-slate-900 group-hover:text-indigo-600 transition-colors">{p.name}</span>
-                      {isLocked && <Lock className="w-3.5 h-3.5 text-amber-500 inline" />}
-                      {(leagueData?.undroppable_players || []).includes(String(p.id)) && (
-                        <span className="text-[8px] font-black text-amber-700 bg-amber-50 border border-amber-200 px-1.5 py-0.5 rounded-lg flex items-center gap-1 shrink-0">
-                          <Shield className="w-2.5 h-2.5 text-amber-600" /> CAN'T CUT
-                        </span>
-                      )}
-                    </div>
-                    <div className="text-[10px] text-slate-500 font-semibold tracking-wide uppercase mt-0.5 truncate max-w-[250px]">
-                      {p.stats}
-                    </div>
-                  </td>
-                  <td className="px-4 py-3">
-                    <PwhlTeamLabel code={p.team} />
-                  </td>
-                  <td className="px-4 py-3">
-                    <span className="text-sm font-sports font-bold text-indigo-600">
-                      {(dailyPointsMap[p.id] || 0.0).toFixed(1)}
-                    </span>
-                  </td>
-                  <td className="px-4 py-3 text-right">
-                    {!isReadOnly && !isLocked && (
-                      <div className="flex items-center justify-end gap-2">
-                        {emptySlotExists ? (
-                          <button 
-                            onClick={() => handleMoveToActive(p.id)}
-                            disabled={isUpdating}
-                            className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-[10px] font-black uppercase tracking-wider transition-all shadow-sm active:scale-95 cursor-pointer"
-                          >
-                            Activate
-                          </button>
-                        ) : (
-                          <select 
-                            defaultValue="" 
-                            onChange={(e) => {
-                              if (e.target.value) {
-                                handleSwapFromSelect(p.id, e.target.value);
-                                e.target.value = "";
-                              }
-                            }} 
-                            disabled={isUpdating}
-                            className="px-2.5 py-1.5 bg-slate-50 border border-slate-200 text-slate-700 hover:border-indigo-500 rounded-xl text-[10px] font-black uppercase tracking-wider shadow-sm cursor-pointer"
-                          >
-                            <option value="" disabled>Swap with...</option>
-                            {positionSlots.map(s => {
-                              const activeP = playersMap[dailyLineup.activeLineup[s]];
-                              return (
-                                <option key={s} value={s}>
-                                  {s}: {activeP ? activeP.name : 'Empty'}
-                                </option>
-                              );
-                            })}
-                          </select>
-                        )}
-                      </div>
-                    )}
-                    {isLocked && (
-                      <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest px-2">LOCKED</span>
-                    )}
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
+        <ArrowUpDown className="w-5 h-5" aria-hidden="true" />
+      </IconButton>
     );
   };
+
+  // Drag props for a row: only on fine pointers; the row's drop does not bubble to the bench zone.
+  const dragPropsFor = (pId, source, canDrag) => (FINE_POINTER ? {
+    draggable: canDrag,
+    className: canDrag ? 'cursor-grab' : undefined,
+    onDragStart: (e) => handleDragStart(e, pId, source),
+    onDragOver: (e) => e.preventDefault(),
+    onDrop: (e) => { e.stopPropagation(); handleDrop(e, source); },
+  } : undefined);
+
+  const starterSlots = [...slotKeysFor('F'), ...slotKeysFor('D'), ...slotKeysFor('G')];
+  const benchPlayers = dailyLineup.bench.map(pId => playersMap[pId]).filter(Boolean);
+
+  // ── Move sheet options: only valid places ──
+  let moveTitle = '';
+  let moveOptions = [];
+  if (moveFor?.playerId !== undefined) {
+    const mover = playersMap[moveFor.playerId];
+    const { source } = moveFor;
+    moveTitle = mover ? `Move ${mover.name}` : 'Move';
+    if (mover) {
+      const move = (target, message) => () => runRowMove(mover.id, () => movePlayer({ playerId: moveFor.playerId, source, target }), message);
+      // A starter's useful moves are "bring a bench player of her position into her slot" or "to the bench";
+      // swapping with another starter of the same position changes nothing. A bench player's moves are the
+      // starter slots of her position.
+      const slots = source.type === 'active' ? [] : slotKeysFor(mover.pos);
+      if (source.type === 'active') {
+        dailyLineup.bench.forEach((benchId, index) => {
+          const bp = playersMap[benchId];
+          if (!bp || bp.pos !== mover.pos) return;
+          const locked = isPlayerLocked(bp);
+          moveOptions.push({
+            key: `bench-${benchId}`,
+            pos: mover.pos,
+            label: `Swap with ${bp.name}`,
+            team: bp.team,
+            value: pointsFor(bp),
+            disabled: locked,
+            reason: locked ? lockReasonFor(bp) : undefined,
+            // Same move as dragging the bench player onto this starter's slot.
+            onSelect: () => runRowMove(mover.id, () => movePlayer({ playerId: benchId, source: { type: 'bench', index }, target: { type: 'active', slot: source.slot } }), 'Swapped'),
+          });
+        });
+      }
+      const emptySlot = slots.find(s => !dailyLineup.activeLineup[s]);
+      if (emptySlot) {
+        moveOptions.push({
+          key: emptySlot, pos: mover.pos, label: `Empty ${mover.pos} slot`,
+          onSelect: move({ type: 'active', slot: emptySlot }, 'Moved to starters'),
+        });
+      }
+      slots.filter(s => dailyLineup.activeLineup[s]).forEach(s => {
+        const occId = dailyLineup.activeLineup[s];
+        const occ = playersMap[occId];
+        const locked = !!occ && isPlayerLocked(occ);
+        moveOptions.push({
+          key: s,
+          pos: mover.pos,
+          label: `Swap with ${occ?.name || `Player ${occId}`}`,
+          team: occ ? occ.team : undefined,
+          value: occ ? pointsFor(occ) : undefined,
+          disabled: locked,
+          reason: locked ? lockReasonFor(occ) : undefined,
+          onSelect: move({ type: 'active', slot: s }, 'Swapped'),
+        });
+      });
+      if (source.type === 'active') {
+        moveOptions.push({
+          key: 'bench', label: 'Bench',
+          onSelect: () => runRowMove(mover.id, () => handleMoveToBench(mover.id, source.slot), 'Moved to bench'),
+        });
+      }
+    }
+  } else if (moveFor?.emptySlot) {
+    const slot = moveFor.emptySlot;
+    const pos = slot.charAt(0);
+    moveTitle = `Empty ${pos} slot`;
+    moveOptions = benchPlayers.filter(p => p.pos === pos).map(p => {
+      const locked = isPlayerLocked(p);
+      return {
+        key: p.id, pos, label: p.name, team: p.team, value: pointsFor(p),
+        disabled: locked, reason: locked ? lockReasonFor(p) : undefined,
+        onSelect: () => runRowMove(p.id, () => handleSwapFromSelect(p.id, slot), 'Moved to starters'),
+      };
+    });
+  }
+
+  const cardClass = 'rounded-xl border border-[var(--border-primary)] bg-white overflow-hidden';
+  const sectionHeading = 'px-3 py-2 text-sm font-semibold text-[var(--text-primary)] bg-[var(--bg-surface-alt)] border-b border-[var(--border-subtle)]';
+
+  const goToWeekOffset = (days) => {
+    const currentD = parseDateStr(selectedDateStr);
+    currentD.setDate(currentD.getDate() + days);
+    setSelectedDateStr(getLocalDateStr(currentD));
+  };
+
+  let lineupBody;
+  if (lineupErrorKey === lineupKey) {
+    lineupBody = <ErrorState title="Couldn't load lineup" onRetry={() => setLineupReload(n => n + 1)} className={cardClass} />;
+  } else if (lineupFirstLoad) {
+    lineupBody = <SkeletonRows count={8} />;
+  } else {
+    lineupBody = (
+      <div className="grid gap-4 md:grid-cols-2 md:items-start">
+        <section aria-labelledby="roster-starters" className={cardClass}>
+          <h2 id="roster-starters" className={sectionHeading}>Starters</h2>
+          <ul className="divide-y divide-[var(--border-subtle)]">
+            {starterSlots.map(slotKey => {
+              const pos = slotKey.charAt(0);
+              const pId = dailyLineup.activeLineup[slotKey];
+              const p = pId ? playersMap[pId] : null;
+              const source = { type: 'active', slot: slotKey };
+              const isLocked = p ? isPlayerLocked(p) : false;
+              const candidates = !p && !isReadOnly ? benchPlayers.filter(b => b.pos === pos && !isPlayerLocked(b)) : [];
+              return (
+                <LineupSlotRow
+                  key={slotKey}
+                  pos={pos}
+                  player={p}
+                  meta={p ? metaFor(p) : undefined}
+                  value={p ? pointsFor(p) : undefined}
+                  badges={p ? badgesFor(p) : undefined}
+                  onOpen={p ? () => handlePlayerClick(p) : undefined}
+                  action={p ? actionFor(p, pId, source) : undefined}
+                  emptyAction={candidates.length > 0 ? (
+                    <Button
+                      variant="secondary"
+                      disabled={isUpdating}
+                      onClick={() => setMoveFor({ emptySlot: slotKey })}
+                      aria-label={`Start a player in the empty ${pos} slot`}
+                    >
+                      Start
+                    </Button>
+                  ) : undefined}
+                  dragProps={dragPropsFor(pId, source, !isReadOnly && !isLocked && !!p)}
+                />
+              );
+            })}
+          </ul>
+        </section>
+
+        <section
+          aria-labelledby="roster-bench"
+          className={cardClass}
+          onDragOver={FINE_POINTER ? (e) => e.preventDefault() : undefined}
+          onDrop={FINE_POINTER ? (e) => handleDrop(e, { type: 'bench', index: dailyLineup.bench.length }) : undefined}
+        >
+          <h2 id="roster-bench" className={sectionHeading}>Bench</h2>
+          {benchPlayers.length === 0 ? (
+            <p className="px-3 py-6 text-center text-sm text-slate-500">Bench empty</p>
+          ) : (
+            <ul className="divide-y divide-[var(--border-subtle)]">
+              {benchPlayers.map((p, idx) => {
+                const source = { type: 'bench', index: idx };
+                return (
+                  <LineupSlotRow
+                    key={p.id}
+                    pos={p.pos}
+                    player={p}
+                    meta={metaFor(p)}
+                    value={pointsFor(p)}
+                    badges={badgesFor(p)}
+                    onOpen={() => handlePlayerClick(p)}
+                    action={actionFor(p, p.id, source)}
+                    dragProps={dragPropsFor(p.id, source, !isReadOnly && !isPlayerLocked(p))}
+                  />
+                );
+              })}
+            </ul>
+          )}
+        </section>
+      </div>
+    );
+  }
 
   return (
-    <div className="font-sans select-none antialiased text-slate-800">
-      <header className="mb-6 flex justify-between items-end flex-wrap gap-4 border-b pb-4" style={{ borderColor: 'var(--border-primary)' }}>
-        <div>
-          <h1 className="font-sports text-2xl font-bold tracking-tight text-slate-800">
-            {myTeam?.teamName || 'My Team Roster'}
+    <div className="text-[var(--text-primary)]">
+      <header className="flex items-start justify-between gap-3 mb-4">
+        <div className="min-w-0">
+          <h1 className="font-sports text-2xl font-bold text-[var(--text-primary)] truncate">
+            {myTeam?.teamName || 'My team'}
           </h1>
-          <p className="text-xs text-slate-500 font-medium mt-0.5 flex items-center gap-2 flex-wrap">Manage daily starting lineups and lock in active players. <LiveBadge liveDay={liveDay} /></p>
+          {isViewingToday && liveDay?.status && (
+            <div className="mt-1"><LiveBadge liveDay={liveDay} /></div>
+          )}
         </div>
+        <UpdatingIndicator show={lineupUpdating} className="mt-2 shrink-0" />
       </header>
 
-      {/* Date Toggle strip */}
-      <div className="mb-6 bg-white border border-slate-200/80 rounded-2xl p-3 shadow-sm">
-        <div className="flex justify-between items-center mb-3 px-1 select-none">
-          <button
-            onClick={() => {
-              const currentD = parseDateStr(selectedDateStr);
-              currentD.setDate(currentD.getDate() - 7);
-              setSelectedDateStr(getLocalDateStr(currentD));
-            }}
-            disabled={resolvedCurrentWeek <= 1}
-            className="px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-xl hover:bg-slate-100 text-[10px] font-black uppercase tracking-wider text-indigo-700 shadow-sm disabled:opacity-40 active:scale-95 transition-all cursor-pointer disabled:cursor-not-allowed flex items-center gap-1"
-          >
-            <ChevronLeft className="w-3.5 h-3.5" /> Week
-          </button>
-          <span className="text-[10px] font-black uppercase text-slate-500 tracking-widest text-center">
-            Week {resolvedCurrentWeek} Days
-          </span>
-          <button
-            onClick={() => {
-              const currentD = parseDateStr(selectedDateStr);
-              currentD.setDate(currentD.getDate() + 7);
-              setSelectedDateStr(getLocalDateStr(currentD));
-            }}
-            disabled={seasonWeeks.length > 0 && resolvedCurrentWeek >= seasonWeeks.length}
-            className="px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-xl hover:bg-slate-100 text-[10px] font-black uppercase tracking-wider text-indigo-700 shadow-sm disabled:opacity-40 active:scale-95 transition-all cursor-pointer disabled:cursor-not-allowed flex items-center gap-1"
-          >
-            Week <ChevronRight className="w-3.5 h-3.5" />
-          </button>
-        </div>
-        
-        {scheduleMissing ? (
-          <p className="text-xs text-slate-500 font-medium text-center py-3">No schedule yet</p>
-        ) : (
-        <div className="flex gap-2.5 overflow-x-auto pb-2 pt-1 px-1 scrollbar-none snap-x select-none">
-          {weekDates.map(day => {
-            const isSelected = day.dateStr === selectedDateStr;
-            const isToday = day.dateStr === getLocalDateStr(simDate);
-            return (
-              <button
-                key={day.dateStr}
-                onClick={() => setSelectedDateStr(day.dateStr)}
-                className={`flex-1 min-w-[72px] py-2.5 px-2 rounded-xl flex flex-col items-center justify-center transition-all border snap-center cursor-pointer ${
-                  isSelected
-                    ? 'bg-slate-700 text-white border-slate-700'
-                    : 'bg-slate-50 text-slate-700 border-slate-200 hover:border-slate-300'
-                }`}
-              >
-                <span className={`text-[10px] font-semibold uppercase tracking-wider ${isSelected ? 'text-slate-200' : 'text-slate-500'}`}>
-                  {day.label.split(' ')[0]}
-                </span>
-                <span className="text-sm font-bold mt-0.5">
-                  {day.date.getDate()}
-                </span>
-                {isToday && (
-                  <span className={`w-1.5 h-1.5 rounded-full mt-1 ${isSelected ? 'bg-white' : 'bg-slate-700'}`}></span>
-                )}
-              </button>
-            );
-          })}
-        </div>
-        )}
+      <div className="sticky top-14 md:top-[104px] z-10 -mx-4 px-4 py-2 mb-4 bg-white border-b border-[var(--border-subtle)]
+        md:mx-0 md:px-2 md:rounded-xl md:border md:border-[var(--border-primary)] select-none">
+        <DayPicker
+          days={scheduleMissing ? [] : weekDates.map(d => ({ date: d.dateStr, isToday: d.dateStr === simDateStr }))}
+          value={selectedDateStr}
+          onChange={setSelectedDateStr}
+          onPrevWeek={() => goToWeekOffset(-7)}
+          onNextWeek={() => goToWeekOffset(7)}
+          canPrev={resolvedCurrentWeek > 1}
+          canNext={!(seasonWeeks.length > 0 && resolvedCurrentWeek >= seasonWeeks.length)}
+          weekLabel={`Week ${resolvedCurrentWeek}`}
+        />
+        {scheduleMissing && <p className="py-3 text-center text-sm text-slate-500">No schedule yet</p>}
       </div>
 
       {isReadOnly && (
-        <div className="mb-6 p-3.5 bg-amber-50 border border-amber-200 rounded-xl flex items-center gap-3">
-          <Lock className="w-4 h-4 text-amber-600 shrink-0" />
-          <div>
-            <h4 className="text-xs font-bold text-amber-800">Lineup is read-only</h4>
-            <p className="text-[11px] text-amber-700 font-medium mt-0.5">
-              {isPending ? "Roster is locked until the draft starts." : "This date is in the past and cannot be edited."}
-            </p>
-          </div>
-        </div>
+        <p className="mb-4 flex items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm font-medium text-amber-800">
+          <Lock className="w-4 h-4 shrink-0" aria-hidden="true" />
+          {isPending ? 'Locked until the draft' : 'Past day — view only'}
+        </p>
       )}
 
-      {lineupFirstLoad ? (
-        <div className="min-h-[40dvh] flex items-center justify-center">
-          <div className="text-xs font-black tracking-widest text-slate-400 uppercase animate-pulse">Syncing Daily Lineup...</div>
-        </div>
-      ) : (
-        <div className={`${isPending ? 'blur-[1.5px] opacity-45 pointer-events-none' : ''} transition-all duration-300`}>
-          <h3 className="text-xs font-bold text-slate-700 mb-3 flex items-center gap-2">
-            <Activity className="w-3.5 h-3.5 text-slate-500" /> Active Starters for {selectedDateStr}
-            {lineupUpdating && <span className="text-[11px] font-medium text-slate-400 animate-pulse">Updating</span>}
-          </h3>
-          {renderActiveRosterTable()}
+      {lineupBody}
 
-          <h3 className="text-xs font-bold text-slate-700 mb-3 flex items-center gap-2 mt-6">
-            <Users className="w-3.5 h-3.5 text-slate-500" /> Bench
-          </h3>
-          {renderBenchTable()}
-        </div>
-      )}
+      <MoveSheet
+        open={!!moveFor}
+        onClose={() => setMoveFor(null)}
+        title={moveTitle}
+        options={moveOptions}
+        busy={isUpdating}
+      />
 
       <PlayerCardModal 
         player={selectedCardPlayer} 
