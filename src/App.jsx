@@ -27,6 +27,9 @@ import { collection, query, where, getDocs, doc, getDoc, updateDoc, onSnapshot }
 import { httpsCallable } from 'firebase/functions';
 import { getLeagueStage, isPreDraftStage } from './services/leagueStage';
 
+// Every tab a URL path may name ('settings' is the old name of League info).
+const VALID_TABS = ['matchup', 'roster', 'players', 'draft_room', ...LEAGUE_TABS, 'settings'];
+
 // 'YYYY-MM-DD' (or ISO) → 'Dec 3'. Noon avoids a UTC-midnight day shift.
 const shortDate = (str) => {
   const d = new Date(`${String(str).slice(0, 10)}T12:00:00`);
@@ -69,7 +72,12 @@ function App() {
   const [authModalMode, setAuthModalMode] = useState('login'); // 'login' | 'signup'
   
   // Top-Level navigation tabs: 'matchup', 'roster', 'players', 'standings', 'settings', 'manager'
-  const [currentTab, setCurrentTab] = useState('matchup'); 
+  // Start on the tab in the address, so a reload stays on its page. Starting on 'matchup' made the URL-sync effect
+  // write /matchup over the address before the path was parsed (a league is open at once, from localStorage).
+  const [currentTab, setCurrentTab] = useState(() => {
+    const tab = window.location.pathname.slice(1);
+    return VALID_TABS.includes(tab) ? tab : 'matchup';
+  });
   const [isAdminView, setIsAdminView] = useState(false);
   
   const [activeLeagueId, setActiveLeagueId] = useState(localStorage.getItem('pwhl_active_league') || null);
@@ -283,8 +291,7 @@ function App() {
     } else {
       setIsAdminView(false);
       const tabName = path.slice(1); // strip leading slash
-      const validTabs = ['matchup', 'roster', 'players', 'draft_room', ...LEAGUE_TABS, 'settings'];
-      if (validTabs.includes(tabName)) {
+      if (VALID_TABS.includes(tabName)) {
         setCurrentTab(tabName);
       } else {
         // Fallback/Default path
