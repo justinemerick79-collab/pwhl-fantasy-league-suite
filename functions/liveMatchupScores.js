@@ -61,6 +61,8 @@ async function updateLiveScoresForDate(db, dateStr, { calculateTeamWeekScore, ge
   }
 
   const seasonWeeks = new Map(); // seasonId → weeks
+  const positionCache = {};      // shared by every league in the run (lineup position check)
+  const seasonCache = {};
   const dayDocs = new Map();     // dateStr → daily_game_stats data | null
   const readDay = async (d) => {
     if (!dayDocs.has(d)) {
@@ -112,7 +114,7 @@ async function updateLiveScoresForDate(db, dateStr, { calculateTeamWeekScore, ge
         dailyPointsCache[d] = pointsForLeague(await readDay(d), leagueId);
       }
       const lineupCache = {};
-      const opts = { dailyPointsCache, lineupCache };
+      const opts = { dailyPointsCache, lineupCache, positionCache, seasonCache };
       const [home, away] = await Promise.all([
         calculateTeamWeekScore(leagueId, m.homeTeamId, startDate, endDate, opts),
         calculateTeamWeekScore(leagueId, m.awayTeamId, startDate, endDate, opts),

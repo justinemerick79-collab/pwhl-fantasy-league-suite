@@ -211,6 +211,11 @@ parity run over 10 real games showed 0 differences). Server game days are **Paci
   min). Completed matchups and unchanged scores are not written. Home cards read it. The Matchup screen's own sum is
   `src/services/matchupScore.js` (browser copy: the day's lineup, else the last saved one, else the default lineup —
   keep in step); `test-live-scores.js` checks server, settlement and screen give the same score.
+- **A player scores only in a slot of her own position** (F1… forward, D1… defence, G1… goalie):
+  `dailyGameStats.eligibleLineup` in settlement and live scores, the same check in `matchupScore.js`. The lineup
+  screen keeps positions right, but `daily_lineups` is written by the browser and `firestore.rules` can't check
+  positions (one read per player; the rule's read limit is ~10). A player with no position data still counts.
+  Before 2026-12-02 settlement counted any player in any slot, so a hand-made write could start two goalies.
 - `pwhl_game_summaries` is written only when a game becomes official — that write fires the heavy
   `onGameSummaryWritten` season-totals rebuild, which must not run every 5 minutes.
 - Day status in `daily_game_stats/{date}`: `live` / `final` / `official`. The old `preliminary` value is gone.

@@ -4,8 +4,8 @@
 //
 // Per day: the day's saved lineup, else the most recent earlier saved lineup (as the server), else a default
 // lineup from the team's active players by position. Only active-lineup slots score.
-// One difference is deliberate and known: the browser skips a player sitting in a slot of the wrong position;
-// the server counts it. Lineup saves (moveRosterPlayer) keep positions valid, so real lineups score the same.
+// A player scores only in a slot of her own position (F/D/G), on both sides (server: dailyGameStats.eligibleLineup);
+// a player with no position data still counts.
 
 /** The lineup that counts on `day`: that day's saved lineup, else the latest saved before it, else null. */
 export function lineupForDay(lineups = {}, day) {

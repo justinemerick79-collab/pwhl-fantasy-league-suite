@@ -7,7 +7,7 @@
  *   3. the Matchup screen's rule (src/services/matchupScore.js#teamScoreForDates),
  * plus a hand-computed expected value. Covers: a lineup saved on day 1 only (later days use it), a team with no
  * saved lineup (default lineup by position), a per-league points override, a day with no points doc, a completed
- * matchup left alone, a two-week playoff round, no rewrite when nothing changed, and the week-end cap.
+ * matchup left alone, a goalie in a forward slot (does not score), a two-week playoff round, no rewrite when nothing changed, and the week-end cap.
  * Writes only to the emulator (dates in 2031) and removes what it wrote.
  *
  *   firebase emulators:exec --only firestore,auth "npx tsx test-live-scores.js"
@@ -42,10 +42,11 @@ const weeks = [
 ];
 const noonPacific = (day) => pacificMidnightMs(day) + 12 * 3600000;
 
-const positions = { f1: "F", f2: "F", d1: "D", g1: "G", f3: "F", f4: "F", d2: "D", g2: "G", f5: "F" };
-const lineupA = { date: D1, activeLineup: { F1: "f1", F2: "f2", D1: "d1", G1: "g1" }, bench: ["f3"] };
-const day1 = { f1: 2, f2: 1.5, d1: 1, g1: 3, f3: 10, f4: 2, d2: 0.5, g2: -1, f5: 1 };
-const day2Override = { f1: 1, g1: 2, f4: 3 };
+const positions = { f1: "F", f2: "F", d1: "D", g1: "G", f3: "F", f4: "F", d2: "D", g2: "G", f5: "F", g3: "G" };
+// g3 is a goalie placed in a forward slot (a hand-made write): she must not score anywhere.
+const lineupA = { date: D1, activeLineup: { F1: "f1", F2: "f2", F3: "g3", D1: "d1", G1: "g1" }, bench: ["f3"] };
+const day1 = { f1: 2, f2: 1.5, d1: 1, g1: 3, f3: 10, f4: 2, d2: 0.5, g2: -1, f5: 1, g3: 4 };
+const day2Override = { f1: 1, g1: 2, f4: 3, g3: 4 };
 const pp = (m) => Object.fromEntries(Object.entries(m).map(([k, v]) => [k, { fantasyPoints: v }]));
 
 const leagueRef = db.collection("fantasy_leagues").doc(L);
@@ -73,7 +74,7 @@ try {
   }
   await leagueRef.set({ name: "Live test", status: "active", season_id: SEASON, currentWeek: 1, members: [] });
   const teams = {
-    A: { activePlayers: ["f1", "f2", "d1", "g1"], benchPlayers: ["f3"] },
+    A: { activePlayers: ["f1", "f2", "d1", "g1", "g3"], benchPlayers: ["f3"] },
     B: { activePlayers: ["f4", "d2", "g2", "f5"] },
     C: { activePlayers: ["f1"] }, D: { activePlayers: ["f4"] },
     E: { activePlayers: ["f1"] }, F: { activePlayers: ["f4"] },
@@ -96,7 +97,7 @@ try {
   const m1 = (await leagueRef.collection("matchups").doc("m1").get()).data();
   const expectedA = (2 + 1.5 + 1 + 3) + (1 + 2); // day 1 lineup, reused on day 2; day 3 has no points
   const expectedB = (2 + 0.5 - 1 + 1) + 3;      // default lineup from activePlayers by position
-  check(m1.liveScore && near(m1.liveScore.home, expectedA), `home live score ${m1.liveScore?.home} = ${expectedA} (lineup reused, league override)`);
+  check(m1.liveScore && near(m1.liveScore.home, expectedA), `home live score ${m1.liveScore?.home} = ${expectedA} (lineup reused, league override, goalie in a forward slot skipped)`);
   check(m1.liveScore && near(m1.liveScore.away, expectedB), `away live score ${m1.liveScore?.away} = ${expectedB} (default lineup)`);
   check(m1.liveScore?.through === D3, `counts through the league's today (${m1.liveScore?.through})`);
 

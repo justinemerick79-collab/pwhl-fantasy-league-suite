@@ -452,6 +452,52 @@ async function readDailyPoints(dateStr, leagueId = null) {
 }
 
 /**
+ * Position of a player for lineup checks: the league season's `<season>_<player>` doc, then any season's doc by
+ * player_id, then the built-in "pwhl_N" scouting pool ranges (as rosterActions.resolvePosition). null = no doc
+ * anywhere. Cached in `cache` ("season|player" → position).
+ */
+async function lineupPosition(seasonId, playerId, cache) {
+  const key = `${seasonId}|${playerId}`;
+  if (key in cache) return cache[key];
+  const bareId = String(playerId);
+  let pos = null;
+  if (seasonId) {
+    const snap = await getDb().collection("pwhl_players").doc(`${seasonId}_${bareId}`).get();
+    if (snap.exists) pos = normalizePosition(snap.data().position || snap.data().pos);
+  }
+  if (!pos) {
+    const ids = /^\d+$/.test(bareId) ? [bareId, Number(bareId)] : [bareId];
+    const any = await getDb().collection("pwhl_players").where("player_id", "in", ids).limit(1).get();
+    if (!any.empty) pos = normalizePosition(any.docs[0].data().position || any.docs[0].data().pos);
+  }
+  if (!pos) {
+    const scout = /^pwhl_(\d+)$/.exec(bareId);
+    if (scout) {
+      const n = Number(scout[1]);
+      pos = n >= 12 && n <= 14 ? "G" : n >= 8 && n <= 11 ? "D" : "F";
+    }
+  }
+  cache[key] = pos;
+  return pos;
+}
+
+/**
+ * The slots of a lineup that may score: a player counts only in a slot of her own position (F1… forward, D1…
+ * defence, G1… goalie). A player with no doc anywhere still counts, as on the Matchup screen
+ * (src/services/matchupScore.js). The lineup screen keeps positions right, but daily_lineups is written by the
+ * browser and firestore.rules cannot check positions, so a hand-made write could put a goalie in a forward slot.
+ */
+async function eligibleLineup(seasonId, activeLineup, cache) {
+  const out = {};
+  for (const [slot, playerId] of Object.entries(activeLineup || {})) {
+    if (!playerId) continue;
+    const pos = await lineupPosition(seasonId, playerId, cache);
+    if (pos === null || String(slot).toUpperCase().startsWith(pos)) out[slot] = playerId;
+  }
+  return out;
+}
+
+/**
  * Calculates the total matchup score for a team over a range of dates.
  * Uses daily_game_stats for points and daily_lineups for roster context.
  * 
@@ -467,6 +513,14 @@ async function readDailyPoints(dateStr, leagueId = null) {
 async function calculateTeamWeekScore(leagueId, teamId, startDate, endDate, options = {}) {
   const dailyPointsCache = options.dailyPointsCache || {};
   const lineupCache = options.lineupCache || {};
+  const positionCache = options.positionCache || {};
+  const seasonCache = options.seasonCache || {};
+  if (!(leagueId in seasonCache)) {
+    const leagueDoc = await getDb().collection("fantasy_leagues").doc(leagueId).get();
+    const sid = leagueDoc.exists ? leagueDoc.data().season_id : null;
+    seasonCache[leagueId] = sid != null ? String(sid) : null;
+  }
+  const seasonId = seasonCache[leagueId];
 
   let totalScore = 0.0;
   const dailyBreakdown = {}; // dateStr -> dayScore
@@ -486,7 +540,8 @@ async function calculateTeamWeekScore(leagueId, teamId, startDate, endDate, opti
     if (!lineupCache[cacheKey]) {
       lineupCache[cacheKey] = await getTeamActiveLineup(leagueId, teamId, dateStr);
     }
-    const activeLineup = lineupCache[cacheKey];
+    // Only players in a slot of their own position score.
+    const activeLineup = await eligibleLineup(seasonId, lineupCache[cacheKey], positionCache);
 
     // 3. Sum points for active players only
     let dayScore = 0.0;
@@ -607,6 +662,7 @@ async function getTeamActiveLineup(leagueId, teamId, dateStr) {
 }
 
 module.exports = {
+  eligibleLineup,
   snapshotDailyGameStats,
   getLockedPlayerIds,
   readDailyPoints,

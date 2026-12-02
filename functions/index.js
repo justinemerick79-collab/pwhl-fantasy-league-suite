@@ -2375,13 +2375,15 @@ async function finalizeLeagueWeek(leagueId, weekInfo) {
   // Calculate scores for each team using daily_game_stats
   const dailyPointsCache = {};
   const lineupCache = {};
+  const positionCache = {}; // "season|player" → position, for the lineup position check
+  const seasonCache = {};
   const teamScores = {};
 
   for (const team of teams) {
     const result = await calculateTeamWeekScore(
       leagueId, team.id,
       new Date(weekInfo.start), new Date(weekInfo.end),
-      { dailyPointsCache, lineupCache }
+      { dailyPointsCache, lineupCache, positionCache, seasonCache }
     );
     teamScores[team.id] = result.totalScore;
   }
@@ -2414,8 +2416,8 @@ async function finalizeLeagueWeek(leagueId, weekInfo) {
       let awayScore = teamScores[matchup.awayTeamId] || 0.0;
       if (matchup.roundStart && new Date(matchup.roundStart) < new Date(weekInfo.start)) {
         const range = [new Date(matchup.roundStart), new Date(weekInfo.end)];
-        homeScore = (await calculateTeamWeekScore(leagueId, matchup.homeTeamId, ...range, { dailyPointsCache, lineupCache })).totalScore;
-        awayScore = (await calculateTeamWeekScore(leagueId, matchup.awayTeamId, ...range, { dailyPointsCache, lineupCache })).totalScore;
+        homeScore = (await calculateTeamWeekScore(leagueId, matchup.homeTeamId, ...range, { dailyPointsCache, lineupCache, positionCache, seasonCache })).totalScore;
+        awayScore = (await calculateTeamWeekScore(leagueId, matchup.awayTeamId, ...range, { dailyPointsCache, lineupCache, positionCache, seasonCache })).totalScore;
       }
       txBatch.update(mDoc.ref, {
         homeScore, awayScore,
@@ -2839,13 +2841,15 @@ exports.onLeagueSimulatedDateWritten = onDocumentWritten({
 
     const dailyPointsCache = {};
     const lineupCache = {};
+    const positionCache = {};
+    const seasonCache = {};
     const teamScores = {};
 
     for (const team of teams) {
       const result = await calculateTeamWeekScore(
         leagueId, team.id,
         new Date(liveWeekInfo.start), newDate,
-        { dailyPointsCache, lineupCache }
+        { dailyPointsCache, lineupCache, positionCache, seasonCache }
       );
       teamScores[team.id] = result.totalScore;
     }
