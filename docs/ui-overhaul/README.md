@@ -136,12 +136,12 @@ Found during the audit. These give managers wrong information or break flows, wh
 
 ### 6 · Draft room (L) — the first peak; needed before beta leagues draft — [#78](https://github.com/justinemerick79-collab/pwhl-fantasy-league-suite/issues/78)
 
-- [ ] Player list first on mobile; `PlayerRow` card density with Draft in reach; no 1100 px table — DR-01, DR-02, DR-10
-- [ ] `OnTheClockBanner` (Ink, Volt timer, "You're up" / "{Team} is picking", sticky Draft bar, auto-pick warning) — DR-03, DR-04, DR-05
-- [ ] `RosterNeeds`, `PickConfirmation`, auto-pick toast — DR-11, DR-13
-- [ ] Reuse the shared player card; delete team-colour gradients — DR-14, DR-15
-- [ ] Recap with "Set lineup" — DR-18, DR-19; commissioner force-pick behind ConfirmSheet — DR-20
-- [ ] Tokens/copy/alerts — DR-07–DR-09, DR-16, DR-17, DR-21–DR-25
+- [x] Player list first on mobile; `PlayerRow` card density with Draft in reach; no 1100 px table — DR-01, DR-02, DR-10
+- [x] `OnTheClockBanner` (Ink, Volt timer, "You're up" / "{Team} is picking", sticky Draft bar, auto-pick warning) — DR-03, DR-04, DR-05
+- [x] `RosterNeeds`, pick toast + vibration, auto-pick toast — DR-11, DR-13 (a scale-in `PickConfirmation` moment is not built)
+- [x] Reuse the shared player card; delete team-colour gradients — DR-14, DR-15
+- [x] Recap with "Set lineup" — DR-18, DR-19; commissioner force-pick behind ConfirmSheet — DR-20
+- [x] Tokens/copy/alerts — DR-07–DR-09, DR-16, DR-17, DR-21–DR-25
 - [ ] Draft **queue** (DR-12) is a new feature: needs a PRD and server support — not in this overhaul
 
 ### 7 · Players (M) — [#79](https://github.com/justinemerick79-collab/pwhl-fantasy-league-suite/issues/79)

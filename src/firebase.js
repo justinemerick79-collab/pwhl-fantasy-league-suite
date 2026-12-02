@@ -1,6 +1,6 @@
 import { initializeApp } from "firebase/app";
-import { getFirestore } from "firebase/firestore";
-import { getAuth } from "firebase/auth";
+import { getFirestore, connectFirestoreEmulator } from "firebase/firestore";
+import { getAuth, connectAuthEmulator } from "firebase/auth";
 import { getStorage } from "firebase/storage";
 import { getFunctions, connectFunctionsEmulator } from "firebase/functions";
 
@@ -26,7 +26,21 @@ export const functions = getFunctions(app);
 // Connect to Local Functions Emulator when running on localhost AND 'useEmulator' is set in query params or localStorage.
 // Otherwise, call deployed production functions to match the database configuration.
 if (typeof window !== 'undefined' && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')) {
-  const useEmulator = window.location.search.includes('useEmulator') || localStorage.getItem('useEmulator') === 'true';
+  // Full local emulator mode (dev only): `?emulator` connects Auth, Firestore and Functions to the local
+  // emulators, so screens can be checked signed in against seeded data (scripts/seedDevLeague.js) without
+  // touching production. It persists in localStorage until `?emulator=off`.
+  const params = new URLSearchParams(window.location.search);
+  if (params.get('emulator') === 'off') localStorage.removeItem('devEmulator');
+  else if (params.has('emulator')) localStorage.setItem('devEmulator', 'true');
+  const fullEmulator = localStorage.getItem('devEmulator') === 'true';
+  if (fullEmulator) {
+    console.log("🔌 Using the local Auth, Firestore and Functions emulators (?emulator=off to leave).");
+    connectAuthEmulator(auth, "http://127.0.0.1:9099", { disableWarnings: true });
+    connectFirestoreEmulator(db, "127.0.0.1", 8080);
+    connectFunctionsEmulator(functions, "127.0.0.1", 5001);
+  }
+
+  const useEmulator = !fullEmulator && (window.location.search.includes('useEmulator') || localStorage.getItem('useEmulator') === 'true');
   if (useEmulator) {
     console.log("🔌 Connecting to Local Functions Emulator...");
     connectFunctionsEmulator(functions, "127.0.0.1", 5001);
