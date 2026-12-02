@@ -1,60 +1,84 @@
-import { ChevronRight, Plus } from 'lucide-react';
-import { StatusPill } from '../ui/StatusPill';
+import { useState } from 'react';
+import { Plus } from 'lucide-react';
 import { ErrorState, Skeleton } from '../ui/States';
-import { getLeagueStage, leagueStageLine } from '../../services/leagueStage';
+import LeagueCard from './LeagueCard';
 
 // Home, at the base URL (CEO, 2026-12-02). Every manager lands here after login.
-// Step 1 of the Home plan: one row per league and "Join or start a league". The league cards (score, draft,
-// bye week…) and News come in later steps.
+// One card per league, side by side: swipe on a phone (scroll-snap, the next card peeks in), dots show where you
+// are. Order: a live draft first, then the league opened last, then the rest. A small "Join or start a league"
+// card comes last; with no league it is the only card, full width. News comes in a later step.
 
-const CARD = 'w-full min-h-[64px] flex items-center gap-3 px-4 py-3 rounded-xl border bg-white text-left cursor-pointer';
+const JOIN_CLASS = `rounded-xl border border-dashed border-slate-300 bg-white text-[var(--brand-primary-hover)] font-semibold
+  flex flex-col items-center justify-center gap-2 text-center px-4 hover:bg-[var(--bg-surface-alt)] cursor-pointer`;
 
-export default function Home({ leagues, loading, error, onRetry, activeLeagueId, now, onOpenLeague, onJoinOrCreate }) {
+function orderLeagues(leagues, activeLeagueId) {
+  const rank = (l) => (l.status === 'drafting' ? 0 : l.id === activeLeagueId ? 1 : 2);
+  return leagues.map((l, i) => ({ l, i })).sort((a, b) => rank(a.l) - rank(b.l) || a.i - b.i).map(x => x.l);
+}
+
+export default function Home({ leagues, loading, error, onRetry, activeLeagueId, uid, now, onOpenLeague, onJoinOrCreate }) {
+  const [index, setIndex] = useState(0);
+  // Order fixed at first render of a list (by id), so the cards don't jump when the active league changes.
+  const [orderFor, setOrderFor] = useState({ ids: '', order: [] });
+  const ids = leagues.map(l => l.id).sort().join(',');
+  let order = orderFor.order;
+  if (orderFor.ids !== ids) {
+    order = orderLeagues(leagues, activeLeagueId).map(l => l.id);
+    setOrderFor({ ids, order });
+  }
+  const byId = new Map(leagues.map(l => [l.id, l]));
+  const ordered = order.map(id => byId.get(id)).filter(Boolean);
+
   if (loading && leagues.length === 0) {
     return (
       <div className="flex flex-col gap-3" role="status" aria-label="Loading">
-        <Skeleton className="h-16 w-full" />
-        <Skeleton className="h-16 w-full" />
+        <Skeleton className="h-56 w-full" />
       </div>
     );
   }
   if (error && leagues.length === 0) return <ErrorState title="Couldn't load your leagues" onRetry={onRetry} />;
 
-  return (
-    <section aria-label="Your leagues" className="flex flex-col gap-3">
-      {leagues.map(l => {
-        const live = getLeagueStage(l, { now }) === 'drafting';
-        const line = live ? '' : leagueStageLine(l, { now });
-        return (
-          <button
-            key={l.id}
-            type="button"
-            onClick={() => onOpenLeague(l.id, l.name)}
-            aria-current={l.id === activeLeagueId ? 'true' : undefined}
-            className={`${CARD} border-[var(--border-primary)] hover:bg-[var(--bg-surface-alt)]`}
-          >
-            <span className="flex-1 min-w-0 flex flex-col items-start gap-1">
-              <span className="max-w-full truncate text-base font-semibold text-[var(--text-primary)]">{l.name}</span>
-              {live ? (
-                <StatusPill tone="live">Draft live</StatusPill>
-              ) : line ? (
-                <span className="max-w-full truncate text-sm text-[var(--text-secondary)]">{line}</span>
-              ) : null}
-            </span>
-            <ChevronRight className="w-5 h-5 shrink-0 text-slate-400" aria-hidden="true" />
-          </button>
-        );
-      })}
-
-      <button
-        type="button"
-        onClick={onJoinOrCreate}
-        className={`${CARD} border-dashed border-slate-300 justify-center text-[var(--brand-primary-hover)] font-semibold
-          hover:bg-[var(--bg-surface-alt)] ${leagues.length === 0 ? 'min-h-[120px] flex-col' : ''}`}
-      >
-        <Plus className="w-5 h-5" aria-hidden="true" />
+  if (ordered.length === 0) {
+    return (
+      <button type="button" onClick={onJoinOrCreate} className={`${JOIN_CLASS} w-full min-h-[160px] text-base`}>
+        <Plus className="w-6 h-6" aria-hidden="true" />
         Join or start a league
       </button>
+    );
+  }
+
+  const onScroll = (e) => {
+    const el = e.currentTarget;
+    const first = el.firstElementChild;
+    if (!first) return;
+    const step = first.getBoundingClientRect().width + 12; // card + gap-3
+    setIndex(Math.min(ordered.length - 1, Math.round(el.scrollLeft / step)));
+  };
+
+  return (
+    <section aria-label="Your leagues" className="flex flex-col gap-2">
+      <div
+        onScroll={onScroll}
+        className="relative -mx-4 px-4 flex gap-3 overflow-x-auto snap-x snap-mandatory scroll-px-4 pb-1
+          [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+      >
+        {ordered.map(l => (
+          <div key={l.id} className={`snap-start shrink-0 ${ordered.length > 1 ? 'w-[calc(100%-2.5rem)] md:w-[22rem]' : 'w-[calc(100%-7rem)] md:w-[22rem]'}`}>
+            <LeagueCard league={l} uid={uid} now={now} onOpen={onOpenLeague} />
+          </div>
+        ))}
+        <button type="button" onClick={onJoinOrCreate} className={`${JOIN_CLASS} snap-start shrink-0 w-28 text-sm`}>
+          <Plus className="w-5 h-5" aria-hidden="true" />
+          Join or start a league
+        </button>
+      </div>
+      {ordered.length > 1 && (
+        <div className="flex justify-center gap-1.5" aria-hidden="true">
+          {ordered.map((l, i) => (
+            <span key={l.id} className={`w-1.5 h-1.5 rounded-full ${i === index ? 'bg-[var(--text-primary)]' : 'bg-slate-300'}`} />
+          ))}
+        </div>
+      )}
     </section>
   );
 }

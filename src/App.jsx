@@ -453,10 +453,10 @@ function App() {
     setCurrentTab(HOME_TAB);
   };
 
-  // A league chosen on Home opens on its first tab (Draft home before the draft, Matchup after).
-  const handleOpenLeagueFromHome = (id, name) => {
+  // A link on a Home card makes its league active and opens the page (Matchup, Roster, the draft room…).
+  const handleOpenLeagueFromHome = (id, name, tab = 'matchup') => {
     handleSetActiveLeague(id, name);
-    setCurrentTab('matchup');
+    setCurrentTab(tab);
   };
 
   // Active league doc: the live listener's copy for this league, else the list read's copy until it lands.
@@ -569,6 +569,7 @@ function App() {
             error={leaguesError}
             onRetry={fetchUserLeagues}
             activeLeagueId={activeLeagueId}
+            uid={currentUser?.uid}
             now={getSimulatedDate()}
             onOpenLeague={handleOpenLeagueFromHome}
             onJoinOrCreate={() => setShowGetStarted(true)}
