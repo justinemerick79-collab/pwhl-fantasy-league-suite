@@ -6,8 +6,12 @@ import { useTimeTravel } from '../contexts/TimeTravelContext';
 import { useAuth } from '../contexts/AuthContext';
 import { fetchPlayerGameHistory, normalizePosition } from '../services/pwhlService';
 import { fetchAggregatedStats } from '../services/statsEngine';
+import { Button } from './ui/Button';
 
-export default function PlayerCardModal({ player: initialPlayer, playerId, onClose, onProposeTrade }) {
+// `primaryAction` (optional): { label, onClick, disabled, disabledReason, loading } — one full-width
+// primary button at the bottom of the card, in place of Close (the draft room passes "Draft {name}").
+// When disabled, `disabledReason` (e.g. "F full") is shown as the button text.
+export default function PlayerCardModal({ player: initialPlayer, playerId, onClose, onProposeTrade, primaryAction }) {
   const pId = playerId || initialPlayer?.id || initialPlayer?.player_id;
 
   const { activeSeasonId, activeLeagueId, getSimulatedDate } = useTimeTravel();
@@ -561,14 +565,29 @@ export default function PlayerCardModal({ player: initialPlayer, playerId, onClo
         </div>
 
         {/* Modal Bottom Actions */}
-        <div className="bg-slate-50 px-6 py-4 flex justify-end gap-3 border-t border-slate-100 shrink-0">
-          <button 
-            onClick={onClose}
-            className="px-5 py-2 bg-white hover:bg-slate-50 border border-slate-200 rounded-lg text-xs font-semibold text-slate-600 transition-colors cursor-pointer"
-          >
-            Close
-          </button>
-        </div>
+        {primaryAction ? (
+          <div className="bg-white px-4 py-3 border-t border-slate-100 shrink-0 pb-[calc(0.75rem+env(safe-area-inset-bottom))]">
+            <Button
+              variant="primary"
+              size="lg"
+              fullWidth
+              onClick={primaryAction.onClick}
+              disabled={primaryAction.disabled}
+              loading={primaryAction.loading}
+            >
+              {primaryAction.disabled && primaryAction.disabledReason ? primaryAction.disabledReason : primaryAction.label}
+            </Button>
+          </div>
+        ) : (
+          <div className="bg-slate-50 px-6 py-4 flex justify-end gap-3 border-t border-slate-100 shrink-0">
+            <button 
+              onClick={onClose}
+              className="px-5 py-2 bg-white hover:bg-slate-50 border border-slate-200 rounded-lg text-xs font-semibold text-slate-600 transition-colors cursor-pointer"
+            >
+              Close
+            </button>
+          </div>
+        )}
       </div>
     </div>
   );

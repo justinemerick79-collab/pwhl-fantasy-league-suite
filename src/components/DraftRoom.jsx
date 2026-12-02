@@ -1,5 +1,4 @@
 import { useState, useEffect, useRef, useCallback} from 'react';
-import { Timer, Zap } from 'lucide-react';
 import { db } from '../firebase.js';
 import { 
   doc, 
@@ -14,19 +13,44 @@ import {
 import { useAuth } from '../contexts/AuthContext';
 import { useTimeTravel } from '../contexts/TimeTravelContext';
 import { useData } from '../contexts/DataContext';
-import { useToast } from '../contexts/FeedbackContext';
+import { useConfirm, useToast } from '../contexts/FeedbackContext';
 import { userErrorMessage } from '../services/userErrors';
 import { initializeDraft, submitDraftPick, toggleAutoDraftStatus } from '../services/leagueService';
 import { fetchDraftEligiblePlayers } from '../services/pwhlService';
-import PwhlTeamLabel from './PwhlTeamLabel';
+import PlayerCardModal from './PlayerCardModal';
+import { Button } from './ui/Button';
+import { SearchField, SegmentedControl } from './ui/Form';
+import { PlayerRow } from './ui/PlayerRow';
+import { TeamAvatar } from './ui/TeamAvatar';
+import { Countdown } from './ui/Countdown';
+import { EmptyState, ErrorState, Skeleton, SkeletonRows } from './ui/States';
+import { inputClass } from './ui/styles';
+import OnTheClockBanner from './draft/OnTheClockBanner';
+import RosterNeeds from './draft/RosterNeeds';
+import DraftOrderList from './draft/DraftOrderList';
+import PickList from './draft/PickList';
+import {
+  draftBlockReason,
+  draftEligibility,
+  formatDraftTime,
+  picksUntilTurn,
+  rosterNeeds,
+  useIsWide,
+} from './draft/draftRules';
 import { projectedPoints } from '../services/scoring';
 import { leagueMemberIds } from '../services/leagueStatus.js';
+
+// Players shown before "Show more", and picks shown before "Show all".
+const PAGE_SIZE = 50;
+const PICKS_SHOWN = 20;
 
 export default function DraftRoom({ activeLeagueId, setCurrentTab }) {
   const { currentUser } = useAuth();
   const { activeSeasonId, getSimulatedDate, simulationState } = useTimeTravel();
   const { seasons, seasonsLoading } = useData();
   const toast = useToast();
+  const confirm = useConfirm();
+  const isWide = useIsWide();
 
   const [leagueData, setLeagueData] = useState(null);
   const [teams, setTeams] = useState([]);
@@ -50,8 +74,12 @@ export default function DraftRoom({ activeLeagueId, setCurrentTab }) {
   const [selectedCardPlayer, setSelectedCardPlayer] = useState(null);
   const [prevSeasonId, setPrevSeasonId] = useState(null);
 
-  // Tabs within Draft Room: 'lobby' | 'rosters'
-  const [subTab, setSubTab] = useState('lobby'); 
+  // Views. Phones: one of Players · Order · Roster · Picks. From 768 px the player list is always
+  // shown and `sideView` picks the right-hand column (Order · Roster · Picks).
+  const [view, setView] = useState('players');
+  const [sideView, setSideView] = useState('order');
+  const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
+  const [showAllPicks, setShowAllPicks] = useState(false);
   const [selectedRosterUserId, setSelectedRosterUserId] = useState(null);
   const [selectedRecapTab, setSelectedRecapTab] = useState('round'); // 'round' | 'team'
 
@@ -69,6 +97,10 @@ export default function DraftRoom({ activeLeagueId, setCurrentTab }) {
   const leagueDataRef = useRef(null);
   const isSubmittingRef = useRef(false);
   const pwhlTeamsRef = useRef({});
+  // Display only: the player id of this manager's own pick in flight, and the picks already seen,
+  // so a new pick for this manager that she did not make is announced as an auto-pick.
+  const manualPickIdRef = useRef(null);
+  const seenPicksRef = useRef(null);
 
   useEffect(() => {
     draftStateRef.current = draftState;
@@ -78,18 +110,23 @@ export default function DraftRoom({ activeLeagueId, setCurrentTab }) {
     pwhlTeamsRef.current = pwhlTeams;
   }, [draftState, allPlayers, leagueData, isSubmitting, pwhlTeams]);
 
-  // Team branding helper for player card modal
-  const getTeamBranding = (teamCode) => {
-    const brands = {
-      BOS: { gradient: 'from-green-800 to-green-950', border: 'border-green-500', glow: 'shadow-green-500/20' },
-      MIN: { gradient: 'from-purple-800 to-purple-950', border: 'border-purple-500', glow: 'shadow-purple-500/20' },
-      MTL: { gradient: 'from-red-800 to-red-950', border: 'border-red-500', glow: 'shadow-red-500/20' },
-      NY:  { gradient: 'from-sky-800 to-sky-950', border: 'border-sky-500', glow: 'shadow-sky-500/20' },
-      OTT: { gradient: 'from-red-700 to-gray-900', border: 'border-red-400', glow: 'shadow-red-400/20' },
-      TOR: { gradient: 'from-blue-800 to-blue-950', border: 'border-blue-500', glow: 'shadow-blue-500/20' },
-    };
-    return brands[teamCode] || { gradient: 'from-gray-700 to-gray-900', border: 'border-gray-500', glow: 'shadow-gray-500/20' };
-  };
+
+  // "Auto-picked {name} for you": a new pick for this manager that is not her own manual pick
+  // (timer ran out, auto-pick on, or a commissioner force pick). Reads only data already loaded.
+  useEffect(() => {
+    const list = draftState?.picks;
+    if (!list) return;
+    const prev = seenPicksRef.current;
+    seenPicksRef.current = { leagueId: activeLeagueId, count: list.length };
+    if (!prev || prev.leagueId !== activeLeagueId || list.length <= prev.count) return;
+    list.slice(prev.count).forEach(pick => {
+      if (pick.userId !== currentUser?.uid) return;
+      if (pick.playerId === manualPickIdRef.current) return;
+      const p = allPlayersRef.current.find(x => x.id === pick.playerId);
+      toast(`Auto-picked ${p?.name || `Player ${pick.playerId}`} for you`, { tone: 'info' });
+    });
+  }, [draftState?.picks, activeLeagueId, currentUser?.uid, toast]);
+
 
   // 1. Fetch PWHL Player Universe using centralized service (fixes team resolution)
   useEffect(() => {
@@ -456,8 +493,11 @@ export default function DraftRoom({ activeLeagueId, setCurrentTab }) {
     }
     
     setIsSubmitting(true);
+    manualPickIdRef.current = playerId;
     try {
       await submitDraftPick(activeLeagueId, currentUser.uid, playerId);
+      toast(`You drafted ${player?.name || `Player ${playerId}`}`);
+      navigator.vibrate?.(15);
     } catch (err) {
       console.error(err);
       toast(userErrorMessage(err, 'Pick failed. Try again.'), { tone: 'error' });
@@ -485,30 +525,25 @@ export default function DraftRoom({ activeLeagueId, setCurrentTab }) {
     }
   };
 
+
   if (loadError) {
     return (
-      <div className="min-h-[80dvh] flex flex-col items-center justify-center gap-3 select-none">
-        <p className="text-sm font-semibold text-gray-700">Couldn't load the draft</p>
-        <button
-          onClick={() => {
-            setLoadError(false);
-            setLoading(true);
-            setLoadAttempt(n => n + 1);
-          }}
-          className="px-4 py-2 text-sm font-semibold text-white bg-indigo-600 hover:bg-indigo-500 rounded-xl active:scale-95 transition-all"
-        >
-          Retry
-        </button>
-      </div>
+      <ErrorState
+        title="Couldn't load the draft"
+        onRetry={() => {
+          setLoadError(false);
+          setLoading(true);
+          setLoadAttempt(n => n + 1);
+        }}
+      />
     );
   }
 
   if (loading || playersLoading) {
     return (
-      <div className="min-h-[80dvh] flex items-center justify-center select-none">
-        <div className="text-xs font-black tracking-widest text-gray-400 uppercase animate-pulse">
-          Connecting to Arena Draft Feed...
-        </div>
+      <div className="flex flex-col gap-3 py-2">
+        <Skeleton className="h-24 w-full" />
+        <SkeletonRows count={8} />
       </div>
     );
   }
@@ -593,64 +628,108 @@ export default function DraftRoom({ activeLeagueId, setCurrentTab }) {
 
   const isDraftActiveOrCompleted = draftState && (draftState.status === 'active' || draftState.status === 'completed');
 
+  // ── Display values (render only; nothing below changes how the draft works) ──
+  const myRosterIds = activeRosters[currentUser?.uid] || [];
+  const draftStarted = draftState?.status === 'active';
+  const autoPickOn = draftState?.autoDraftUsers?.[currentUser?.uid] === true;
+
+  const handleToggleAutoDraft = async () => {
+    const currentStatus = draftState?.autoDraftUsers?.[currentUser?.uid] === true;
+    await toggleAutoDraftStatus(activeLeagueId, currentUser?.uid, !currentStatus);
+  };
+
+  // Commissioner force pick, behind a confirm sheet. The pick itself is handleLMForceAutoPick, unchanged.
+  const handleForcePickTap = async () => {
+    const team = getTeamName(currentTeamId);
+    const ok = await confirm({ title: `Auto-pick for ${team}?`, confirmLabel: 'Auto-pick' });
+    if (!ok) return;
+    handleLMForceAutoPick();
+  };
+
+  const openCard = (player) => setSelectedCardPlayer(player);
+
+  // The shared player card. "Draft {name}" only when it is the manager's pick.
+  let cardAction;
+  if (selectedCardPlayer && isMyTurn && draftStarted && !draftedSet.has(selectedCardPlayer.id)) {
+    const card = selectedCardPlayer;
+    const reason = draftBlockReason(card.pos, draftEligibility(card.pos, myRosterIds, allPlayers, leagueData?.rosterSettings), true);
+    cardAction = {
+      label: `Draft ${card.name}`,
+      onClick: () => {
+        handleSelectPlayer(card.id);
+        setSelectedCardPlayer(null);
+      },
+      disabled: !!reason,
+      disabledReason: reason,
+      loading: isSubmitting,
+    };
+  }
+  const cardModal = selectedCardPlayer && (
+    <PlayerCardModal
+      player={selectedCardPlayer}
+      onClose={() => setSelectedCardPlayer(null)}
+      primaryAction={cardAction}
+    />
+  );
+
+  // Pick rows for the recap and the Picks view.
+  const toPickRow = (pick, idx) => {
+    const player = processedPlayers.find(p => p.id === pick.playerId);
+    return {
+      key: `${pick.pickNumber}-${idx}`,
+      pickNumber: pick.pickNumber,
+      teamName: getTeamName(pick.userId),
+      playerName: player?.name || `Player ${pick.playerId}`,
+      pos: player?.pos || pick.position,
+      mine: pick.userId === currentUser?.uid,
+      player: player || { id: String(pick.playerId) },
+    };
+  };
+  const openPickRow = (row) => openCard(row.player);
+
+  const lastPickLabel = (uid) => {
+    const userPicks = picks.filter(p => p.userId === uid);
+    const lastPick = userPicks.length > 0 ? userPicks[userPicks.length - 1] : null;
+    const lastPlayer = lastPick ? allPlayers.find(p => p.id === lastPick.playerId) : null;
+    return lastPlayer ? `${lastPlayer.pos} · ${lastPlayer.name}` : null;
+  };
+
+  const sectionTitle = 'text-xs font-semibold text-[var(--text-secondary)]';
+  const panel = 'bg-white border border-[var(--border-primary)] rounded-xl';
+
   // Render pre-draft lobby countdown view
   if (!isDraftActiveOrCompleted && leagueData?.draftDate && getSimulatedDate().getTime() < new Date(leagueData.draftDate).getTime()) {
+    const lobbyOrder = leagueData.draftOrder || leagueData.members || [];
     return (
-      <div className="font-sans antialiased text-gray-800 select-none min-h-[70dvh] flex flex-col items-center justify-center text-center p-6 bg-white border border-gray-200 rounded-[32px] shadow-sm animate-scale-up">
-        <div className="w-full text-left mb-4">
-          <button 
-            onClick={() => setCurrentTab('matchup')}
-            className="text-xs font-black uppercase text-indigo-600 bg-indigo-50 border border-indigo-100 px-3 py-1.5 rounded-xl hover:bg-indigo-100/50 active:scale-95 transition-all flex items-center gap-1.5"
-          >
-            ← Back to Matchups
-          </button>
-        </div>
-        
-        <div className="w-20 h-20 rounded-3xl bg-indigo-500/10 border border-indigo-500/30 flex items-center justify-center text-4xl mb-6 shadow-inner animate-pulse">
-          <Timer className="w-10 h-10 text-indigo-400" />
-        </div>
-        
-        <h1 className="font-sports text-3xl font-black text-gray-900 tracking-tight">
-          Draft Lobby is Open!
-        </h1>
-        <p className="text-xs text-gray-400 font-semibold mt-2 max-w-md mx-auto">
-          The snake draft will commence automatically once the scheduled start time is reached.
-        </p>
-
-        {/* Countdown Ring */}
-        <div className="my-8 bg-gradient-to-r from-indigo-900 via-violet-950 to-indigo-900 text-white border-2 border-indigo-500 rounded-[32px] px-10 py-6 shadow-xl shadow-indigo-600/10 flex flex-col items-center min-w-[240px]">
-          <span className="text-4xl font-sports font-black leading-none text-white tracking-tight animate-pulse">
-            {lobbySecondsLeft}s
-          </span>
-          <span className="text-[9px] font-black uppercase tracking-widest mt-1.5 text-indigo-300">
-            Commencing In
-          </span>
+      <div className="max-w-md mx-auto flex flex-col gap-6 py-4">
+        <div className="flex flex-col items-center text-center gap-1">
+          <h1 className="font-sports text-2xl font-bold text-[var(--text-primary)]">Draft starts in</h1>
+          {/* Keyed on the lobby clock so a paused simulation clock also pauses the display. */}
+          <Countdown
+            key={lobbySecondsLeft}
+            target={new Date(leagueData.draftDate)}
+            now={getSimulatedDate()}
+            size="lg"
+            className="text-[var(--text-primary)] my-2"
+          />
+          <p className="text-sm font-medium text-[var(--text-secondary)]">{formatDraftTime(leagueData.draftDate)}</p>
         </div>
 
-        {/* Info panel */}
-        <div className="w-full max-w-sm border border-gray-100 rounded-2xl p-4 bg-gray-50/50 space-y-2 text-left">
-          <label className="text-[10px] font-black text-gray-400 uppercase tracking-widest block mb-2">Snake Draft Order</label>
-          {(leagueData.draftOrder || leagueData.members || []).map((uid, idx) => {
-            return (
-              <div key={uid} className="flex items-center justify-between bg-white border border-gray-100 p-2 rounded-xl shadow-sm">
-                <div className="flex items-center gap-2.5">
-                  <span className="w-5 h-5 rounded-md bg-indigo-50 border border-indigo-100 flex items-center justify-center text-[9px] font-black text-indigo-600">
-                    {idx + 1}
-                  </span>
-                  <span className="text-xs font-black text-gray-800">
-                    {getTeamName(uid)}
-                  </span>
-                </div>
-                <span className="text-[9px] font-bold text-gray-400 uppercase tracking-wider">
-                  {uid === leagueData.ownerId ? '👑 LM' : 'Member'}
-                </span>
-              </div>
-            );
-          })}
-        </div>
-        
+        <section className={`${panel} p-3`}>
+          <h2 className={`${sectionTitle} px-2 pb-1`}>Draft order</h2>
+          <DraftOrderList
+            order={lobbyOrder}
+            getTeamName={getTeamName}
+            currentUid={currentUser?.uid}
+            commissionerUid={leagueData.ownerId}
+          />
+        </section>
+
         {isLM && simulationState?.testModeActive && (
-          <button
+          <Button
+            variant="primary"
+            size="lg"
+            fullWidth
             onClick={async () => {
               try {
                 // Instantly start by setting draftDate to now
@@ -663,10 +742,9 @@ export default function DraftRoom({ activeLeagueId, setCurrentTab }) {
                 console.error("Failed to start draft instantly:", err);
               }
             }}
-            className="mt-6 px-6 py-3.5 bg-slate-900 hover:bg-slate-800 text-white text-xs font-black uppercase tracking-wider rounded-2xl active:scale-95 transition-all shadow-md"
           >
-            ⚡ Start Draft Instantly
-          </button>
+            Start now
+          </Button>
         )}
       </div>
     );
@@ -674,761 +752,380 @@ export default function DraftRoom({ activeLeagueId, setCurrentTab }) {
 
   // Render post-draft recap view
   if (draftState?.status === 'completed') {
-    return (
-      <div className="font-sans antialiased text-gray-800 select-none">
-        {/* Header */}
-        <div className="flex justify-between items-center mb-8">
-          <div>
-            <button 
-              onClick={() => setCurrentTab('matchup')}
-              className="text-xs font-black uppercase text-indigo-600 bg-indigo-50 border border-indigo-100 px-3 py-1.5 rounded-xl hover:bg-indigo-100/50 active:scale-95 transition-all mb-4 flex items-center gap-1.5"
-            >
-              ← Back to Matchups
-            </button>
-            <h1 className="font-sports text-3xl font-black text-gray-900 tracking-tight">
-              Draft Summary & Recap
-            </h1>
-            <p className="text-xs text-gray-400 font-semibold mt-1">Review the picks that structured this season's roster sheets.</p>
-          </div>
+    const rounds = [];
+    picks.forEach((pick, idx) => {
+      const r = pick.round || 1;
+      let group = rounds.find(g => g.round === r);
+      if (!group) {
+        group = { round: r, rows: [] };
+        rounds.push(group);
+      }
+      group.rows.push(toPickRow(pick, idx));
+    });
 
-          {/* Toggle Recap Mode */}
-          <div className="bg-gray-100 p-1.5 rounded-2xl border border-gray-200 flex gap-1.5">
-            <button
-              onClick={() => setSelectedRecapTab('round')}
-              className={`px-4 py-2 text-[10px] font-black uppercase tracking-wider rounded-xl transition-all ${selectedRecapTab === 'round' ? 'bg-white text-indigo-600 shadow-sm' : 'text-gray-400 hover:text-gray-600'}`}
-            >
-              Round Grid
-            </button>
-            <button
-              onClick={() => setSelectedRecapTab('team')}
-              className={`px-4 py-2 text-[10px] font-black uppercase tracking-wider rounded-xl transition-all ${selectedRecapTab === 'team' ? 'bg-white text-indigo-600 shadow-sm' : 'text-gray-400 hover:text-gray-600'}`}
-            >
-              By Team
-            </button>
-          </div>
+    return (
+      <div className="flex flex-col gap-4 pb-4">
+        <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3">
+          <h1 className="font-sports text-2xl font-bold text-[var(--text-primary)]">Draft results</h1>
+          <Button variant="primary" size="lg" className="w-full md:w-auto" onClick={() => setCurrentTab('roster')}>
+            Set lineup
+          </Button>
         </div>
 
-        {/* Recap: Round Grid */}
+        <SegmentedControl
+          fullWidth
+          label="Group picks"
+          value={selectedRecapTab}
+          onChange={setSelectedRecapTab}
+          options={[{ value: 'round', label: 'By round' }, { value: 'team', label: 'By team' }]}
+        />
+
         {selectedRecapTab === 'round' && (
-          <div className="bg-white border border-gray-200 rounded-[32px] p-6 shadow-sm overflow-hidden">
-            <div className="overflow-x-auto">
-              <table className="w-full border-collapse text-left text-xs font-semibold">
-                <thead>
-                  <tr className="border-b border-gray-100 text-[10px] uppercase font-black text-gray-400 tracking-widest">
-                    <th className="py-4 px-4">Pick</th>
-                    <th className="py-4 px-4">Round</th>
-                    <th className="py-4 px-4">Fantasy Team</th>
-                    <th className="py-4 px-4">Drafted Player</th>
-                    <th className="py-4 px-4">Pos</th>
-                    <th className="py-4 px-4">PWHL Team</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-gray-100">
-                  {picks.map((pick, idx) => {
-                    const player = allPlayers.find(p => p.id === pick.playerId) || {};
-                    const pTeam = pwhlTeams[player.teamId] || {};
-                    return (
-                      <tr key={idx} className="hover:bg-gray-50/50">
-                        <td className="py-3.5 px-4 font-black text-gray-900">#{pick.pickNumber}</td>
-                        <td className="py-3.5 px-4 text-gray-500">Round {pick.round}</td>
-                        <td className="py-3.5 px-4 font-bold text-gray-800">{getTeamName(pick.userId)}</td>
-                        <td className="py-3.5 px-4">
-                          <span className="font-black text-indigo-600 hover:underline cursor-pointer">{player.name || `Player ${pick.playerId}`}</span>
-                        </td>
-                        <td className="py-3.5 px-4">
-                          <span className={`px-2 py-0.5 rounded text-[10px] font-black border ${player.pos === 'G' ? 'bg-amber-50 text-amber-600 border-amber-100' : player.pos === 'D' ? 'bg-emerald-50 text-emerald-600 border-emerald-100' : 'bg-indigo-50 text-indigo-600 border-indigo-100'}`}>
-                            {player.pos}
-                          </span>
-                        </td>
-                        <td className="py-3.5 px-4 flex items-center gap-2">
-                          {pTeam.logo && <img src={pTeam.logo} alt="" className="w-5 h-5 object-contain" />}
-                          <span className="font-bold text-gray-700">{pTeam.code || '-'}</span>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
+          <div className="flex flex-col gap-4">
+            {rounds.map(group => (
+              <section key={group.round} className={`${panel} p-2`}>
+                <h2 className={`${sectionTitle} px-2 py-1`}>Round {group.round}</h2>
+                <PickList rows={group.rows} onOpen={openPickRow} label={`Round ${group.round}`} />
+              </section>
+            ))}
           </div>
         )}
 
-        {/* Recap: By Team */}
         {selectedRecapTab === 'team' && (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-            {draftOrder.map((uid, idx) => {
-              const teamPicks = picks.filter(p => p.userId === uid);
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+            {draftOrder.map(uid => {
+              const teamRows = picks
+                .map((pick, idx) => ({ pick, idx }))
+                .filter(({ pick }) => pick.userId === uid)
+                .map(({ pick, idx }) => toPickRow(pick, idx));
+              const name = getTeamName(uid);
               return (
-                <div key={uid} className="bg-white border border-gray-200 rounded-[32px] p-6 shadow-sm flex flex-col justify-between">
-                  <div>
-                    <div className="flex justify-between items-center mb-4 pb-3 border-b border-gray-100">
-                      <h4 className="font-sports text-sm font-black text-gray-900">{getTeamName(uid)}</h4>
-                      <span className="text-[9px] font-black text-gray-400 bg-gray-50 border border-gray-200 px-2 py-1 rounded-lg">Slot #{idx + 1}</span>
-                    </div>
-                    <div className="space-y-2">
-                      {teamPicks.map((pick, pIdx) => {
-                        const player = allPlayers.find(p => p.id === pick.playerId) || {};
-                        return (
-                          <div key={pIdx} className="flex justify-between items-center text-xs p-2 bg-gray-50 border border-gray-100 rounded-xl">
-                            <div className="flex items-center gap-2">
-                              <span className="text-[9px] font-black text-indigo-600 bg-indigo-50 px-1.5 py-0.5 rounded border border-indigo-100">Pick {pick.pickNumber}</span>
-                              <span className="font-black text-gray-800">{player.name}</span>
-                            </div>
-                            <span className="text-[9px] font-black text-gray-400 uppercase">{player.pos}</span>
-                          </div>
-                        );
-                      })}
-                    </div>
+                <section key={uid} className={`${panel} p-2`}>
+                  <div className="flex items-center gap-2 px-2 py-1">
+                    <TeamAvatar name={name} size="sm" mine={uid === currentUser?.uid} />
+                    <h2 className="text-sm font-semibold text-[var(--text-primary)] truncate">{name}</h2>
                   </div>
-                </div>
+                  <PickList rows={teamRows} onOpen={openPickRow} showTeam={false} label={name} />
+                </section>
               );
             })}
           </div>
         )}
+
+        {cardModal}
       </div>
     );
   }
 
-  return (
-    <div className="font-sans antialiased text-gray-800 select-none">
-      
-      {/* ── ON THE CLOCK HEADER BANNER ── */}
-      <div className={`w-full rounded-[32px] p-6 shadow-md mb-8 flex flex-col md:flex-row md:items-center justify-between gap-6 transition-all duration-300 ${isMyTurn ? 'bg-gradient-to-r from-indigo-900 via-violet-950 to-indigo-900 border-2 border-indigo-500 text-white animate-pulse' : 'bg-white border border-gray-200 text-gray-800'}`}>
-        <div className="flex items-center gap-4 text-left">
-          <div className={`w-14 h-14 rounded-2xl flex items-center justify-center text-2xl shadow-inner ${isMyTurn ? 'bg-white/10 text-indigo-400 animate-spin' : 'bg-indigo-50 border border-indigo-100 text-indigo-600'}`}>
-            ⚡
-          </div>
-          <div>
-            <h2 className={`font-sports text-xl font-black leading-tight ${isMyTurn ? 'text-white' : 'text-gray-900'}`}>
-              {isMyTurn ? '🚨 YOU ARE ON THE CLOCK!' : 'Draft Lobby Active'}
-            </h2>
-            <p className={`text-xs font-semibold mt-1 ${isMyTurn ? 'text-indigo-200' : 'text-gray-400'}`}>
-              Round {currentRound} | Pick #{currentPickIndex + 1} Overall | Team On Clock: <span className="font-black underline">{getTeamName(currentTeamId)}</span>
-            </p>
-          </div>
-        </div>
+  // ── Live draft ──
+  const needs = rosterNeeds(myRosterIds, allPlayers, leagueData?.rosterSettings);
+  const picksUntilMine = draftStarted ? picksUntilTurn(draftState, currentUser?.uid, leagueData?.rosterSettings) : null;
+  const shownPlayers = filteredPlayers.slice(0, visibleCount);
+  const valueLabel = statViewMode === 'projections' ? 'Projected points' : 'Last season points';
 
-        {/* Countdown Ring & Controls */}
-        <div className="flex items-center gap-4">
-          <div className="flex flex-col items-center">
-            <span className={`text-3xl font-sports font-black leading-none ${isMyTurn ? 'text-white' : 'text-indigo-600'}`}>
-              {secondsLeft}s
-            </span>
-            <span className={`text-[9px] font-black uppercase tracking-wider mt-1 ${isMyTurn ? 'text-indigo-300' : 'text-gray-400'}`}>Time Left</span>
-          </div>
+  const selectView = (v) => {
+    setView(v);
+    if (v !== 'players') setSideView(v);
+  };
+  const selectSide = (v) => {
+    setSideView(v);
+    setView(v);
+  };
 
-          <div className="flex flex-col gap-2 border-l border-gray-200/30 pl-4">
-            <button
-              onClick={() => setCurrentTab('matchup')}
-              className={`px-5 py-2 rounded-xl text-[10px] font-black uppercase tracking-wider transition-all active:scale-95 ${isMyTurn ? 'bg-white/10 text-white hover:bg-white/20' : 'bg-gray-100 text-gray-500 hover:bg-gray-200/70 border border-gray-200'}`}
-            >
-              Leave Lobby
-            </button>
-            <button
-              onClick={async () => {
-                const currentStatus = draftState?.autoDraftUsers?.[currentUser?.uid] === true;
-                await toggleAutoDraftStatus(activeLeagueId, currentUser?.uid, !currentStatus);
-              }}
-              className={`px-5 py-2 rounded-xl text-[10px] font-black uppercase tracking-wider transition-all active:scale-95 ${draftState?.autoDraftUsers?.[currentUser?.uid] === true ? 'bg-amber-400 text-amber-900 hover:bg-amber-500' : isMyTurn ? 'bg-white/10 text-white hover:bg-white/20' : 'bg-gray-100 text-gray-500 hover:bg-gray-200/70 border border-gray-200'}`}
-            >
-              {draftState?.autoDraftUsers?.[currentUser?.uid] === true ? 'Auto-Draft: ON' : 'Auto-Draft: OFF'}
-            </button>
-          </div>
-        </div>
+  const playersPanel = (
+    <section aria-label="Players" className="flex flex-col gap-3">
+      <SearchField
+        value={searchQuery}
+        onChange={(v) => {
+          setSearchQuery(v);
+          setVisibleCount(PAGE_SIZE);
+        }}
+        label="Search players"
+        placeholder="Search players"
+      />
+      <div className="flex flex-col sm:flex-row gap-2">
+        <SegmentedControl
+          fullWidth
+          className="sm:flex-1"
+          label="Position"
+          value={posFilter}
+          onChange={(v) => {
+            setPosFilter(v);
+            setVisibleCount(PAGE_SIZE);
+          }}
+          options={[
+            { value: 'ALL', label: 'All' },
+            { value: 'F', label: 'F' },
+            { value: 'D', label: 'D' },
+            { value: 'G', label: 'G' },
+          ]}
+        />
+        <SegmentedControl
+          fullWidth
+          className="sm:flex-1"
+          label="Stats"
+          value={statViewMode}
+          onChange={setStatViewMode}
+          options={[
+            { value: 'projections', label: 'Projected' },
+            { value: 'lastSeason', label: 'Last season' },
+          ]}
+        />
       </div>
 
-      {/* ── MAIN WORKSPACE GRID ── */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-        
-        {/* LEFT COLUMN: Sidebar (Draft Order list & Roster preview) (lg:col-span-4) */}
-        <div className="lg:col-span-4 space-y-6">
-          
-          {/* Draft Lobby Sub-tab navigation */}
-          <div className="bg-gray-100 p-1 rounded-2xl border border-gray-200 flex">
-            <button 
-              onClick={() => setSubTab('lobby')}
-              className={`flex-1 py-3 text-[10px] font-black uppercase tracking-wider rounded-xl transition-all ${subTab === 'lobby' ? 'bg-white text-indigo-600 shadow-sm' : 'text-gray-400 hover:text-gray-600'}`}
-            >
-              Draft Queue
-            </button>
-            <button 
-              onClick={() => setSubTab('rosters')}
-              className={`flex-1 py-3 text-[10px] font-black uppercase tracking-wider rounded-xl transition-all ${subTab === 'rosters' ? 'bg-white text-indigo-600 shadow-sm' : 'text-gray-400 hover:text-gray-600'}`}
-            >
-              Roster Sheet
-            </button>
-          </div>
-
-          {/* Subtab 1: Draft Queue order list */}
-          {subTab === 'lobby' && (
-            <div className="bg-white border border-gray-200 rounded-[32px] p-6 shadow-sm space-y-4">
-              <h3 className="font-sports text-sm font-black text-gray-900 uppercase tracking-tight">Draft Pick Sequence</h3>
-              <div className="space-y-2">
-                {draftOrder.map((uid, idx) => {
-                  const isActivePicker = currentTeamId === uid;
-                  const isUser = currentUser?.uid === uid;
-                  
-                  // Simple logic to show what player they drafted last
-                  const userPicks = picks.filter(p => p.userId === uid);
-                  const lastPick = userPicks.length > 0 ? userPicks[userPicks.length - 1] : null;
-                  const lastPlayer = lastPick ? allPlayers.find(p => p.id === lastPick.playerId) : null;
-
-                  return (
-                    <div key={uid} className={`flex items-center justify-between p-3.5 rounded-2xl transition-all border ${isActivePicker ? 'bg-gradient-to-tr from-indigo-50 to-violet-50 border-indigo-200 shadow-sm animate-pulse' : 'bg-gray-50 border-gray-100'}`}>
-                      <div className="flex items-center gap-3 text-left">
-                        <span className={`w-6 h-6 rounded-lg flex items-center justify-center text-[10px] font-black ${isActivePicker ? 'bg-indigo-600 text-white shadow-md shadow-indigo-600/10' : 'bg-white border border-gray-200 text-gray-500'}`}>
-                          {idx + 1}
-                        </span>
-                        <div>
-                          <div className="flex items-center gap-2">
-                            <button
-                              onClick={() => {
-                                setSelectedRosterUserId(uid);
-                                setSubTab('rosters');
-                              }}
-                              className="text-xs font-black text-gray-800 hover:text-indigo-600 hover:underline transition-all text-left"
-                            >
-                              {getTeamName(uid)}
-                            </button>
-                            {isUser && <span className="text-[8px] bg-indigo-100 text-indigo-700 px-1.5 py-0.5 rounded font-black uppercase tracking-wider">You</span>}
-                            {draftState?.autoDraftUsers?.[uid] === true && <span className="text-[8px] bg-amber-100 text-amber-700 px-1.5 py-0.5 rounded font-black uppercase tracking-wider" title="Auto-Draft is ON">Auto</span>}
-                          </div>
-                          {lastPlayer && (
-                            <span className="text-[9px] text-gray-400 font-semibold block mt-0.5">
-                              Picked: {lastPlayer.name} ({lastPlayer.pos})
-                            </span>
-                          )}
-                        </div>
-                      </div>
-                      
-                      <div className="flex items-center gap-1.5">
-                        {isActivePicker && <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-ping"></span>}
-                        <span className={`text-[9px] uppercase font-black tracking-wider ${isActivePicker ? 'text-indigo-600' : 'text-gray-400'}`}>
-                          {isActivePicker ? 'Clock' : 'Waiting'}
-                        </span>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-
-          {/* Subtab 2: Team Roster Preview */}
-          {subTab === 'rosters' && (
-            <div className="bg-white border border-gray-200 rounded-[32px] p-6 shadow-sm space-y-4">
-              <div className="flex items-center justify-between">
-                <div>
-                  <h3 className="font-sports text-sm font-black text-gray-900 uppercase tracking-tight">Roster Command Sheet</h3>
-                  <p className="text-[11px] text-gray-400 font-semibold leading-relaxed mt-1">Review positional slots during the draft.</p>
-                </div>
-                <select
-                  value={selectedRosterUserId || currentUser?.uid}
-                  onChange={(e) => setSelectedRosterUserId(e.target.value)}
-                  className="text-xs font-black text-gray-800 bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 max-w-[150px] cursor-pointer"
+      {filteredPlayers.length === 0 ? (
+        <EmptyState title="No players found" />
+      ) : (
+        <ul className={isWide ? `${panel} divide-y divide-[var(--border-subtle)] overflow-hidden` : 'flex flex-col gap-2'}>
+          {shownPlayers.map(player => {
+            const missing = !player.stats?.[resolvedStatKey];
+            const rank = player.overallRank && player.overallRank !== 999 ? `Rank ${player.overallRank}` : undefined;
+            let action = null;
+            if (isMyTurn) {
+              const reason = draftBlockReason(player.pos, draftEligibility(player.pos, myRosterIds, allPlayers, leagueData?.rosterSettings));
+              action = (
+                <Button
+                  variant="primary"
+                  size="md"
+                  onClick={() => handleSelectPlayer(player.id)}
+                  disabled={isSubmitting || !!reason}
+                  aria-label={reason ? undefined : `Draft ${player.name}`}
                 >
-                  {(leagueData.draftOrder || leagueData.members || []).map(uid => {
-                    const name = getTeamName(uid);
-                    return <option key={uid} value={uid}>{uid === currentUser?.uid ? `${name} (You)` : name}</option>;
-                  })}
-                </select>
-              </div>
-              
-              {/* Positional Slots Grid */}
-              <div className="space-y-2">
-                {(() => {
-                  const activeRosterUserId = selectedRosterUserId || currentUser?.uid;
-                  const myPIds = activeRosters[activeRosterUserId] || [];
-                  const myRosterPlayers = myPIds.map(id => allPlayers.find(p => p.id === id)).filter(Boolean);
-                  
-                  // Grid of standard lineup slots dynamically generated from settings
-                  const rSettings = leagueData?.rosterSettings || { bench: 4, forwards: { starters: 6 }, defense: { starters: 4 }, goalies: { starters: 1 } };
-                  const slots = [];
-                  
-                  const fStarters = rSettings.forwards?.starters ?? 6;
-                  for (let i = 1; i <= fStarters; i++) {
-                    slots.push({ label: `F${i}`, pos: "F" });
-                  }
-                  
-                  const dStarters = rSettings.defense?.starters ?? 4;
-                  for (let i = 1; i <= dStarters; i++) {
-                    slots.push({ label: `D${i}`, pos: "D" });
-                  }
-                  
-                  const gStarters = rSettings.goalies?.starters ?? 1;
-                  for (let i = 1; i <= gStarters; i++) {
-                    slots.push({ label: gStarters === 1 ? "G" : `G${i}`, pos: "G" });
-                  }
-                  
-                  const benchCount = rSettings.bench ?? 4;
-                  for (let i = 1; i <= benchCount; i++) {
-                    slots.push({ label: `BN${i}`, pos: "BENCH" });
-                  }
-
-                  const unused = [...myRosterPlayers];
-
-                  return slots.map((slot, sIdx) => {
-                    let matchedPlayer = null;
-                    if (slot.pos === "BENCH") {
-                      // Bench handles overflow
-                      if (unused.length > 0) {
-                        matchedPlayer = unused[0];
-                        unused.splice(0, 1);
-                      }
-                    } else {
-                      const idx = unused.findIndex(p => p.pos === slot.pos);
-                      if (idx !== -1) {
-                        matchedPlayer = unused[idx];
-                        unused.splice(idx, 1);
-                      }
-                    }
-
-                    return (
-                      <div key={sIdx} className="flex items-center justify-between bg-gray-50 border border-gray-100 p-3 rounded-2xl">
-                        <div className="flex items-center gap-3">
-                          <span className="w-8 h-8 rounded-lg bg-indigo-50 border border-indigo-100 flex items-center justify-center text-[10px] font-black text-indigo-600">
-                            {slot.label}
-                          </span>
-                          <span className={`text-xs font-black ${matchedPlayer ? 'text-gray-800' : 'text-gray-400'}`}>
-                            {matchedPlayer ? matchedPlayer.name : 'Open Position'}
-                          </span>
-                        </div>
-                        {matchedPlayer && (
-                          <span className="text-[10px] font-black text-gray-400 uppercase">
-                            {matchedPlayer.pos}
-                          </span>
-                        )}
-                      </div>
-                    );
-                  });
-                })()}
-              </div>
-            </div>
-          )}
-        </div>
-
-        {/* RIGHT COLUMN: Available Player Directory (lg:col-span-8) */}
-        <div className="lg:col-span-8 space-y-6">
-          <div className="bg-white border border-gray-200 rounded-[32px] p-6 shadow-sm space-y-6">
-            
-            {/* Stat View Toggle */}
-            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-gray-100 pb-5">
-              <h3 className="font-sports text-base font-black text-gray-900 uppercase tracking-tight">Available Player Universe</h3>
-              
-              <div className="flex flex-wrap items-center gap-3">
-                {/* Projections / Last Season Toggle */}
-                <div className="bg-gray-100 p-1 rounded-xl border border-gray-200 flex gap-1">
-                  <button
-                    onClick={() => setStatViewMode('projections')}
-                    className={`px-4 py-1.5 text-[9px] font-black uppercase tracking-wider rounded-lg transition-all ${statViewMode === 'projections' ? 'bg-white text-indigo-600 shadow-sm' : 'text-gray-400 hover:text-gray-600'}`}
-                  >
-                    📊 Projections
-                  </button>
-                  <button
-                    onClick={() => setStatViewMode('lastSeason')}
-                    className={`px-4 py-1.5 text-[9px] font-black uppercase tracking-wider rounded-lg transition-all ${statViewMode === 'lastSeason' ? 'bg-white text-indigo-600 shadow-sm' : 'text-gray-400 hover:text-gray-600'}`}
-                  >
-                    📋 Last Season
-                  </button>
-                </div>
-
-                {/* Search */}
-                <input 
-                  type="text" 
-                  placeholder="Search player name..." 
-                  value={searchQuery}
-                  onChange={e => setSearchQuery(e.target.value)}
-                  className="bg-gray-50 border border-gray-200 rounded-xl px-3.5 py-2 text-xs focus:outline-none focus:border-indigo-500 shadow-inner w-44"
+                  {reason || 'Draft'}
+                </Button>
+              );
+            }
+            return (
+              <li key={player.id}>
+                <PlayerRow
+                  density={isWide ? 'default' : 'card'}
+                  pos={player.pos}
+                  name={player.name}
+                  team={player.pTeam?.code || ''}
+                  teamLogo={player.pTeam?.logo || undefined}
+                  meta={rank}
+                  value={missing ? '—' : (player.fpts || 0).toFixed(1)}
+                  valueLabel={valueLabel}
+                  onOpen={() => openCard(player)}
+                  action={action}
                 />
+              </li>
+            );
+          })}
+        </ul>
+      )}
 
-                {/* Position Filter */}
-                <div className="bg-gray-100 p-1 rounded-xl border border-gray-200 flex gap-1">
-                  {['ALL', 'F', 'D', 'G'].map(pos => (
-                    <button
-                      key={pos}
-                      onClick={() => setPosFilter(pos)}
-                      className={`px-3 py-1 text-[9px] font-black uppercase tracking-wider rounded-lg transition-all ${posFilter === pos ? 'bg-white text-indigo-600 shadow-sm' : 'text-gray-400 hover:text-gray-600'}`}
-                    >
-                      {pos}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            </div>
+      {filteredPlayers.length > visibleCount && (
+        <Button variant="secondary" fullWidth onClick={() => setVisibleCount(c => c + PAGE_SIZE)}>
+          Show more
+        </Button>
+      )}
 
-            {/* Players Grid Table — Combined Skater + Goalie Columns */}
-            <div className="overflow-x-auto min-h-[40dvh]">
-              <table className="w-full border-collapse text-left text-xs font-semibold min-w-[1100px]">
-                <thead>
-                  <tr className="border-b border-gray-100 text-[10px] uppercase font-black text-gray-400 tracking-widest">
-                    <th className="py-3 px-2 sticky left-0 bg-white z-10">#</th>
-                    <th className="py-3 px-2 sticky left-8 bg-white z-10 min-w-[140px]">Name</th>
-                    <th className="py-3 px-2">Pos</th>
-                    <th className="py-3 px-2">Team</th>
-                    <th className="py-3 px-2 text-center">GP</th>
-                    {/* Skater Stats */}
-                    <th className="py-3 px-2 text-center">G</th>
-                    <th className="py-3 px-2 text-center">A</th>
-                    <th className="py-3 px-2 text-center">+/-</th>
-                    <th className="py-3 px-2 text-center">PPP</th>
-                    <th className="py-3 px-2 text-center">SHP</th>
-                    <th className="py-3 px-2 text-center">SOG</th>
-                    <th className="py-3 px-2 text-center">HIT</th>
-                    <th className="py-3 px-2 text-center">BLK</th>
-                    {/* Goalie Stats */}
-                    <th className="py-3 px-2 text-center">W</th>
-                    <th className="py-3 px-2 text-center">L</th>
-                    <th className="py-3 px-2 text-center">OTL</th>
-                    <th className="py-3 px-2 text-center">GA</th>
-                    <th className="py-3 px-2 text-center">SV</th>
-                    <th className="py-3 px-2 text-center">SO</th>
-                    {/* Fantasy */}
-                    <th className="py-3 px-2 text-center">FPTS</th>
-                    <th className="py-3 px-2 text-center">Action</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-gray-100">
-                  {filteredPlayers.length === 0 ? (
-                    <tr>
-                      <td colSpan="21" className="py-12 text-center text-gray-400 text-xs font-bold uppercase tracking-widest">No available players match query.</td>
-                    </tr>
-                  ) : (
-                    filteredPlayers.map((player) => {
-                      const s = player.activeStats || {};
-                      const isGoalie = player.pos === 'G';
-                      return (
-                        <tr key={player.id} className="hover:bg-gray-50/50">
-                          <td className="py-3 px-2 text-gray-400 sticky left-0 bg-white">{player.jersey}</td>
-                          <td className="py-3 px-2 sticky left-8 bg-white">
-                            <span 
-                              className="font-black text-indigo-600 hover:underline cursor-pointer"
-                              onClick={() => setSelectedCardPlayer(player)}
-                            >
-                              {player.name}
-                            </span>
-                          </td>
-                          <td className="py-3 px-2">
-                            <span className={`px-2 py-0.5 rounded text-[9px] font-black border ${player.pos === 'G' ? 'bg-amber-50 text-amber-600 border-amber-100' : player.pos === 'D' ? 'bg-emerald-50 text-emerald-600 border-emerald-100' : 'bg-indigo-50 text-indigo-600 border-indigo-100'}`}>
-                              {player.pos}
-                            </span>
-                          </td>
-                          <td className="py-3 px-2">
-                            <div className="flex items-center gap-1.5">
-                              {player.pTeam?.logo && <img src={player.pTeam.logo} alt="" className="w-4 h-4 object-contain" />}
-                              <span className="font-bold text-gray-600">{player.pTeam?.code || '-'}</span>
-                            </div>
-                          </td>
-                          <td className="py-3 px-2 text-center text-gray-500">{s.gamesPlayed || '-'}</td>
-                          {/* Skater stat columns */}
-                          <td className="py-3 px-2 text-center">{!isGoalie ? (s.goals || 0) : '-'}</td>
-                          <td className="py-3 px-2 text-center">{!isGoalie ? (s.assists || 0) : '-'}</td>
-                          <td className="py-3 px-2 text-center">{!isGoalie ? (s.plusMinus || 0) : '-'}</td>
-                          <td className="py-3 px-2 text-center">{!isGoalie ? (s.powerPlayPoints || 0) : '-'}</td>
-                          <td className="py-3 px-2 text-center">{!isGoalie ? (s.shortHandedPoints || 0) : '-'}</td>
-                          <td className="py-3 px-2 text-center">{!isGoalie ? (s.shotsOnGoal || 0) : '-'}</td>
-                          <td className="py-3 px-2 text-center">{!isGoalie ? (s.hits || 0) : '-'}</td>
-                          <td className="py-3 px-2 text-center">{!isGoalie ? (s.blockedShots || 0) : '-'}</td>
-                          {/* Goalie stat columns */}
-                          <td className="py-3 px-2 text-center">{isGoalie ? (s.wins || 0) : '-'}</td>
-                          <td className="py-3 px-2 text-center">{isGoalie ? (s.losses || 0) : '-'}</td>
-                          <td className="py-3 px-2 text-center">{isGoalie ? (s.overtimeLosses || 0) : '-'}</td>
-                          <td className="py-3 px-2 text-center">{isGoalie ? (s.goalsAgainst || 0) : '-'}</td>
-                          <td className="py-3 px-2 text-center">{isGoalie ? (s.shotsSaved || 0) : '-'}</td>
-                          <td className="py-3 px-2 text-center">{isGoalie ? (s.shutouts || 0) : '-'}</td>
-                          {/* Fantasy Points */}
-                          <td className="py-3 px-2 text-center font-black text-indigo-600">{player.fpts ? player.fpts.toFixed(1) : '-'}</td>
-                          {/* Action */}
-                          <td className="py-3 px-2 text-center">
-                            {(() => {
-                              const myRosterIds = activeRosters[currentUser?.uid] || [];
-                              const posCounts = { F: 0, D: 0, G: 0 };
-                              myRosterIds.forEach(pId => {
-                                const p = allPlayers.find(pl => pl.id === pId);
-                                if (p) {
-                                  const pos = p.pos;
-                                  if (pos === 'F' || pos === 'D' || pos === 'G') {
-                                    posCounts[pos]++;
-                                  }
-                                }
-                              });
-                              const rosterSettings = leagueData?.rosterSettings || { bench: 4, forwards: { starters: 6, max: 10 }, defense: { starters: 4, max: 8 }, goalies: { starters: 1, max: 3 } };
-                              const maxLimit = player.pos === 'F' ? (rosterSettings.forwards?.max ?? 10) :
-                                               player.pos === 'D' ? (rosterSettings.defense?.max ?? 8) :
-                                               (rosterSettings.goalies?.max ?? 3);
-                              const isLimitReached = posCounts[player.pos] >= maxLimit;
-
-                              const fStarters = rosterSettings.forwards?.starters ?? 6;
-                              const dStarters = rosterSettings.defense?.starters ?? 4;
-                              const gStarters = rosterSettings.goalies?.starters ?? 1;
-                              const benchSlots = rosterSettings.bench ?? 4;
-                              const totalRosterSize = fStarters + dStarters + gStarters + benchSlots;
-
-                              const picksRemaining = totalRosterSize - myRosterIds.length;
-                              const nextPicksRemaining = picksRemaining - 1;
-
-                              let nextFCount = posCounts.F;
-                              let nextDCount = posCounts.D;
-                              let nextGCount = posCounts.G;
-                              if (player.pos === 'F') nextFCount++;
-                              else if (player.pos === 'D') nextDCount++;
-                              else if (player.pos === 'G') nextGCount++;
-
-                              const fNeeded = Math.max(0, fStarters - nextFCount);
-                              const dNeeded = Math.max(0, dStarters - nextDCount);
-                              const gNeeded = Math.max(0, gStarters - nextGCount);
-                              const totalNeeded = fNeeded + dNeeded + gNeeded;
-                              const isEligible = nextPicksRemaining >= totalNeeded;
-
-                              return (
-                                <button
-                                  onClick={() => handleSelectPlayer(player.id)}
-                                  disabled={!isMyTurn || isSubmitting || isLimitReached || !isEligible}
-                                  className={`px-3 py-1.5 rounded-xl text-[9px] font-black uppercase tracking-wider transition-all active:scale-95 shadow-sm ${
-                                    isMyTurn && !isLimitReached && isEligible
-                                      ? 'bg-gradient-to-r from-indigo-600 to-violet-600 text-white shadow-indigo-600/10 hover:from-indigo-500 hover:to-violet-500' 
-                                      : 'bg-gray-100 text-gray-400 border border-gray-200 cursor-not-allowed shadow-none'
-                                  }`}
-                                >
-                                  {isLimitReached ? 'Limit' : !isEligible ? 'Ineligible' : 'Draft'}
-                                </button>
-                              );
-                            })()}
-                          </td>
-                        </tr>
-                      );
-                    })
-                  )}
-                </tbody>
-              </table>
-            </div>
-
-            {/* Commissioner Toolset Controls */}
-            {isLM && (
-              <div className="bg-slate-50 border border-slate-200 p-6 rounded-[28px] text-left mt-6 flex flex-col md:flex-row md:items-center justify-between gap-4">
-                <div>
-                  <h4 className="text-xs font-black uppercase tracking-wider text-slate-800">LM Commissioner Tools</h4>
-                  <p className="text-[10px] text-slate-400 font-semibold mt-1">Force-pick for current manager on the clock or automatically trigger picks to test sandbox flow.</p>
-                </div>
-                <button
-                  onClick={handleLMForceAutoPick}
-                  disabled={isSubmitting}
-                  className="px-5 py-3.5 bg-slate-800 hover:bg-slate-700 text-white text-[10px] font-black uppercase tracking-wider rounded-2xl active:scale-95 transition-all shadow-md shadow-slate-800/10 cursor-pointer flex items-center gap-2"
-                >
-                  <Zap className="w-4 h-4 text-amber-400" /> Force Auto-Pick for turn
-                </button>
-              </div>
-            )}
-
-            {/* Recent Picks Log ticker */}
-            <div className="border-t border-gray-100 pt-5 text-left">
-              <h4 className="text-[10px] font-black text-gray-400 uppercase tracking-widest mb-3">Live Selection Log</h4>
-              <div className="space-y-1.5 max-h-[140px] overflow-y-auto pr-2">
-                {picks.length === 0 ? (
-                  <span className="text-[10px] text-gray-400 font-bold uppercase tracking-wider">No selections made yet.</span>
-                ) : (
-                  [...picks].reverse().map((pick, pIdx) => {
-                    const player = allPlayers.find(p => p.id === pick.playerId) || {};
-                    return (
-                      <div key={pIdx} className="text-xs flex items-center justify-between py-1 border-b border-gray-50 last:border-b-0">
-                        <span className="text-gray-400 font-bold">Round {pick.round}, Pick {pick.pickNumber}</span>
-                        <span className="font-semibold text-gray-700">
-                          <span className="font-black text-gray-900">{getTeamName(pick.userId)}</span> selected <span className="font-black text-indigo-600">{player.name} ({player.pos})</span>
-                        </span>
-                      </div>
-                    );
-                  })
-                )}
-              </div>
-            </div>
-
-          </div>
+      {isLM && draftStarted && currentTeamId && (
+        <div>
+          <Button variant="secondary" onClick={handleForcePickTap} disabled={isSubmitting}>
+            Auto-pick for {getTeamName(currentTeamId)}
+          </Button>
         </div>
+      )}
+    </section>
+  );
 
+  const orderPanel = (
+    <section className={`${panel} p-2`}>
+      <DraftOrderList
+        order={draftOrder}
+        getTeamName={getTeamName}
+        currentUid={currentUser?.uid}
+        onClockUid={draftStarted ? currentTeamId : null}
+        autoPickUids={draftState?.autoDraftUsers || {}}
+        lastPickLabel={lastPickLabel}
+        picksUntilMine={picksUntilMine}
+        onSelectTeam={(uid) => {
+          setSelectedRosterUserId(uid);
+          selectSide('roster');
+        }}
+      />
+    </section>
+  );
+
+  const rosterPanel = (() => {
+    const activeRosterUserId = selectedRosterUserId || currentUser?.uid;
+    const myPIds = activeRosters[activeRosterUserId] || [];
+    const myRosterPlayers = myPIds.map(id => allPlayers.find(p => p.id === id)).filter(Boolean);
+
+    // Grid of standard lineup slots dynamically generated from settings
+    const rSettings = leagueData?.rosterSettings || { bench: 4, forwards: { starters: 6 }, defense: { starters: 4 }, goalies: { starters: 1 } };
+    const slots = [];
+
+    const fStarters = rSettings.forwards?.starters ?? 6;
+    for (let i = 1; i <= fStarters; i++) {
+      slots.push({ label: `F${i}`, pos: "F" });
+    }
+
+    const dStarters = rSettings.defense?.starters ?? 4;
+    for (let i = 1; i <= dStarters; i++) {
+      slots.push({ label: `D${i}`, pos: "D" });
+    }
+
+    const gStarters = rSettings.goalies?.starters ?? 1;
+    for (let i = 1; i <= gStarters; i++) {
+      slots.push({ label: gStarters === 1 ? "G" : `G${i}`, pos: "G" });
+    }
+
+    const benchCount = rSettings.bench ?? 4;
+    for (let i = 1; i <= benchCount; i++) {
+      slots.push({ label: `BN${i}`, pos: "BENCH" });
+    }
+
+    const unused = [...myRosterPlayers];
+
+    const filled = slots.map(slot => {
+      let matchedPlayer = null;
+      if (slot.pos === "BENCH") {
+        // Bench handles overflow
+        if (unused.length > 0) {
+          matchedPlayer = unused[0];
+          unused.splice(0, 1);
+        }
+      } else {
+        const idx = unused.findIndex(p => p.pos === slot.pos);
+        if (idx !== -1) {
+          matchedPlayer = unused[idx];
+          unused.splice(idx, 1);
+        }
+      }
+      return { slot, matchedPlayer };
+    });
+
+    const slotRow = ({ slot, matchedPlayer }) => (
+      <li key={slot.label}>
+        {matchedPlayer ? (
+          <PlayerRow
+            density="compact"
+            pos={matchedPlayer.pos}
+            name={matchedPlayer.name}
+            team={pwhlTeams[matchedPlayer.teamId]?.code || ''}
+            onOpen={() => openCard(processedPlayers.find(p => p.id === matchedPlayer.id) || matchedPlayer)}
+          />
+        ) : (
+          <PlayerRow density="compact" pos={slot.pos === 'BENCH' ? '' : slot.pos} name="Empty" />
+        )}
+      </li>
+    );
+
+    const order = leagueData?.draftOrder || leagueData?.members || [];
+    return (
+      <section className={`${panel} p-3 flex flex-col gap-3`}>
+        <div className="flex flex-col gap-1">
+          <label htmlFor="draft-roster-team" className={sectionTitle}>Team</label>
+          <select
+            id="draft-roster-team"
+            value={selectedRosterUserId || currentUser?.uid}
+            onChange={(e) => setSelectedRosterUserId(e.target.value)}
+            className={`${inputClass} cursor-pointer`}
+          >
+            {order.map(uid => {
+              const name = getTeamName(uid);
+              return <option key={uid} value={uid}>{uid === currentUser?.uid ? `${name} (You)` : name}</option>;
+            })}
+          </select>
+        </div>
+        <div>
+          <h3 className={`${sectionTitle} pb-1`}>Starters</h3>
+          <ul className="divide-y divide-[var(--border-subtle)]">
+            {filled.filter(f => f.slot.pos !== 'BENCH').map(slotRow)}
+          </ul>
+        </div>
+        {benchCount > 0 && (
+          <div>
+            <h3 className={`${sectionTitle} pb-1`}>Bench</h3>
+            <ul className="divide-y divide-[var(--border-subtle)]">
+              {filled.filter(f => f.slot.pos === 'BENCH').map(slotRow)}
+            </ul>
+          </div>
+        )}
+      </section>
+    );
+  })();
+
+  const newestPicks = [...picks].map(toPickRow).reverse();
+  const picksPanel = (
+    <section className={`${panel} p-2 flex flex-col gap-2`}>
+      {newestPicks.length === 0 ? (
+        <EmptyState title="No picks yet" />
+      ) : (
+        <>
+          <PickList
+            rows={showAllPicks ? newestPicks : newestPicks.slice(0, PICKS_SHOWN)}
+            onOpen={openPickRow}
+            label="Picks, newest first"
+          />
+          {!showAllPicks && newestPicks.length > PICKS_SHOWN && (
+            <Button variant="ghost" fullWidth onClick={() => setShowAllPicks(true)}>
+              Show all
+            </Button>
+          )}
+        </>
+      )}
+    </section>
+  );
+
+  const sidePanels = { order: orderPanel, roster: rosterPanel, picks: picksPanel };
+
+  return (
+    <div className="flex flex-col gap-3 pb-4">
+      <OnTheClockBanner
+        started={draftStarted}
+        isMyTurn={isMyTurn}
+        teamName={getTeamName(currentTeamId)}
+        round={currentRound}
+        pickNumber={currentPickIndex + 1}
+        secondsLeft={secondsLeft}
+        autoPickOn={autoPickOn}
+        onToggleAutoPick={handleToggleAutoDraft}
+      />
+
+      <RosterNeeds needs={needs} />
+
+      <div className="md:hidden">
+        <SegmentedControl
+          fullWidth
+          label="Draft view"
+          value={view}
+          onChange={selectView}
+          options={[
+            { value: 'players', label: 'Players' },
+            { value: 'order', label: 'Order' },
+            { value: 'roster', label: 'Roster' },
+            { value: 'picks', label: 'Picks' },
+          ]}
+        />
       </div>
 
-      {/* ── PLAYER CARD MODAL ── */}
-      {selectedCardPlayer && (() => {
-        const p = selectedCardPlayer;
-        const s = p.activeStats || {};
-        const teamInfo = p.pTeam || {};
-        const branding = getTeamBranding(teamInfo.code);
-        const isGoalie = p.pos === 'G';
-
-        // Check if draft button should be enabled
-        const myRosterIds = activeRosters[currentUser?.uid] || [];
-        const posCounts = { F: 0, D: 0, G: 0 };
-        myRosterIds.forEach(pId => {
-          const pl = allPlayers.find(x => x.id === pId);
-          if (pl) {
-            const pos = pl.pos;
-            if (pos === 'F' || pos === 'D' || pos === 'G') posCounts[pos]++;
-          }
-        });
-        const rosterSettings = leagueData?.rosterSettings || { bench: 4, forwards: { starters: 6, max: 10 }, defense: { starters: 4, max: 8 }, goalies: { starters: 1, max: 3 } };
-        const maxLimit = p.pos === 'F' ? (rosterSettings.forwards?.max ?? 10) :
-                         p.pos === 'D' ? (rosterSettings.defense?.max ?? 8) :
-                         (rosterSettings.goalies?.max ?? 3);
-        const isLimitReached = posCounts[p.pos] >= maxLimit;
-
-        const fStarters = rosterSettings.forwards?.starters ?? 6;
-        const dStarters = rosterSettings.defense?.starters ?? 4;
-        const gStarters = rosterSettings.goalies?.starters ?? 1;
-        const benchSlots = rosterSettings.bench ?? 4;
-        const totalRosterSize = fStarters + dStarters + gStarters + benchSlots;
-
-        const picksRemaining = totalRosterSize - myRosterIds.length;
-        const nextPicksRemaining = picksRemaining - 1;
-
-        let nextFCount = posCounts.F;
-        let nextDCount = posCounts.D;
-        let nextGCount = posCounts.G;
-        if (p.pos === 'F') nextFCount++;
-        else if (p.pos === 'D') nextDCount++;
-        else if (p.pos === 'G') nextGCount++;
-
-        const fNeeded = Math.max(0, fStarters - nextFCount);
-        const dNeeded = Math.max(0, dStarters - nextDCount);
-        const gNeeded = Math.max(0, gStarters - nextGCount);
-        const totalNeeded = fNeeded + dNeeded + gNeeded;
-        const isEligible = nextPicksRemaining >= totalNeeded;
-
-        const isDrafted = draftedSet.has(p.id);
-
-        return (
-          <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4 animate-fade-in" onClick={() => setSelectedCardPlayer(null)}>
-            <div 
-              className="bg-white rounded-[32px] shadow-2xl max-w-md w-full overflow-hidden animate-scale-up"
-              onClick={e => e.stopPropagation()}
-            >
-              {/* Card Header with Team Branding */}
-              <div className={`bg-gradient-to-br ${branding.gradient} p-6 text-white relative overflow-hidden`}>
-                <div className="absolute inset-0 bg-gradient-to-t from-black/30 to-transparent" />
-                <div className="relative z-10">
-                  <div className="flex justify-between items-start">
-                    <div>
-                      <div className="flex items-center gap-2 mb-2">
-                        <span className={`px-2.5 py-0.5 rounded-lg text-[10px] font-black border ${p.pos === 'G' ? 'bg-amber-500/20 text-amber-200 border-amber-400/30' : p.pos === 'D' ? 'bg-emerald-500/20 text-emerald-200 border-emerald-400/30' : 'bg-white/20 text-white/90 border-white/30'}`}>
-                          {p.pos}
-                        </span>
-                        <span className="text-[10px] font-bold text-white/60">#{p.jersey}</span>
-                      </div>
-                      <h2 className="font-sports text-2xl font-black tracking-tight leading-tight">{p.name}</h2>
-                    </div>
-                    <button 
-                      onClick={() => setSelectedCardPlayer(null)}
-                      className="w-8 h-8 rounded-xl bg-white/10 hover:bg-white/20 flex items-center justify-center text-white/70 hover:text-white transition-all"
-                    >
-                      ✕
-                    </button>
-                  </div>
-                  <div className="flex items-center gap-3 mt-3">
-                    {teamInfo.logo && <img src={teamInfo.logo} alt="" className="w-6 h-6 object-contain" />}
-                    <PwhlTeamLabel code={teamInfo.name || teamInfo.code} dark />
-                  </div>
-                </div>
-              </div>
-
-              {/* Player Details */}
-              <div className="p-6 space-y-5">
-                {/* Bio Row */}
-                <div className="grid grid-cols-3 gap-3">
-                  <div className="bg-gray-50 border border-gray-100 rounded-xl p-3 text-center">
-                    <span className="text-[9px] font-black text-gray-400 uppercase tracking-wider block">Shoots</span>
-                    <span className="text-sm font-black text-gray-800 block mt-0.5">{p.shoots}</span>
-                  </div>
-                  <div className="bg-gray-50 border border-gray-100 rounded-xl p-3 text-center">
-                    <span className="text-[9px] font-black text-gray-400 uppercase tracking-wider block">Height</span>
-                    <span className="text-sm font-black text-gray-800 block mt-0.5">{p.height}</span>
-                  </div>
-                  <div className="bg-gray-50 border border-gray-100 rounded-xl p-3 text-center">
-                    <span className="text-[9px] font-black text-gray-400 uppercase tracking-wider block">Rank</span>
-                    <span className="text-sm font-black text-gray-800 block mt-0.5">{p.overallRank && p.overallRank !== 999 ? `#${p.overallRank}` : '-'}</span>
-                  </div>
-                </div>
-
-                {/* Stats Section */}
-                <div>
-                  <h4 className="text-[10px] font-black text-gray-400 uppercase tracking-widest mb-3">
-                    {statViewMode === 'projections' ? '📊 Projected Stats' : '📋 Last Season Stats'}
-                  </h4>
-                  {isGoalie ? (
-                    <div className="grid grid-cols-3 gap-2">
-                      {[
-                        { label: 'GP', val: s.gamesPlayed },
-                        { label: 'W', val: s.wins },
-                        { label: 'L', val: s.losses },
-                        { label: 'OTL', val: s.overtimeLosses },
-                        { label: 'GA', val: s.goalsAgainst },
-                        { label: 'SV', val: s.shotsSaved },
-                        { label: 'SO', val: s.shutouts },
-                        { label: 'FPTS', val: p.fpts?.toFixed(1) },
-                      ].map(stat => (
-                        <div key={stat.label} className="bg-gray-50 border border-gray-100 rounded-lg p-2 text-center">
-                          <span className="text-[8px] font-black text-gray-400 uppercase block">{stat.label}</span>
-                          <span className="text-xs font-black text-gray-800 block">{stat.val || 0}</span>
-                        </div>
-                      ))}
-                    </div>
-                  ) : (
-                    <div className="grid grid-cols-3 gap-2">
-                      {[
-                        { label: 'GP', val: s.gamesPlayed },
-                        { label: 'G', val: s.goals },
-                        { label: 'A', val: s.assists },
-                        { label: '+/-', val: s.plusMinus },
-                        { label: 'PPP', val: s.powerPlayPoints },
-                        { label: 'SHP', val: s.shortHandedPoints },
-                        { label: 'SOG', val: s.shotsOnGoal },
-                        { label: 'HIT', val: s.hits },
-                        { label: 'BLK', val: s.blockedShots },
-                        { label: 'FPTS', val: p.fpts?.toFixed(1) },
-                      ].map(stat => (
-                        <div key={stat.label} className="bg-gray-50 border border-gray-100 rounded-lg p-2 text-center">
-                          <span className="text-[8px] font-black text-gray-400 uppercase block">{stat.label}</span>
-                          <span className="text-xs font-black text-gray-800 block">{stat.val || 0}</span>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-
-                {/* Draft Action */}
-                <div className="pt-2 border-t border-gray-100">
-                  {isDrafted ? (
-                    <div className="w-full py-3 rounded-2xl bg-gray-100 text-center text-[10px] font-black uppercase tracking-wider text-gray-400">
-                      Already Drafted
-                    </div>
-                  ) : isLimitReached ? (
-                    <div className="w-full py-3 rounded-2xl bg-amber-50 border border-amber-100 text-center text-[10px] font-black uppercase tracking-wider text-amber-600">
-                      Position Limit Reached ({p.pos})
-                    </div>
-                  ) : !isEligible ? (
-                    <div className="w-full py-3 rounded-2xl bg-amber-50 border border-amber-100 text-center text-[10px] font-black uppercase tracking-wider text-amber-600">
-                      Starter Required (F: {fNeeded}, D: {dNeeded}, G: {gNeeded})
-                    </div>
-                  ) : (
-                    <button
-                      onClick={() => {
-                        handleSelectPlayer(p.id);
-                        setSelectedCardPlayer(null);
-                      }}
-                      disabled={!isMyTurn || isSubmitting}
-                      className={`w-full py-3.5 rounded-2xl text-xs font-black uppercase tracking-wider transition-all active:scale-[0.98] ${
-                        isMyTurn
-                          ? 'bg-gradient-to-r from-indigo-600 to-violet-600 text-white shadow-lg shadow-indigo-600/20 hover:from-indigo-500 hover:to-violet-500'
-                          : 'bg-gray-100 text-gray-400 border border-gray-200 cursor-not-allowed'
-                      }`}
-                    >
-                      {isSubmitting ? '⏳ Submitting...' : isMyTurn ? `⚡ Draft ${p.name}` : 'Not Your Turn'}
-                    </button>
-                  )}
-                </div>
-              </div>
-            </div>
+      <div className="grid grid-cols-1 md:grid-cols-12 gap-6 items-start">
+        <div className={`${view === 'players' ? '' : 'hidden'} md:block md:col-span-7`}>
+          {playersPanel}
+        </div>
+        <div className={`${view === 'players' ? 'hidden' : ''} md:block md:col-span-5`}>
+          <div className="hidden md:block mb-3">
+            <SegmentedControl
+              fullWidth
+              label="Draft view"
+              value={sideView}
+              onChange={selectSide}
+              options={[
+                { value: 'order', label: 'Order' },
+                { value: 'roster', label: 'Roster' },
+                { value: 'picks', label: 'Picks' },
+              ]}
+            />
           </div>
-        );
-      })()}
+          {sidePanels[sideView]}
+        </div>
+      </div>
 
+      {cardModal}
     </div>
   );
 }

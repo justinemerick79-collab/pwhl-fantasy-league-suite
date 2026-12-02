@@ -115,6 +115,22 @@ Admin-only callables check the caller with `requireAdmin(request, action)` at th
 Call it first, **outside** any `try` whose `catch` rewraps errors (as `generateSeasonProjections`' does), or the
 caller sees `internal` instead of `permission-denied`. Any new admin callable belongs in that test's `ADMIN_ONLY` list.
 
+### Seeing a screen signed in: emulator dev mode
+
+The dev server normally talks to **production**, so signed-in screens could not be checked locally. Instead:
+
+```bash
+firebase emulators:start --only functions,firestore,auth          # terminal 1
+FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099 npx tsx scripts/seedDevLeague.js draft
+npm run dev   # then open http://localhost:5173/?emulator and log in with the test account in scripts/seedDevLeague.js
+```
+
+`?emulator` (localhost only, `src/firebase.js`) connects Auth, Firestore **and** Functions to the local emulators and
+sticks in `localStorage` until `?emulator=off`. `scripts/seedDevLeague.js` builds a made-up season (96 invented
+players, 4 PWHL teams), test users and a 4-team league; stage `draft` leaves it mid-draft with the test manager on the
+clock and a 1-hour pick clock. The emulator has no projections, so draft values show "—". The older `?useEmulator`
+flag connects only Functions (production data) and is kept for back-compat. The UI kit gallery is at `/?kit`.
+
 ### Week boundaries come from the season document
 
 The game loop resolves weeks from `pwhl_seasons/{season_id}.weeks` (`getWeekBounds` in `functions/index.js`).
