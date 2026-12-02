@@ -12,6 +12,7 @@ import { track } from '../services/analytics';
 import { useLiveDay, useLiveGames } from '../hooks/useLiveStats';
 import LiveBadge from './LiveBadge';
 import { leagueMemberIds } from '../services/leagueStatus';
+import { teamScoreForDates, lineupForDay } from '../services/matchupScore';
 import { getLeagueStage, isPreDraftStage } from '../services/leagueStage';
 import { scheduleLeagueDraft } from '../services/leagueService';
 import { userErrorMessage } from '../services/userErrors';
@@ -451,59 +452,12 @@ export default function Matchup({ activeLeagueId, setCurrentTab }) {
           current.setDate(current.getDate() + 1);
         }
 
-        const rosterSettings = leagueData?.rosterSettings || { bench: 4, forwards: { starters: 6 }, defense: { starters: 4 }, goalies: { starters: 1 } };
-        const fLimit = rosterSettings.forwards?.starters ?? 6;
-        const dLimit = rosterSettings.defense?.starters ?? 4;
-        const gLimit = rosterSettings.goalies?.starters ?? 1;
-
-        const calcTeamScore = (teamLineups, teamDoc) => {
-          let score = 0.0;
-          if (!teamDoc) return score;
-          dates.forEach(dStr => {
-            let activeLineup = {};
-            const daily = teamLineups[dStr];
-            if (daily && daily.activeLineup) {
-              Object.entries(daily.activeLineup).forEach(([slot, pId]) => {
-                if (!pId) return;
-                const info = playersMap[pId];
-                if (!info) {
-                  activeLineup[slot] = pId;
-                  return;
-                }
-                const pos = info.pos || 'F';
-                const isEligible = (slot.startsWith('F') && pos === 'F') ||
-                                   (slot.startsWith('D') && pos === 'D') ||
-                                   (slot.startsWith('G') && pos === 'G');
-                if (isEligible) {
-                  activeLineup[slot] = pId;
-                }
-              });
-            } else {
-              const activeIds = (teamDoc.activePlayers || []).map(String);
-              let fc = 0, dc = 0, gc = 0;
-              activeIds.forEach(pId => {
-                const info = playersMap[pId] || {};
-                const pos = info.pos || 'F';
-                if (pos === 'F' && fc < fLimit) { fc++; activeLineup[`F${fc}`] = pId; }
-                else if (pos === 'D' && dc < dLimit) { dc++; activeLineup[`D${dc}`] = pId; }
-                else if (pos === 'G' && gc < gLimit) { gc++; activeLineup[`G${gc}`] = pId; }
-              });
-            }
-
-            Object.values(activeLineup).forEach(pId => {
-              if (pId) {
-                const pts = pointsMap[dStr]?.[pId] || 0.0;
-                score += pts;
-              }
-            });
-          });
-          return score;
-        };
-
-        const homeCalc = calcTeamScore(homeLineups, myTeam);
-        const awayCalc = calcTeamScore(awayLineups, resolvedOppTeam);
-        setHomeScoreCalc(homeCalc);
-        setAwayScoreCalc(awayCalc);
+        // Same rule as settlement and Home's live score (services/matchupScore.js; test-live-scores.js).
+        const scoreFor = (lineups, team) => teamScoreForDates({
+          dates, lineups, team, playersMap, pointsByDate: pointsMap, rosterSettings: leagueData?.rosterSettings,
+        });
+        setHomeScoreCalc(scoreFor(homeLineups, myTeam));
+        setAwayScoreCalc(scoreFor(awayLineups, resolvedOppTeam));
 
       } catch (err) {
         console.error("Error loading matchup data / points:", err);
@@ -518,7 +472,7 @@ export default function Matchup({ activeLeagueId, setCurrentTab }) {
 
     loadMatchupData();
   // myTeam (not myTeam?.id): the effect passes the whole object to
-  // calcTeamScore. It is a useMemo, not state, and nothing here writes it,
+  // teamScoreForDates. It is a useMemo, not state, and nothing here writes it,
   // so tracking its identity cannot loop.
   // liveVersion: reload when the server updates today's points during games.
   }, [activeLeagueId, leagueData, activeSeasonId, getSimulatedDate, selectedMatchupDate, resolvedCurrentWeek, myTeam, oppTeamId, playersMap, matchupWeekBounds, resolvedOppTeam, seasonsLoading, seasonDataLoading, matchupDataKey, liveVersion]);
@@ -648,7 +602,7 @@ export default function Matchup({ activeLeagueId, setCurrentTab }) {
     // Resolve home team lineup
     let homeActive = {};
     let homeBench = [];
-    const homeDoc = homeLineupsState[dateStr];
+    const homeDoc = lineupForDay(homeLineupsState, dateStr); // the day's lineup, else the last saved (as settlement)
     if (homeDoc) {
       const rawActive = homeDoc.activeLineup || {};
       const rawBench = homeDoc.bench || [];
@@ -686,7 +640,7 @@ export default function Matchup({ activeLeagueId, setCurrentTab }) {
     // Resolve away team lineup
     let awayActive = {};
     let awayBench = [];
-    const awayDoc = awayLineupsState[dateStr];
+    const awayDoc = lineupForDay(awayLineupsState, dateStr); // the day's lineup, else the last saved (as settlement)
     if (awayDoc) {
       const rawActive = awayDoc.activeLineup || {};
       const rawBench = awayDoc.bench || [];

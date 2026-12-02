@@ -1,4 +1,5 @@
 import { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
+import { useAuth } from './AuthContext';
 import { db } from '../firebase';
 import { collection, getDocs, query, where } from 'firebase/firestore';
 import { resolveUniverseSeason } from '../services/pwhlService';
@@ -53,8 +54,12 @@ export function DataProvider({ children }) {
   const cacheRef = useRef({});
   const loadingStatesRef = useRef({});
 
-  // Fetch seasons list once on mount
+  // Seasons list, once the user is signed in. The rules refuse it while signed out, and a load at mount (before
+  // login) failed and never retried, so after a login Matchup showed "No schedule yet" until a reload (2026-12-02).
+  const { currentUser } = useAuth();
+  const uid = currentUser?.uid || null;
   useEffect(() => {
+    if (!uid) return;
     async function loadSeasons() {
       try {
         const snap = await getDocs(collection(db, 'pwhl_seasons'));
@@ -67,7 +72,7 @@ export function DataProvider({ children }) {
       }
     }
     loadSeasons();
-  }, []);
+  }, [uid]);
 
   const loadSeasonData = useCallback(async (seasonId) => {
     if (!seasonId) return;
