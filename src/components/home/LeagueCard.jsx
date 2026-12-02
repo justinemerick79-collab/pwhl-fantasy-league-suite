@@ -1,3 +1,4 @@
+import { track } from '../../services/analytics';
 import { Copy, Trophy } from 'lucide-react';
 import { Button, IconButton } from '../ui/Button';
 import { Countdown } from '../ui/Countdown';
@@ -148,7 +149,10 @@ export default function LeagueCard({ league: initialLeague, uid, now: globalNow,
   const team = s.myTeam;
   const inSeason = !['filling', 'unscheduled', 'scheduled', 'lobby', 'drafting'].includes(s.stage);
   const sub = [league.name, inSeason && team ? formatRecord(team) : '', inSeason && s.rank ? ordinal(s.rank) : ''].filter(Boolean).join(' · ');
-  const open = (tab) => onOpen(league.id, league.name, tab);
+  const open = (tab) => {
+    track('home_card_tap', { league_id: league.id, target: tab, stage: s.stage });
+    onOpen(league.id, league.name, tab);
+  };
 
   const copyInvite = async () => {
     try {

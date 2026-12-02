@@ -85,6 +85,9 @@ function App() {
   const [liveLeague, setLiveLeague] = useState({ id: null, data: null });
   const [myLeagues, setMyLeagues] = useState([]);
   const [loadingLeagues, setLoadingLeagues] = useState(false);
+  // The account the league list was last loaded for (set after each fetch). Until it matches the signed-in user,
+  // Home shows loading: loadingLeagues starts false, so right after login Home would see "no leagues" for a moment.
+  const [leaguesLoadedFor, setLeaguesLoadedFor] = useState(null);
   const [leaguesError, setLeaguesError] = useState(false);
   
   // Sheets opened from the header and the tab bar
@@ -324,6 +327,7 @@ function App() {
     if (!currentUser) {
       setMyLeagues([]);
       setLeaguesError(false);
+      setLeaguesLoadedFor(null);
       return;
     }
     setLoadingLeagues(true);
@@ -367,6 +371,7 @@ function App() {
       }
     } finally {
       setLoadingLeagues(false);
+      setLeaguesLoadedFor(currentUser.uid);
     }
   }, [currentUser, activeLeagueId, handleSetActiveLeague, toast]);
 
@@ -565,7 +570,7 @@ function App() {
         <main className="max-w-2xl mx-auto px-4 pt-4 md:pt-6 pb-[calc(80px+env(safe-area-inset-bottom))] md:pb-10">
           <Home
             leagues={sheetLeagues}
-            loading={loadingLeagues}
+            loading={loadingLeagues || leaguesLoadedFor !== currentUser?.uid}
             error={leaguesError}
             onRetry={fetchUserLeagues}
             activeLeagueId={activeLeagueId}

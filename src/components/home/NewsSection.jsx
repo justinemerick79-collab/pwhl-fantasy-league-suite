@@ -3,6 +3,7 @@ import { collection, limit, onSnapshot, orderBy, query } from 'firebase/firestor
 import { ExternalLink, Newspaper } from 'lucide-react';
 import { db } from '../../firebase.js';
 import { Skeleton } from '../ui/States';
+import { track } from '../../services/analytics';
 
 // PWHL news under the league cards (CEO, 2026-12-02). Articles come from news_items, written every 30 minutes by
 // functions/news.js (headline, link, source, date, image; no article text). A row opens the publisher's page in a
@@ -69,12 +70,13 @@ export default function NewsSection() {
         </div>
       ) : (
         <ul className="rounded-xl border border-[var(--border-primary)] bg-white divide-y divide-[var(--border-subtle)]">
-          {items.map(item => (
+          {items.map((item, i) => (
             <li key={item.id}>
               <a
                 href={item.url}
                 target="_blank"
                 rel="noopener noreferrer"
+                onClick={() => track('news_open', { article_id: item.id, source: item.source, position: i + 1 })}
                 className="flex items-center gap-3 px-3 py-3 min-h-[72px] hover:bg-[var(--bg-surface-alt)] first:rounded-t-xl last:rounded-b-xl"
               >
                 <Thumb url={item.imageUrl} />
