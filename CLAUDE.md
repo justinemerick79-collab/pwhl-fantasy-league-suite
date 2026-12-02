@@ -129,7 +129,8 @@ npm run dev   # then open http://localhost:5173/?emulator and log in with the te
 sticks in `localStorage` until `?emulator=off`. `scripts/seedDevLeague.js` builds a made-up season (96 invented
 players, 4 PWHL teams), test users and a 4-team league; stage `draft` leaves it mid-draft with the test manager on the
 clock and a 1-hour pick clock; stage `season` completes the draft (the server builds the schedule), saves lineups,
-plays week 1 to official and leaves week 2's Wednesday games LIVE with the global simulation clock on that day. The emulator has no projections, so draft values show "—". The older `?useEmulator`
+plays week 1 to official and leaves week 2's Wednesday games LIVE with the global simulation clock on that day. Stage `admin`
+makes the test account an admin (to open the Admin console) and `user` turns it back; neither touches league data. The emulator has no projections, so draft values show "—". The older `?useEmulator`
 flag connects only Functions (production data) and is kept for back-compat. The UI kit gallery is at `/?kit`.
 
 ### Week boundaries come from the season document
