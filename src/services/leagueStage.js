@@ -46,7 +46,8 @@ export function getLeagueStage(league, { now = Date.now(), seasonWeeks } = {}) {
     return nowMs >= draftMs - LOBBY_MS ? 'lobby' : 'scheduled';
   }
 
-  if (league.playoffs?.status === 'complete' || league.playoffs?.championTeamId) return 'complete';
+  // Playoffs done, or none to play (status 'none': no playoffs chosen, or no weeks left) once the regular season ends.
+  if (league.playoffs?.status === 'complete' || league.playoffs?.status === 'none' || league.playoffs?.championTeamId) return 'complete';
 
   const firstWeek = league.schedule?.regularSeasonWeeks?.[0];
   if (firstWeek != null && Array.isArray(seasonWeeks)) {

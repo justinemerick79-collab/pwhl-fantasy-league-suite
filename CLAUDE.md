@@ -105,9 +105,10 @@ Current state when run against the emulator with the repo's own rules:
 | `test-external-sources.js` | **passes** (saved pages in `test-fixtures/external/`; no network) |
 | `test-projections.js` | **passes** |
 | `test-league-rules.js` | **passes** (league read/write rules as real users; create/join/delete callables; old letter codes) |
+| `test-league-manager.js` | **passes** (team slots, removing a team, playoff size, rule limits, bracket preview parity) |
 | `test-team-logos.js` | **passes** — needs the Storage emulator too: `--only functions,firestore,auth,storage` |
 
-All twenty-one pass. Tests that run the real sync must wait for the background `onGameSummaryWritten` writes to
+All twenty-two pass. Tests that run the real sync must wait for the background `onGameSummaryWritten` writes to
 stop before cleanup (see `test-season-weeks.js`), or leftover players leak into later tests (`test-bot-draft.js`). `test-admin-callables.js` also needs the Functions emulator on port 5001, so start all three
 emulators — or run any of these via `firebase emulators:exec --only functions,firestore,auth "npx tsx <script>"`,
 which starts the emulators, sets both env vars, runs the script and shuts down.
@@ -213,6 +214,13 @@ parity run over 10 real games showed 0 differences). Server game days are **Paci
   does not, only the fetch layer changes (Firebase goals for live G/A/+/-).
 
 ### Playoffs
+
+**Size (CEO, 2026-12-02):** no playoffs (`playoffTeams: 0`) or 2 to **8** teams, so at most 3 rounds (2 = 1 round,
+3–4 = 2, 5–8 = 3). `MAX_PLAYOFF_TEAMS` and `bracketSize` in `playoffs.js` cap any stored value; `schedule.js` reserves
+weeks with the same rule. With 0, the season ends after the last regular week (`playoffs.status: 'none'`,
+`reason: 'off'`, stage `complete`). The LM chooses in LM Tools → Playoffs (`league/PlayoffSettingsCard.jsx`), with a bracket preview
+from `src/services/playoffBracket.js#previewBracket`. That file is a browser copy of `roundCount`/`pairRound`, so keep the two in step;
+`test-league-manager.js` checks that the first round matches. `?? 4`, never `|| 4`, when reading `playoffTeams`: 0 is a real value.
 
 `functions/playoffs.js#afterWeekSettled` runs at the end of `finalizeLeagueWeek` — the one settlement path for
 real leagues (weekly scheduler) and per-league simulations. The legacy global simulation
@@ -389,6 +397,22 @@ Get Started creates a league with only a team count and a default name ("<first 
 renames it in League → LM Toolset → League Name. With no season passed, the server uses `app_settings/active_season`
 (never `TimeTravelContext.activeSeasonId`, which is a placeholder `'5'` until its listener loads); a passed season
 must exist in `pwhl_seasons`.
+
+### League manager tools
+
+`functions/leagueManager.js`, callables `setLeagueTeamCount`, `removeLeagueTeam`, `setPlayoffTeams` (commissioner or
+admin). They are shown in LM Tools (`league/ToolsView.jsx` Teams card, `PlayoffSettingsCard`).
+
+- **Team slots:** 4–12, never fewer than the teams already joined. Lowering the slots also lowers a playoff size that no
+  longer fits. **Remove a team** deletes the team doc and takes its manager out of `members`/`userIds`, `waiverOrder` and
+  `draftOrder`. The commissioner's own team can't be removed, and the person can rejoin with the invite code.
+  Both work only before the draft is **scheduled** ("Unschedule the draft to change teams"), never once it starts.
+- **Playoff teams:** can change until the draft completes (the schedule reserves playoff weeks then).
+- **Rules form:** saves `scheduleSettings.matchupDuration` by dot path, so it never overwrites `playoffTeams`.
+  `firestore.rules#validLeagueLimits` also refuses a direct commissioner write of slots outside 4–12, or of playoff
+  teams other than 0 or 2–8.
+- **Joining** appends to an existing `draftOrder`; before 2026-12-02 a shuffle before the league filled left later
+  joiners out of it.
 
 ### League stages drive the screens
 

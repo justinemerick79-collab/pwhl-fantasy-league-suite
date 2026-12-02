@@ -6,7 +6,8 @@ import { useAuth } from '../contexts/AuthContext';
 import { useToast, useConfirm } from '../contexts/FeedbackContext';
 import { userErrorMessage } from '../services/userErrors';
 import { 
-  randomizeDraftOrder, deleteLeague, submitTradeProposal, respondToTrade, cancelTradeProposal, cancelWaiverClaim, vetoTrade 
+  randomizeDraftOrder, deleteLeague, submitTradeProposal, respondToTrade, cancelTradeProposal, cancelWaiverClaim, vetoTrade,
+  setLeagueTeamCount, removeLeagueTeam, setPlayoffTeams,
 } from '../services/leagueService.js';
 import { loadPlayersById } from '../services/playerLookup.js';
 import { isLeaguePreDraft, leagueMemberIds } from '../services/leagueStatus.js';
@@ -73,8 +74,10 @@ function LeagueScreen({ activeLeagueId, initialTab, setActiveLeagueId }) {
   const [leagueNameStatus, setLeagueNameStatus] = useState(''); // '' | 'saved' | error text
 
   // Commissioner Settings Editor Form states
+  // LM Tools: team slots / remove team, and playoff size saves in flight.
+  const [teamsSaving, setTeamsSaving] = useState(false);
+  const [playoffSaving, setPlayoffSaving] = useState(false);
   const [matchupWeeksInput, setMatchupWeeksInput] = useState(1);
-  const [playoffTeamsInput, setPlayoffTeamsInput] = useState(4);
   const [savingSettings, setSavingSettings] = useState(false);
 
   // Skater scoring states
@@ -172,7 +175,6 @@ function LeagueScreen({ activeLeagueId, initialTab, setActiveLeagueId }) {
       setLeagueNameInput(data.name || '');
       if (data.scheduleSettings) {
         setMatchupWeeksInput(data.scheduleSettings.matchupDuration || 1);
-        setPlayoffTeamsInput(data.scheduleSettings.playoffTeams || 4);
       }
       if (data.tradeSettings) {
         setTradeReviewHours(data.tradeSettings.tradeReviewHours ?? 48);
@@ -306,11 +308,9 @@ function LeagueScreen({ activeLeagueId, initialTab, setActiveLeagueId }) {
     try {
       const docRef = doc(db, 'fantasy_leagues', activeLeagueId);
       await updateDoc(docRef, {
-        scheduleSettings: {
-          matchupDuration: parseInt(matchupWeeksInput),
-          playoffTeams: parseInt(playoffTeamsInput),
-          playoffDuration: 1
-        },
+        // Playoff teams have their own card (LM Tools → Playoffs); leave them as they are.
+        'scheduleSettings.matchupDuration': parseInt(matchupWeeksInput),
+        'scheduleSettings.playoffDuration': 1,
         rosterSettings: {
           forwards: {
             starters: parseInt(forwardsStarters),
@@ -381,6 +381,57 @@ function LeagueScreen({ activeLeagueId, initialTab, setActiveLeagueId }) {
         console.error(err);
         toast("Couldn't unschedule. Try again.", { tone: 'error' });
       }
+    }
+  };
+
+  // LM Tools → Teams: team slots (4–12) and removing a team. Server checks the limits (functions/leagueManager.js).
+  const handleChangeTeamCount = async (maxTeams) => {
+    setTeamsSaving(true);
+    try {
+      await setLeagueTeamCount(activeLeagueId, maxTeams);
+      toast(`${maxTeams} team slots`);
+      await fetchLeagueDetails();
+    } catch (err) {
+      console.error(err);
+      toast(userErrorMessage(err, "Couldn't change the team slots. Try again."), { tone: 'error' });
+    } finally {
+      setTeamsSaving(false);
+    }
+  };
+  const handleRemoveTeam = async (team) => {
+    const name = team.teamName || 'this team';
+    const ok = await confirm({
+      title: `Remove ${name}?`,
+      body: 'Its manager leaves the league. They can join again with the invite code.',
+      confirmLabel: 'Remove',
+      tone: 'danger',
+    });
+    if (!ok) return;
+    setTeamsSaving(true);
+    try {
+      await removeLeagueTeam(activeLeagueId, team.id);
+      toast(`${name} removed`);
+      await fetchLeagueDetails();
+    } catch (err) {
+      console.error(err);
+      toast(userErrorMessage(err, "Couldn't remove the team. Try again."), { tone: 'error' });
+    } finally {
+      setTeamsSaving(false);
+    }
+  };
+
+  // LM Tools → Playoffs.
+  const handleSavePlayoffTeams = async (playoffTeams) => {
+    setPlayoffSaving(true);
+    try {
+      await setPlayoffTeams(activeLeagueId, playoffTeams);
+      toast('Playoffs saved');
+      await fetchLeagueDetails();
+    } catch (err) {
+      console.error(err);
+      toast(userErrorMessage(err, "Couldn't save the playoffs. Try again."), { tone: 'error' });
+    } finally {
+      setPlayoffSaving(false);
     }
   };
 
@@ -585,11 +636,8 @@ function LeagueScreen({ activeLeagueId, initialTab, setActiveLeagueId }) {
       locked={isDraftScheduled}
       saving={savingSettings}
       onSubmit={handleSaveLeagueSettings}
-      maxTeams={leagueData.maxTeams}
       matchupWeeksInput={matchupWeeksInput}
       setMatchupWeeksInput={setMatchupWeeksInput}
-      playoffTeamsInput={playoffTeamsInput}
-      setPlayoffTeamsInput={setPlayoffTeamsInput}
       roster={[
         { key: 'forwards', label: 'F', name: 'Forwards',
           starters: { val: forwardsStarters, set: setForwardsStarters, min: 1, max: 15 },
@@ -638,7 +686,7 @@ function LeagueScreen({ activeLeagueId, initialTab, setActiveLeagueId }) {
           <StandingsTable
             rankedTeams={rankedTeams}
             myTeamId={myTeam?.id}
-            playoffTeams={leagueData.scheduleSettings?.playoffTeams || 4}
+            playoffTeams={Math.min(leagueData.scheduleSettings?.playoffTeams ?? 4, 8)}
             className="lg:col-span-7"
           />
           <PlayoffBracket leagueData={leagueData} teams={teams} rankedTeams={rankedTeams} playoffMatchups={playoffMatchups} myTeamId={myTeam?.id} />
@@ -716,6 +764,11 @@ function LeagueScreen({ activeLeagueId, initialTab, setActiveLeagueId }) {
           inviteCopied={inviteCopied}
           onCopyInvite={handleCopyInvite}
           onDeleteLeague={handleDeleteLeague}
+          teamsSaving={teamsSaving}
+          onChangeTeamCount={handleChangeTeamCount}
+          onRemoveTeam={handleRemoveTeam}
+          playoffSaving={playoffSaving}
+          onSavePlayoffTeams={handleSavePlayoffTeams}
           rulesForm={rulesForm}
         />
       )}

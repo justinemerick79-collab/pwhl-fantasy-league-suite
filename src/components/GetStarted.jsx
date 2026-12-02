@@ -16,7 +16,7 @@ const GENERIC_TEAM_NAMES = [
   "Great Lakes Royals", "East Coast Rush", "North Star Pride", "Wave Athletic Club"
 ];
 
-const TEAM_COUNT_OPTIONS = [4, 6, 8, 10];
+const TEAM_COUNT_OPTIONS = [4, 6, 8, 10, 12]; // the commissioner can set any count from 4 to 12 later in LM Tools
 
 const JOIN_ERROR_TEXT = {
   'League not found.': 'No league has this code.',

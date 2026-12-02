@@ -9,8 +9,10 @@
  *
  * Rules:
  *  - Seeding: win percentage (a tie counts half a win), then points for, then team id.
+ *  - Size: no playoffs (0), or 2 to MAX_PLAYOFF_TEAMS (8) teams, so at most 3 rounds: 2 teams = 1 round,
+ *    3–4 = 2 rounds, 5–8 = 3 rounds (CEO, 2026-12-02). A larger stored value is treated as 8.
  *  - Byes: a bracket that is not a power of two gives the top seeds a first-round bye
- *    (6 teams → seeds 1 and 2).
+ *    (6 teams → seeds 1 and 2). src/services/playoffBracket.js draws the same bracket for the LM preview.
  *  - Pairing: every round, the best remaining seed plays the worst remaining seed.
  *  - A playoff matchup does not change regular-season records. A tied playoff
  *    matchup goes to the higher seed.
@@ -19,8 +21,15 @@
  */
 const { Timestamp } = require("firebase-admin/firestore");
 
+const MAX_PLAYOFF_TEAMS = 8;
+
+/** Playoff teams that will actually play: the setting, capped at the team count and MAX_PLAYOFF_TEAMS. */
+function bracketSize(playoffTeams, teamCount) {
+  return Math.max(0, Math.min(Number(playoffTeams) || 0, Number(teamCount) || 0, MAX_PLAYOFF_TEAMS));
+}
+
 function roundCount(n) {
-  return n >= 2 ? Math.ceil(Math.log2(n)) : 0;
+  return n >= 2 ? Math.ceil(Math.log2(Math.min(n, MAX_PLAYOFF_TEAMS))) : 0;
 }
 
 /** Team ids in seed order (best first). */
@@ -99,10 +108,11 @@ async function afterWeekSettled(db, leagueId, weekNum) {
       const teamsSnap = await tx.get(leagueRef.collection("teams"));
       const teams = teamsSnap.docs.map(d => ({ id: d.id, ...d.data() }));
       teams.forEach(t => { nameOf[t.id] = t.teamName; });
-      const n = Math.min(playoffTeams, teams.length);
+      const n = bracketSize(playoffTeams, teams.length);
       const rounds = roundCount(n);
       if (rounds === 0 || playoffWeeks.length < rounds * duration) {
-        tx.update(leagueRef, { playoffs: { status: "none", reason: rounds === 0 ? "fewer than 2 playoff teams" : "not enough playoff weeks" } });
+        const reason = playoffTeams === 0 ? "off" : rounds === 0 ? "fewer than 2 playoff teams" : "not enough playoff weeks";
+        tx.update(leagueRef, { playoffs: { status: "none", reason } });
         return "no playoffs";
       }
       const seeds = seedTeams(teams).slice(0, n);
@@ -150,4 +160,4 @@ function playoffWinner(m, homeScore, awayScore) {
   return (m.homeSeed || 99) <= (m.awaySeed || 99) ? m.homeTeamId : m.awayTeamId;
 }
 
-module.exports = { afterWeekSettled, playoffWinner, seedTeams, pairRound, roundCount, roundWeeks };
+module.exports = { afterWeekSettled, playoffWinner, seedTeams, pairRound, roundCount, roundWeeks, bracketSize, MAX_PLAYOFF_TEAMS };

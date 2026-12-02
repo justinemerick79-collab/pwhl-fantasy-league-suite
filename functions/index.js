@@ -48,6 +48,17 @@ exports.deleteLeague = onCall({ region: "us-central1", timeoutSeconds: 300 }, as
   });
 });
 
+/** League manager tools (functions/leagueManager.js): team slots, removing a team, playoff size. */
+const leagueManager = require("./leagueManager");
+for (const name of ["setLeagueTeamCount", "removeLeagueTeam", "setPlayoffTeams"]) {
+  exports[name] = onCall({ region: "us-central1" }, async (request) => {
+    requireSignedIn(request);
+    return leagueManager[name](db, request.auth, request.data || {}, {
+      isAdmin: (auth) => rosterActions.isAdminUid(db, auth),
+    });
+  });
+}
+
 /**
  * Roster-changing actions (functions/rosterActions.js): draft picks, auto-draft,
  * add/drop, waiver claims, trades, active/bench moves. Server-only so that

@@ -64,11 +64,8 @@ export default function RulesForm({
   locked,
   saving,
   onSubmit,
-  maxTeams,
   matchupWeeksInput,
   setMatchupWeeksInput,
-  playoffTeamsInput,
-  setPlayoffTeamsInput,
   roster,
   benchSize,
   setBenchSize,
@@ -109,16 +106,6 @@ export default function RulesForm({
               options={[{ value: 1, label: '1 week' }, { value: 2, label: '2 weeks' }]}
               value={Number(matchupWeeksInput)}
               onChange={setMatchupWeeksInput}
-            />
-          </div>
-          <div className="flex flex-col gap-1.5">
-            <span className="text-sm text-slate-700">Playoff teams</span>
-            <SegmentedControl
-              label="Playoff teams"
-              fullWidth
-              options={[4, 6, 8].filter(n => n <= (maxTeams || 8)).map(n => ({ value: n, label: String(n) }))}
-              value={Number(playoffTeamsInput)}
-              onChange={setPlayoffTeamsInput}
             />
           </div>
         </section>
