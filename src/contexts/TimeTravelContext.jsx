@@ -1,6 +1,7 @@
 import { createContext, useContext, useState, useEffect, useCallback, useMemo } from 'react';
 import { db } from '../firebase';
 import { doc, onSnapshot, setDoc } from 'firebase/firestore';
+import { useAuth } from './AuthContext';
 
 const EMPTY_LEAGUE_SIM = { isSimulation: false, simulatedDate: null, leagueId: null };
 
@@ -26,6 +27,12 @@ export function TimeTravelProvider({ children }) {
   const [activeSeasonName, setActiveSeasonName] = useState('2024-25 Regular Season');
   const [activeLeagueId, setActiveLeagueId] = useState(localStorage.getItem('pwhl_active_league') || null);
 
+  // The rules let only signed-in users read the clock and leagues. A listener started while signed out fails once
+  // and never retries, so these listeners restart when the user changes. Before this, the app kept the real date
+  // after a login until the page was reloaded (the simulation bar was missing and Matchup showed the wrong week).
+  const { currentUser } = useAuth();
+  const uid = currentUser?.uid || null;
+
   useEffect(() => {
     // Listen to global app_settings/active_season document
     const docRef = doc(db, 'app_settings', 'active_season');
@@ -46,6 +53,7 @@ export function TimeTravelProvider({ children }) {
 
   useEffect(() => {
     // Listen to global admin_settings/simulation_state document (backward compatibility)
+    if (!uid) return undefined;
     const docRef = doc(db, 'admin_settings', 'simulation_state');
     const unsubscribe = onSnapshot(docRef, (snap) => {
       if (snap.exists()) {
@@ -56,11 +64,11 @@ export function TimeTravelProvider({ children }) {
     });
 
     return () => unsubscribe();
-  }, []);
+  }, [uid]);
 
   // Per-league simulation listener: watches the active league doc for simulation fields
   useEffect(() => {
-    if (!activeLeagueId) return;
+    if (!activeLeagueId || !uid) return;
 
     const leagueRef = doc(db, 'fantasy_leagues', activeLeagueId);
     const unsubscribe = onSnapshot(leagueRef, (snap) => {
@@ -81,7 +89,7 @@ export function TimeTravelProvider({ children }) {
     });
 
     return () => unsubscribe();
-  }, [activeLeagueId]);
+  }, [activeLeagueId, uid]);
 
   // Only trust simulation state that belongs to the currently active league.
   // Switching leagues leaves the previous league's snapshot in state until the

@@ -106,9 +106,10 @@ Current state when run against the emulator with the repo's own rules:
 | `test-projections.js` | **passes** |
 | `test-league-rules.js` | **passes** (league read/write rules as real users; create/join/delete callables; old letter codes) |
 | `test-league-manager.js` | **passes** (team slots, removing a team, playoff size, rule limits, bracket preview parity) |
+| `test-home-cards.js` | **passes** — pure logic, no emulator: `npx tsx test-home-cards.js` |
 | `test-team-logos.js` | **passes** — needs the Storage emulator too: `--only functions,firestore,auth,storage` |
 
-All twenty-two pass. Tests that run the real sync must wait for the background `onGameSummaryWritten` writes to
+All twenty-three pass. Tests that run the real sync must wait for the background `onGameSummaryWritten` writes to
 stop before cleanup (see `test-season-weeks.js`), or leftover players leak into later tests (`test-bot-draft.js`). `test-admin-callables.js` also needs the Functions emulator on port 5001, so start all three
 emulators — or run any of these via `firebase emulators:exec --only functions,firestore,auth "npx tsx <script>"`,
 which starts the emulators, sets both env vars, runs the script and shuts down.
@@ -366,6 +367,10 @@ Bare `YYYY-MM-DD` strings are deliberately parsed as `T08:00:00-08:00` to avoid 
 **When adding date logic, call `getSimulatedDate()` — never `new Date()` directly.** Both legacy and
 per-league paths must keep working.
 
+The clock listeners (`simulation_state`, the active league's simulation fields) restart when the signed-in user
+changes. The rules refuse them while signed out, and a failed listener never retries, so before 2026-12-02 a login
+kept the real date until a reload (no simulation bar; Matchup showed the wrong week).
+
 **Waivers and accepted trades are processed on the server**, never in the browser (`functions/transactions.js`).
 `processTransactionsScheduled` runs every 15 minutes for all `active`/`active_full` leagues, using each league's
 `getSystemDate`; `onLeagueSimulatedDateWritten` also runs it when a simulation's date moves; `onTradeWritten`
@@ -439,7 +444,16 @@ admin). They are shown in LM Tools (`league/ToolsView.jsx` Teams card, `PlayoffS
   account has no league. Bottom bar: Home · Matchup · Roster · Players · League. The account sheet ("More") is the
   header avatar at every width. The logo and the Home tab go Home; the header league switcher is hidden there. A
   league chosen on Home becomes active and opens on its first tab. Other paths (`/roster` …) still open directly.
-  Plan (league cards with live score, News) is in steps; step 1 shows one row per league and "Join or start a league".
+  Cards (`home/LeagueCard.jsx`): one per league, side by side (scroll-snap, the next card peeks in), live draft first,
+  then the active league; a small "Join or start a league" card last, or alone when there is no league. What a card shows
+  per stage is `services/homeCard.js#homeCardState` (pure; `test-home-cards.js`): filling (invite code), draft time,
+  countdown, Go to draft, week 1 opponent, this week's matchup, bye, PWHL off week, playoff round or bye, eliminated,
+  champion / final place. Matchup is greyed with the reason when there is no matchup. Each card listens to its league,
+  teams, three weeks of matchups (playoff rounds are stored under their last week), the season's week map and, while
+  drafting, the draft state (`home/useLeagueCard.js`). A score shows once the matchup is settled or has `liveScore`
+  (step 3 of the plan writes it); News is step 4.
+  The card row is `relative` on purpose: the Countdown's `sr-only` text is absolutely positioned and otherwise
+  escapes the row's overflow clip, which made the whole page scroll sideways.
 - Default league on first load: a live draft first, then the league this account last opened
   (`jb_last_league_<uid>`), then the newest. `pwhl_active_league` stays as the services' bridge key.
 - Seed each stage locally: `scripts/seedDevLeague.js filling | unscheduled | scheduled | draft | preseason | season`.
