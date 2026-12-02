@@ -398,7 +398,15 @@ must exist in `pwhl_seasons`.
 - The first tab keeps the key `matchup` but reads **Draft** in pre-draft stages and **Matchup** after (CEO, 2026-12-01).
   Pre-draft it shows the Draft home (`matchup/DraftHome.jsx`: invite card for every member, joined teams, the
   commissioner's draft-time form via `leagueService.scheduleLeagueDraft`, countdown, "Go to draft").
-- League sub-tabs: pre-draft **Teams · Settings · Tools**; after the draft **Standings · Moves · Settings · Tools**.
+- League sub-tabs: pre-draft **Teams · Menu**; after the draft **Standings · Moves · Menu** (CEO, 2026-12-01). The Menu
+  (`league/LeagueMenu.jsx`, links from `navigation.js#leagueMenuLinks`) opens pages with a back link: **League info**
+  (team name, settings, roster, scoring), **Schedule** (any team's weeks; W/L and score once played), **Activity**,
+  **Draft recap** (from draft start) and **LM Tools** (commissioner only; tab key `manager`). Pre-draft only League info
+  and LM Tools. The old `settings` tab key opens League info.
+- **Activity** reads `fantasy_leagues/{id}/activity`, written only by the server inside the transaction that moves the
+  players (`functions/activityLog.js`: add/drop in `submitAddDrop`, waiver awards and processed trades in
+  `transactions.js`). Draft picks are not logged there; Draft recap reads `draft/state`. A new roster-changing path must
+  log too.
 - Roster pre-draft is an empty state; in preseason it opens on week 1's first game day.
 - App keeps a live listener on the active league doc, so stage changes (draft completes) reach the shell at once.
   `DraftBanner` shows "You're up in the draft" on other tabs while a draft runs.
@@ -419,7 +427,7 @@ league). `test-league-rules.js` checks each line below as real signed-in users.
   admins may edit any team (commissioner power, as on other fantasy sites).
 - **Daily lineups:** the team owner, for today or later (date rule below), and every player in `activeLineup` and
   `bench` must be on the team's `players` (empty slots `''` / `null` allowed). Never deleted from the browser.
-- **draft:** commissioner (start/restart). **matchups, waivers, waiver_claims, trades:** server only.
+- **draft:** commissioner (start/restart). **matchups, waivers, waiver_claims, trades, activity:** server only.
 - **Delete:** through the `deleteLeague` callable (`functions/leagueMembership.js`, commissioner or admin), which
   recursively deletes every subcollection. A browser `deleteDoc` on the league removed only the league doc and orphaned
   teams, lineups, matchups, draft, waivers, claims and trades.
@@ -588,7 +596,7 @@ PWHL reference data (read-mostly, synced from the feed): `pwhl_seasons`, `pwhl_t
 Computed: `daily_game_stats`.
 
 Fantasy: `fantasy_leagues/{leagueId}` with subcollections `teams/{teamId}` (and nested
-`daily_lineups/{date}`), `matchups`, `draft`, `waivers`, `waiver_claims`, `trades`.
+`daily_lineups/{date}`), `matchups`, `draft`, `waivers`, `waiver_claims`, `trades`, `activity`.
 
 Settings: `app_settings/active_season`, `admin_settings/simulation_state`. Users: `users/{uid}`.
 
@@ -607,9 +615,8 @@ use `getPSTDateStr()` for anything keyed by game day (notably `daily_lineups/{da
 ### UI
 
 `src/App.jsx` is the shell and does its own tab routing from a `currentTab` string synced to the URL — there
-is no router. Valid tabs: `matchup`, `roster`, `players`, `standings`, `transactions`, `settings`, `manager`,
-plus `draft_room`. `standings`/`transactions`/`settings`/`manager` all render `League` with a different
-`initialTab`. Styling is **Tailwind via CDN `<script>` in `index.html`** — there is no Tailwind build step,
+is no router. Valid tabs: `matchup`, `roster`, `players`, `draft_room`, plus the League tabs in
+`shell/navigation.js#LEAGUE_TABS`, which all render `League` with a different `initialTab`. Styling is **Tailwind via CDN `<script>` in `index.html`** — there is no Tailwind build step,
 so no custom config or `@apply`.
 
 ### Product analytics

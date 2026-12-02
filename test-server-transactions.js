@@ -82,6 +82,10 @@ async function waivers() {
   const order = (await L.get()).data().waiverOrder;
   check(JSON.stringify(order) === JSON.stringify(["C", "A", "B", "D"]), `waiver order after A, A, B, D win: ${order}`);
 
+  const log = (await L.collection("activity").get()).docs.map(d => d.data()).filter(a => a.type === "waiver");
+  check(log.length === 4, `4 waiver awards logged to activity (${log.length})`);
+  check(log.some(a => a.teams[0].teamId === "D" && same(a.teams[0].added, ["p4"]) && same(a.teams[0].dropped, ["d1"])),
+    "D's award logs the add and the drop");
   const again = await processLeagueWaivers(db, L.id, NOW);
   check(again.expired === 0, "a second run finds nothing to do");
 }
@@ -102,6 +106,10 @@ async function trades() {
   check(out.ready === "processed", `ready trade processed (${out.ready})`);
   check(same(await players(L, "P"), ["x3", "y1"]) && same(await players(L, "R"), ["y2", "x1"]), "players swapped and P's drop removed");
   check(await exists(L, "waivers", "x2"), "P's dropped player goes on waivers");
+  const tradeLog = (await L.collection("activity").get()).docs.map(d => d.data()).filter(a => a.type === "trade");
+  const pEntry = tradeLog[0]?.teams.find(t => t.teamId === "P");
+  check(tradeLog.length === 1 && pEntry && same(pEntry.added, ["y1"]) && same(pEntry.dropped, ["x2"]),
+    `the processed trade is logged once, with P's received player and drop (${tradeLog.length})`);
   check(out.waiting === "waiting" && (await L.collection("trades").doc("waiting").get()).data().status === "accepted", "trade still in review is left waiting");
   check(out.vetoed === "vetoed", `trade at the veto threshold is vetoed (${out.vetoed})`);
   check(out.gone === "voided", `trade whose player is gone is voided (${out.gone})`);

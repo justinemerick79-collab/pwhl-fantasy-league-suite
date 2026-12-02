@@ -237,6 +237,11 @@ service cloud.firestore {
         allow read: if canReadLeague(leagueId);
         allow write: if isAuthenticated() && isAdmin();
       }
+      // Roster-move log (functions/activityLog.js). Server only.
+      match /activity/{document=**} {
+        allow read: if canReadLeague(leagueId);
+        allow write: if isAuthenticated() && isAdmin();
+      }
     }
 
     // App Settings

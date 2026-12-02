@@ -3,7 +3,8 @@ import { isLeagueInSeason } from '../../services/leagueStatus';
 import { TextField } from '../ui/Form';
 import { CARD, SECTION_TITLE, GOALIE_SCORING, SKATER_SCORING, formatDateTime, formatRuleValue } from './leagueFormat';
 
-// League → Settings, for every manager: my team name, then the league's rules and scoring (read-only).
+// League → League info, for every manager: my team name, then the league's basic settings, roster settings and
+// scoring (read-only; the commissioner edits them in LM Tools).
 
 function ScoringList({ title, fields, values }) {
   return (
@@ -41,15 +42,54 @@ export function ScoringTable({ scoringSettings, className = '' }) {
   );
 }
 
-export default function SettingsView({ leagueData, myTeam, teamNameInput, setTeamNameInput, savingTeam, onSaveTeam }) {
+function InfoList({ title, rows }) {
+  return (
+    <section className={CARD}>
+      <h2 className={`${SECTION_TITLE} px-4 pt-4 pb-1`}>{title}</h2>
+      <dl>
+        {rows.map(r => (
+          <div key={r.label} className="flex items-center justify-between gap-3 min-h-[44px] px-4 border-b border-[var(--border-subtle)] last:border-b-0">
+            <dt className="text-sm text-slate-600">{r.label}</dt>
+            <dd className="text-sm font-semibold tabular-nums text-[var(--text-primary)] text-right">{r.value}</dd>
+          </div>
+        ))}
+      </dl>
+    </section>
+  );
+}
+
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+
+export default function LeagueInfoView({ leagueData, myTeam, teamNameInput, setTeamNameInput, savingTeam, onSaveTeam }) {
   const weeks = Number(leagueData.scheduleSettings?.matchupDuration || 1);
-  const rules = [
-    { label: 'Matchup length', value: weeks === 1 ? '1 week' : `${weeks} weeks` },
-    { label: 'Playoff teams', value: leagueData.scheduleSettings?.playoffTeams || 4 },
+  const trade = leagueData.tradeSettings || {};
+  const vetoes = trade.enableVetoes !== false;
+  const basic = [
+    { label: 'League', value: leagueData.name || '' },
+    { label: 'Teams', value: leagueData.maxTeams },
     { label: 'Draft', value: leagueData.status === 'drafting' ? 'Live'
       : isLeagueInSeason(leagueData) ? 'Done'
         : leagueData.draftDate ? formatDateTime(leagueData.draftDate) : 'Not set' },
-    { label: 'Teams', value: leagueData.maxTeams },
+    { label: 'Draft type', value: 'Snake' },
+    { label: 'Matchup length', value: plural(weeks, 'week', 'weeks') },
+    { label: 'Playoff teams', value: leagueData.scheduleSettings?.playoffTeams || 4 },
+    { label: 'Waivers', value: '48 hours' },
+    { label: 'Trade review', value: plural(Number(trade.tradeReviewHours ?? 48), 'hour', 'hours') },
+    { label: 'Vetoes to block a trade', value: vetoes ? (trade.vetoThreshold ?? 3) : 'Off' },
+  ];
+
+  const r = leagueData.rosterSettings || {};
+  const slot = (pos, def) => ({ starters: pos?.starters ?? def.starters, max: pos?.max ?? def.max });
+  const f = slot(r.forwards, { starters: 6, max: 10 });
+  const d = slot(r.defense, { starters: 4, max: 8 });
+  const g = slot(r.goalies, { starters: 1, max: 3 });
+  const bench = r.bench ?? 4;
+  const roster = [
+    { label: 'Forwards', value: `${f.starters} start · ${f.max} max` },
+    { label: 'Defense', value: `${d.starters} start · ${d.max} max` },
+    { label: 'Goalies', value: `${g.starters} start · ${g.max} max` },
+    { label: 'Bench', value: bench },
+    { label: 'Roster size', value: f.starters + d.starters + g.starters + bench },
   ];
 
   return (
@@ -71,18 +111,8 @@ export default function SettingsView({ leagueData, myTeam, teamNameInput, setTea
             </Button>
           </form>
         )}
-
-        <section className={CARD}>
-          <h2 className={`${SECTION_TITLE} px-4 pt-4 pb-1`}>Rules</h2>
-          <dl>
-            {rules.map(r => (
-              <div key={r.label} className="flex items-center justify-between gap-3 min-h-[44px] px-4 border-b border-[var(--border-subtle)] last:border-b-0">
-                <dt className="text-sm text-slate-600">{r.label}</dt>
-                <dd className="text-sm font-semibold tabular-nums text-[var(--text-primary)] text-right">{r.value}</dd>
-              </div>
-            ))}
-          </dl>
-        </section>
+        <InfoList title="Settings" rows={basic} />
+        <InfoList title="Roster" rows={roster} />
       </div>
 
       <ScoringTable scoringSettings={leagueData.scoringSettings} className="lg:col-span-7" />

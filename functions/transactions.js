@@ -25,6 +25,7 @@
  *    still waiting, so a second run cannot overwrite a processed trade.
  */
 const { Timestamp } = require("firebase-admin/firestore");
+const { logActivity } = require("./activityLog");
 
 const WAIVER_HOURS = 48;
 const DEFAULT_ROSTER = { bench: 4, forwards: { starters: 6 }, defense: { starters: 4 }, goalies: { starters: 1 } };
@@ -38,7 +39,7 @@ const ms = (ts) => (ts && typeof ts.toMillis === "function" ? ts.toMillis() : nu
 
 /**
  * Process every expired waiver in one league, in one transaction.
- * @returns {Promise<{expired:number, awarded:Array<{playerId:string,teamId:string}>, freeAgents:string[]}>}
+ * @returns {Promise<{expired:number, awarded:Array<{playerId:string,teamId:string,dropPlayerId:string|null}>, freeAgents:string[]}>}
  */
 async function processLeagueWaivers(db, leagueId, nowMs) {
   const leagueRef = db.collection("fantasy_leagues").doc(leagueId);
@@ -92,6 +93,7 @@ async function processLeagueWaivers(db, leagueId, nowMs) {
         .sort((a, b) => rank(a.teamId) - rank(b.teamId) || (ms(a.createdAt) || 0) - (ms(b.createdAt) || 0));
 
       let winner = null;
+      let winnerDrop = null;
       if (!ownerOf(playerId)) {
         for (const claim of claims) {
           const roster = rosters[claim.teamId];
@@ -108,11 +110,12 @@ async function processLeagueWaivers(db, leagueId, nowMs) {
           if (drop) newWaivers.push({ playerId: drop, droppedByTeamId: claim.teamId });
           order = order.filter(id => id !== claim.teamId).concat(claim.teamId);
           winner = claim.teamId;
+          winnerDrop = drop;
           break;
         }
       }
 
-      if (winner) result.awarded.push({ playerId, teamId: winner });
+      if (winner) result.awarded.push({ playerId, teamId: winner, dropPlayerId: winnerDrop });
       else result.freeAgents.push(playerId);
       deletes.push(waiver.ref, ...claims.map(c => c.ref));
     }
@@ -124,6 +127,9 @@ async function processLeagueWaivers(db, leagueId, nowMs) {
     const deadline = Timestamp.fromMillis(nowMs + WAIVER_HOURS * 3600 * 1000);
     for (const w of newWaivers) {
       tx.set(waiversCol.doc(String(w.playerId)), { playerId: w.playerId, droppedByTeamId: w.droppedByTeamId, waiverDeadline: deadline, createdAt: now });
+    }
+    for (const a of result.awarded) {
+      logActivity(tx, leagueRef, { type: "waiver", atMs: nowMs, teams: [{ teamId: a.teamId, added: [a.playerId], dropped: [a.dropPlayerId] }] });
     }
     if (JSON.stringify(order) !== JSON.stringify(originalOrder)) tx.update(leagueRef, { waiverOrder: order });
     return result;
@@ -190,6 +196,14 @@ async function processLeagueTrades(db, leagueId, nowMs) {
       const wDeadline = Timestamp.fromMillis(nowMs + WAIVER_HOURS * 3600 * 1000);
       for (const d of pDrops) tx.set(leagueRef.collection("waivers").doc(String(d)), { playerId: d, droppedByTeamId: trade.proposerTeamId, waiverDeadline: wDeadline, createdAt: now });
       for (const d of rDrops) tx.set(leagueRef.collection("waivers").doc(String(d)), { playerId: d, droppedByTeamId: trade.receiverTeamId, waiverDeadline: wDeadline, createdAt: now });
+      logActivity(tx, leagueRef, {
+        type: "trade",
+        atMs: nowMs,
+        teams: [
+          { teamId: trade.proposerTeamId, added: rSends, sent: pSends, dropped: pDrops },
+          { teamId: trade.receiverTeamId, added: pSends, sent: rSends, dropped: rDrops },
+        ],
+      });
       return finish("processed");
     });
   }
