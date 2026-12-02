@@ -1,6 +1,6 @@
 import { ChevronDown } from 'lucide-react';
 
-// Top bar: logo (home), league switcher, account button (≥ 768 px; phones use "More" in the tab bar).
+// Top bar: logo (Home), league switcher (not on Home), account button (all widths).
 // 56 px tall, below the iPhone status bar / notch.
 export default function AppHeader({ onHome, leagueName, onOpenLeagues, onOpenAccount, accountInitial, showLeague, signedIn }) {
   return (
@@ -38,7 +38,7 @@ export default function AppHeader({ onHome, leagueName, onOpenLeagues, onOpenAcc
             onClick={onOpenAccount}
             aria-haspopup="dialog"
             aria-label="Account"
-            className="hidden md:inline-flex ml-auto w-11 h-11 items-center justify-center rounded-full
+            className="inline-flex ml-auto shrink-0 w-11 h-11 items-center justify-center rounded-full
               bg-[var(--brand-primary-tint)] text-[var(--brand-primary-hover)] text-sm font-semibold cursor-pointer"
           >
             {accountInitial}

@@ -435,6 +435,11 @@ admin). They are shown in LM Tools (`league/ToolsView.jsx` Teams card, `PlayoffS
 - Roster pre-draft is an empty state; in preseason it opens on week 1's first game day.
 - App keeps a live listener on the active league doc, so stage changes (draft completes) reach the shell at once.
   `DraftBanner` shows "You're up in the draft" on other tabs while a draft runs.
+- **Home** (`/`, `home/Home.jsx`; CEO, 2026-12-02): login lands here, and so does every signed-in screen while the
+  account has no league. Bottom bar: Home · Matchup · Roster · Players · League. The account sheet ("More") is the
+  header avatar at every width. The logo and the Home tab go Home; the header league switcher is hidden there. A
+  league chosen on Home becomes active and opens on its first tab. Other paths (`/roster` …) still open directly.
+  Plan (league cards with live score, News) is in steps; step 1 shows one row per league and "Join or start a league".
 - Default league on first load: a live draft first, then the league this account last opened
   (`jb_last_league_<uid>`), then the newest. `pwhl_active_league` stays as the services' bridge key.
 - Seed each stage locally: `scripts/seedDevLeague.js filling | unscheduled | scheduled | draft | preseason | season`.
@@ -640,7 +645,7 @@ use `getPSTDateStr()` for anything keyed by game day (notably `daily_lineups/{da
 ### UI
 
 `src/App.jsx` is the shell and does its own tab routing from a `currentTab` string synced to the URL — there
-is no router. Valid tabs: `matchup`, `roster`, `players`, `draft_room`, plus the League tabs in
+is no router. Valid tabs: `home` (the base URL `/`), `matchup`, `roster`, `players`, `draft_room`, plus the League tabs in
 `shell/navigation.js#LEAGUE_TABS`, which all render `League` with a different `initialTab`. Styling is **Tailwind via CDN `<script>` in `index.html`** — there is no Tailwind build step,
 so no custom config or `@apply`.
 
