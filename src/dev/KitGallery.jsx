@@ -10,6 +10,7 @@ import { PlayerRow } from '../components/ui/PlayerRow';
 import { DayPicker } from '../components/ui/DayPicker';
 import { Countdown } from '../components/ui/Countdown';
 import { StatusPill } from '../components/ui/StatusPill';
+import { StatTable } from '../components/ui/StatTable';
 import PwhlTeamLabel from '../components/PwhlTeamLabel';
 import { useConfirm, useToast } from '../contexts/FeedbackContext';
 import { buildWeek } from './galleryData';
@@ -142,6 +143,10 @@ export default function KitGallery() {
           </div>
         </Section>
 
+        <Section title="Stat table (≥ 768 px screens)">
+          <GalleryStatTable />
+        </Section>
+
         <Section title="Day picker">
           <DayPicker
             days={week.days}
@@ -194,5 +199,35 @@ export default function KitGallery() {
         </div>
       </Sheet>
     </main>
+  );
+}
+
+// Stat table demo: sticky name column, sortable heads, action cell.
+const TABLE_ROWS = [
+  { id: '1', pos: 'F', name: 'Sarah Fillier', team: 'NY', gp: 12, g: 7, a: 9, sog: 41, pts: 31.5 },
+  { id: '2', pos: 'F', name: 'Marie-Philip Poulin', team: 'MTL', gp: 11, g: 6, a: 10, sog: 38, pts: 30.2 },
+  { id: '3', pos: 'D', name: 'Renata Fast', team: 'TOR', gp: 12, g: 2, a: 8, sog: 29, pts: 19.4 },
+];
+function GalleryStatTable() {
+  const [sort, setSort] = useState({ key: 'pts', dir: 'desc' });
+  const rows = [...TABLE_ROWS].sort((a, b) => (sort.dir === 'desc' ? b[sort.key] - a[sort.key] : a[sort.key] - b[sort.key]));
+  return (
+    <StatTable
+      columns={[
+        { key: 'gp', label: 'GP', align: 'right', sortable: true },
+        { key: 'g', label: 'G', align: 'right', sortable: true },
+        { key: 'a', label: 'A', align: 'right', sortable: true },
+        { key: 'sog', label: 'SOG', align: 'right', sortable: true },
+        { key: 'pts', label: 'PTS', align: 'right', sortable: true, format: (v) => v.toFixed(1) },
+      ]}
+      rows={rows}
+      rowKey={(r) => r.id}
+      sortKey={sort.key}
+      sortDir={sort.dir}
+      onSort={(key) => setSort(s => ({ key, dir: s.key === key && s.dir === 'desc' ? 'asc' : 'desc' }))}
+      renderName={(r) => <span className="flex items-center gap-2"><PositionChip pos={r.pos} />{r.name}</span>}
+      onRowClick={() => {}}
+      renderAction={() => <Button>Add</Button>}
+    />
   );
 }

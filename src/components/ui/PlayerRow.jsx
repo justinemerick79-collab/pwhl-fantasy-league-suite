@@ -25,6 +25,7 @@ export function PlayerRow({
   action,
   density = 'default',
   selected = false,
+  selectable = false, // row is a choice in a list (e.g. pick a player to drop): announces selected / not selected
   mine = false,
   locked = false,
   lockReason,
@@ -87,6 +88,7 @@ export function PlayerRow({
         <button
           type="button"
           onClick={onOpen}
+          aria-pressed={selectable ? !!selected : undefined}
           className={`${openClass} self-stretch rounded-lg cursor-pointer hover:bg-slate-900/[0.03]`}
         >
           {body}

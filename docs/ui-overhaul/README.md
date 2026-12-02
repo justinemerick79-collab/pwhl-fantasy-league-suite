@@ -146,9 +146,9 @@ Found during the audit. These give managers wrong information or break flows, wh
 
 ### 7 · Players (M) — [#79](https://github.com/justinemerick79-collab/pwhl-fantasy-league-suite/issues/79)
 
-- [ ] Search + position chips + `FilterSheet`; list of `PlayerRow` on mobile, `StatTable` on desktop — PL-04, PL-05, PL-11–PL-13, PL-15, PL-16
-- [ ] Add/claim in a `Sheet` with drop picker as player rows; toasts — PL-08–PL-10
-- [ ] Contrast, colour, tokens, copy — PL-06, PL-07, PL-14, PL-17–PL-20
+- [x] Search + position chips + `FilterSheet`; list of `PlayerRow` on mobile, `StatTable` on desktop — PL-04, PL-05, PL-11–PL-13, PL-15, PL-16
+- [x] Add/claim in a `Sheet` with drop picker as player rows; toasts — PL-08–PL-10
+- [x] Contrast, colour, tokens, copy — PL-06, PL-07, PL-14, PL-17–PL-20
 
 ### 8 · League (L) — [#80](https://github.com/justinemerick79-collab/pwhl-fantasy-league-suite/issues/80)
 

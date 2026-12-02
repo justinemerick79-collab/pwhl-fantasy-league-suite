@@ -32,7 +32,7 @@ right moments (a win, a draft pick, a champion), and calm everywhere else.
 ## The kit — use it, don't rebuild it
 
 Components live in `src/components/ui/` (Button, IconButton, Sheet, ConfirmSheet, TextField, SearchField, Switch,
-SegmentedControl, InviteCodeInput, PlayerRow, PositionChip, StatusPill, TeamAvatar, DayPicker, Countdown,
+SegmentedControl, InviteCodeInput, PlayerRow, StatTable, PositionChip, StatusPill, TeamAvatar, DayPicker, Countdown,
 ErrorState, EmptyState, InlineError, Skeleton, SkeletonRows, UpdatingIndicator), `src/components/PwhlTeamLabel.jsx`,
 and the app shell in `src/components/shell/` (header, bottom tab bar, sheets). Feedback: `useToast()` /
 `useConfirm()` from `src/contexts/FeedbackContext.jsx`. See them all with `npm run dev` → **http://localhost:5173/?kit**
