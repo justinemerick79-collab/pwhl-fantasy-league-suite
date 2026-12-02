@@ -13,6 +13,8 @@
  *   season          — the draft completes (the server builds the schedule), every team saves a lineup, week 1
  *                     is played and official, and the clock is Wednesday of week 2 with that day's games LIVE.
  *                     The global simulation clock is used (the admin "Simulation" bar shows).
+ *   admin           — only makes the test account an admin (users/{uid}.role), to open the Admin console.
+ *                     Changes no league data. `user` sets it back to a normal manager.
  *
  * Re-running it creates a fresh league (old ones stay; pick the newest in the Leagues sheet).
  * These are emulator-only test accounts; nothing here reaches production (the script refuses without the
@@ -118,6 +120,14 @@ async function signInAs(email, password) {
 }
 
 const stage = process.argv[2] || "draft";
+
+if (stage === "admin" || stage === "user") {
+  const uid = await signInAs(DEV_EMAIL, DEV_PASSWORD);
+  await db.collection("users").doc(uid).set({ email: DEV_EMAIL, role: stage === "admin" ? "admin" : "user" }, { merge: true });
+  await signOut(auth).catch(() => {});
+  console.log(`${DEV_EMAIL} is now ${stage === "admin" ? "an admin" : "a normal manager"} (emulator only). Reload the app.`);
+  process.exit(0);
+}
 console.log(`Seeding the emulator (stage: ${stage}) …`);
 
 // Season + player universe; the global clock sits before the season so the draft is pre-season.

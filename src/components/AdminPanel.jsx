@@ -6,6 +6,16 @@ import DataHub from './DataHub';
 import { useTimeTravel } from '../contexts/TimeTravelContext';
 import { httpsCallable } from 'firebase/functions';
 import { useToast, useConfirm } from '../contexts/FeedbackContext';
+import { Button } from './ui/Button';
+import { SegmentedControl, TextField } from './ui/Form';
+import { StatusPill } from './ui/StatusPill';
+import { ErrorState, Skeleton } from './ui/States';
+import AdminCard from './admin/AdminCard';
+import SeasonSelect from './admin/SeasonSelect';
+import UsersList from './admin/UsersList';
+
+// The owner account's role cannot be changed here. AuthContext does not expose an owner flag yet (AD-10).
+const OWNER_EMAIL = 'justinemerick79@gmail.com';
 
 // 'YYYY-MM-DD' (or ISO) → 'Dec 6'. Noon avoids a UTC-midnight day shift.
 const shortDate = (str) => {
@@ -131,9 +141,9 @@ export default function AdminPanel() {
       } catch (err) {
         console.error("[AdminPanel] fetchUsersAndSeasons error:", err);
         if (err.message && err.message.includes("Connection timed out")) {
-          setError('Failed to load Admin Panel: Firestore connection timed out. Please perform a hard refresh (Cmd+Shift+R or Ctrl+F5).');
+          setError('Connection timed out. Hard-refresh the page.');
         } else {
-          setError('Failed to fetch data. Ensure you have admin privileges. Error: ' + err.message);
+          setError('Could not load users. Check admin access.');
         }
       } finally {
         setLoading(false);
@@ -271,315 +281,146 @@ export default function AdminPanel() {
     }
   };
 
+  const page = 'max-w-[1240px] mx-auto px-4 sm:px-6 py-6 flex flex-col gap-6';
+
   if (loading) {
     return (
-      <div className="dashboard-container" style={{ padding: '60px 24px', textAlign: 'center', color: 'var(--text-secondary)' }}>
-        Loading Admin Panel...
+      <div className={page} role="status" aria-label="Loading">
+        <Skeleton className="h-8 w-32" />
+        <Skeleton className="h-12 w-56" />
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {[0, 1, 2, 3].map(i => <Skeleton key={i} className="h-44" />)}
+        </div>
       </div>
     );
   }
 
-  return (
-    <div className="dashboard-container">
-      {/* Header */}
-      <header className="dashboard-header">
-        <h1>Admin Console</h1>
-        <p>Manage application settings, run data pipelines, warp simulation time, and inspect PWHL data.</p>
-      </header>
+  const simulatedLabel = simulationState.testModeActive && simulationState.current_simulated_date
+    ? simulationState.current_simulated_date
+    : 'Real clock';
 
-      {error && (
-        <div style={{ padding: '16px 20px', background: 'rgba(220, 38, 38, 0.08)', border: '1px solid var(--accent-danger)', borderRadius: '10px', color: 'var(--accent-danger)', marginBottom: '24px', fontSize: '0.9rem' }}>
-          {error}
+  return (
+    <div className={page}>
+      <div className="flex flex-col gap-4">
+        <h1 className="font-sports text-2xl font-bold text-[var(--text-primary)]">Admin</h1>
+        <SegmentedControl
+          label="Admin section"
+          options={[{ value: 'controls', label: 'Controls' }, { value: 'datahub', label: 'Data' }]}
+          value={mainTab}
+          onChange={setMainTab}
+          className="self-start"
+        />
+      </div>
+
+      {error && <ErrorState title={error} className="py-6" />}
+
+      {mainTab === 'controls' && (
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-start">
+          <AdminCard
+            title="Data pipeline"
+            log={syncLog}
+            logPlaceholder="No runs yet"
+            logTone={syncLog.includes('\nError:') ? 'danger' : 'neutral'}
+          >
+            <div className="flex flex-col sm:flex-row sm:items-end gap-3">
+              <SeasonSelect
+                className="flex-1"
+                value={syncTargetSeason}
+                onChange={setSyncTargetSeason}
+                seasons={seasons}
+                includeAll
+              />
+              <Button variant="primary" onClick={handleSync} loading={isSyncing}>
+                {isSyncing ? 'Syncing…' : 'Sync'}
+              </Button>
+            </div>
+          </AdminCard>
+
+          <AdminCard title="Active season" hint="Used by all leagues.">
+            <div className="flex flex-col sm:flex-row sm:items-end gap-3">
+              <SeasonSelect
+                className="flex-1"
+                value={localActiveSeasonId}
+                onChange={setLocalActiveSeasonId}
+                seasons={seasons}
+              />
+              <Button onClick={handleApplyActiveSeason} loading={isApplyingSeason}>
+                {isApplyingSeason ? 'Applying…' : 'Apply'}
+              </Button>
+            </div>
+          </AdminCard>
+
+          <AdminCard
+            title="Sandbox"
+            log={simLog}
+            logTone={simLog.startsWith('Error') ? 'danger' : 'neutral'}
+          >
+            <Button onClick={handleStartTestSeason} loading={isSimulating} className="self-start">
+              {isSimulating ? 'Starting…' : 'Start sandbox'}
+            </Button>
+          </AdminCard>
+
+          <AdminCard title="Clock" hint="Global clock (legacy).">
+            <dl className="flex flex-col gap-2 text-sm">
+              <div className="flex items-center justify-between gap-3">
+                <dt className="text-[var(--text-secondary)]">Today</dt>
+                <dd className="font-semibold tabular-nums text-[var(--text-primary)]">{new Date().toLocaleDateString()}</dd>
+              </div>
+              <div className="flex items-center justify-between gap-3">
+                <dt className="text-[var(--text-secondary)]">Simulated</dt>
+                <dd>
+                  <StatusPill tone={simulationState.testModeActive ? 'brand' : 'neutral'}>{simulatedLabel}</StatusPill>
+                </dd>
+              </div>
+            </dl>
+            <div className="flex flex-col sm:flex-row sm:items-end gap-3">
+              <TextField
+                className="flex-1 min-w-0"
+                label="Date"
+                type="date"
+                value={jumpDate}
+                onChange={(e) => setJumpDate(e.target.value)}
+              />
+              <Button onClick={handleJumpToDate} loading={isUpdatingDate} disabled={!jumpDate}>
+                {isUpdatingDate ? 'Saving…' : 'Set clock'}
+              </Button>
+            </div>
+          </AdminCard>
+
+          <AdminCard
+            title="Projections"
+            log={projectionsLog}
+            logPlaceholder="No runs yet"
+            logTone={projectionsLog.startsWith('Error') ? 'danger' : 'neutral'}
+          >
+            <SeasonSelect
+              value={selectedProjectionsSeasonId}
+              onChange={setProjectionsSeasonId}
+              seasons={seasons}
+            />
+            <ol className="flex flex-col gap-2">
+              <li>
+                <Button fullWidth onClick={handleExternalSync} disabled={isProcessing}>
+                  1. Sync outside stats
+                </Button>
+              </li>
+              <li>
+                <Button variant="primary" fullWidth onClick={handleGenerateProjections} loading={isProcessing}>
+                  {isProcessing ? 'Working…' : '2. Generate'}
+                </Button>
+              </li>
+            </ol>
+          </AdminCard>
+
+          <UsersList
+            users={users}
+            isOwner={user => user.email === OWNER_EMAIL}
+            onToggleRole={toggleRole}
+          />
         </div>
       )}
 
-      {/* Top-Level Navigation Tabs */}
-      <div className="tabs-navigation" style={{ marginBottom: '28px' }}>
-        <button 
-          className={`tab-btn ${mainTab === 'controls' ? 'active' : ''}`}
-          onClick={() => setMainTab('controls')}
-        >
-          ⚙️ System Controls
-        </button>
-        <button 
-          className={`tab-btn ${mainTab === 'datahub' ? 'active' : ''}`}
-          onClick={() => setMainTab('datahub')}
-        >
-          📊 PWHL Data Hub
-        </button>
-      </div>
-
-      {mainTab === 'controls' && (
-        <>
-          {/* Admin Control Cards Grid */}
-          <div className="admin-grid">
-            
-            {/* Card 1: Data Pipeline */}
-            <div className="glass-panel" style={{ display: 'flex', flexDirection: 'column' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '14px' }}>
-                <div>
-                  <h3 style={{ fontSize: '1.25rem', fontWeight: '700', marginBottom: '4px' }}>Data Pipeline</h3>
-                  <p style={{ color: 'var(--text-secondary)', fontSize: '0.85rem' }}>Sync PWHL Seasons, Teams, Rosters, and Stats into Firebase.</p>
-                </div>
-                <span style={{ fontSize: '1.5rem' }}>🔄</span>
-              </div>
-
-              <div style={{ display: 'flex', gap: '10px', alignItems: 'center', marginTop: 'auto', marginBottom: '12px' }}>
-                <select 
-                  className="input-field" 
-                  style={{ flex: 1 }}
-                  value={syncTargetSeason}
-                  onChange={e => setSyncTargetSeason(e.target.value)}
-                >
-                  <option value="all">All Seasons</option>
-                  {seasons.map(s => (
-                    <option key={s.id} value={s.season_id}>{s.season_name}</option>
-                  ))}
-                </select>
-                <button 
-                  className="btn-primary" 
-                  onClick={handleSync} 
-                  disabled={isSyncing}
-                >
-                  {isSyncing ? 'Syncing...' : 'Run Sync'}
-                </button>
-              </div>
-
-              <pre style={{ 
-                background: 'var(--bg-surface-alt)', 
-                border: '1px solid var(--border-primary)', 
-                padding: '10px 12px', 
-                borderRadius: '8px',
-                maxHeight: '120px',
-                overflowY: 'auto',
-                fontSize: '0.78rem',
-                color: 'var(--text-secondary)',
-                fontFamily: 'monospace',
-                margin: 0
-              }}>
-                {syncLog || 'No sync log recorded for this session.'}
-              </pre>
-            </div>
-
-            {/* Card 2: Active PWHL Season */}
-            <div className="glass-panel" style={{ display: 'flex', flexDirection: 'column' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '14px' }}>
-                <div>
-                  <h3 style={{ fontSize: '1.25rem', fontWeight: '700', marginBottom: '4px' }}>Active Season</h3>
-                  <p style={{ color: 'var(--text-secondary)', fontSize: '0.85rem' }}>Define the active season for the entire fantasy application.</p>
-                </div>
-                <span style={{ fontSize: '1.5rem' }}>🗓️</span>
-              </div>
-              
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', marginTop: 'auto' }}>
-                <label style={{ fontSize: '0.8rem', fontWeight: '600', color: 'var(--text-secondary)' }}>Target Season</label>
-                <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
-                  <select 
-                    className="input-field" 
-                    style={{ flex: 1 }}
-                    value={localActiveSeasonId}
-                    onChange={e => setLocalActiveSeasonId(e.target.value)}
-                  >
-                    {seasons.map(s => (
-                      <option key={s.id} value={s.season_id}>{s.season_name}</option>
-                    ))}
-                  </select>
-                  <button 
-                    className="btn-primary" 
-                    onClick={handleApplyActiveSeason} 
-                    disabled={isApplyingSeason}
-                  >
-                    {isApplyingSeason ? 'Applying...' : 'Apply Season'}
-                  </button>
-                </div>
-              </div>
-            </div>
-
-            {/* Card 3: Simulation Mode */}
-            <div className="glass-panel" style={{ display: 'flex', flexDirection: 'column' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '14px' }}>
-                <div>
-                  <h3 style={{ fontSize: '1.25rem', fontWeight: '700', marginBottom: '4px' }}>Simulation Mode</h3>
-                  <p style={{ color: 'var(--text-secondary)', fontSize: '0.85rem' }}>Provision a isolated 8-team sandbox league environment.</p>
-                </div>
-                <span style={{ fontSize: '1.5rem' }}>⚡</span>
-              </div>
-              
-              <p style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', lineHeight: '1.4', marginBottom: '14px' }}>
-                Provisions 7 bot managers, pre-calculates 28 H2H weekly matchups, and tags all nodes safely.
-              </p>
-
-              <button 
-                className="btn-primary" 
-                style={{ 
-                  background: 'var(--accent-action)',
-                  marginTop: 'auto',
-                  justifyContent: 'center'
-                }}
-                onClick={handleStartTestSeason}
-                disabled={isSimulating}
-              >
-                {isSimulating ? 'Initializing...' : 'Start Sandbox League ⚡'}
-              </button>
-
-              {simLog && (
-                <div style={{ marginTop: '10px', padding: '8px 12px', background: 'rgba(5, 150, 105, 0.08)', color: 'var(--accent-action)', borderRadius: '6px', fontSize: '0.78rem', textAlign: 'center' }}>
-                  {simLog}
-                </div>
-              )}
-            </div>
-
-            {/* Card 4: Time Machine */}
-            <div className="glass-panel" style={{ display: 'flex', flexDirection: 'column' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '14px' }}>
-                <div>
-                  <h3 style={{ fontSize: '1.25rem', fontWeight: '700', marginBottom: '4px' }}>Time Machine</h3>
-                  <p style={{ color: 'var(--text-secondary)', fontSize: '0.85rem' }}>Warp the system's simulated clock date.</p>
-                </div>
-                <span style={{ fontSize: '1.5rem' }}>🛸</span>
-              </div>
-
-              <div style={{ background: 'var(--bg-surface-alt)', border: '1px solid var(--border-primary)', padding: '12px', borderRadius: '8px', marginBottom: '14px' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.82rem', marginBottom: '6px' }}>
-                  <span style={{ color: 'var(--text-secondary)' }}>Real Today:</span>
-                  <span style={{ fontWeight: '600' }}>{new Date().toLocaleDateString()}</span>
-                </div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.82rem', alignItems: 'center' }}>
-                  <span style={{ color: 'var(--text-secondary)' }}>Simulated Date:</span>
-                  <span className={`badge ${simulationState.testModeActive ? 'badge-primary' : 'badge-neutral'}`}>
-                    {simulationState.testModeActive && simulationState.current_simulated_date
-                      ? simulationState.current_simulated_date
-                      : 'Real Clock'}
-                  </span>
-                </div>
-              </div>
-
-              <div style={{ display: 'flex', gap: '8px', marginTop: 'auto' }}>
-                <input 
-                  type="date" 
-                  className="input-field" 
-                  style={{ flexGrow: 1 }}
-                  value={jumpDate} 
-                  onChange={(e) => setJumpDate(e.target.value)}
-                />
-                <button 
-                  className="btn-secondary" 
-                  style={{ whiteSpace: 'nowrap' }}
-                  onClick={handleJumpToDate}
-                  disabled={isUpdatingDate || !jumpDate}
-                >
-                  {isUpdatingDate ? 'Warping...' : 'Jump'}
-                </button>
-              </div>
-            </div>
-
-            {/* Card 5: Pre-Season Projections Engine */}
-            <div className="glass-panel" style={{ display: 'flex', flexDirection: 'column' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '14px' }}>
-                <div>
-                  <h3 style={{ fontSize: '1.25rem', fontWeight: '700', marginBottom: '4px' }}>Pre-Season Projections</h3>
-                  <p style={{ color: 'var(--text-secondary)', fontSize: '0.85rem' }}>Compute VORP rankings and fantasy point projections.</p>
-                </div>
-                <span style={{ fontSize: '1.5rem' }}>🔮</span>
-              </div>
-
-              <div style={{ display: 'flex', gap: '10px', alignItems: 'center', marginTop: 'auto' }}>
-                <select 
-                  className="input-field" 
-                  style={{ flex: 1 }}
-                  value={selectedProjectionsSeasonId}
-                  onChange={e => setProjectionsSeasonId(e.target.value)}
-                >
-                  {seasons.map(s => (
-                    <option key={s.id} value={s.season_id}>{s.season_name}</option>
-                  ))}
-                </select>
-                <button 
-                  className="btn-primary" 
-                  onClick={handleGenerateProjections} 
-                  disabled={isProcessing}
-                >
-                  {isProcessing ? 'Computing...' : 'Generate Projections'}
-                </button>
-                <button
-                  className="btn-secondary"
-                  onClick={handleExternalSync}
-                  disabled={isProcessing}
-                  title="Pull NCAA, SDHL and Olympic season totals used by the projections (about 3 minutes). Run it before Generate Projections."
-                >
-                  Sync outside stats
-                </button>
-              </div>
-
-              {projectionsLog && (
-                <div style={{ marginTop: '10px', padding: '8px 12px', background: projectionsLog.startsWith('Error') ? 'rgba(220, 38, 38, 0.08)' : 'rgba(74, 85, 104, 0.08)', color: projectionsLog.startsWith('Error') ? 'var(--accent-danger)' : 'var(--accent-primary)', borderRadius: '6px', fontSize: '0.78rem', whiteSpace: 'pre-line' }}>
-                  {projectionsLog}
-                </div>
-              )}
-            </div>
-
-          </div>
-
-          {/* User Management Section */}
-          <div className="data-table-wrapper" style={{ marginTop: '8px' }}>
-            <div style={{ padding: '20px 24px', borderBottom: '1px solid var(--border-primary)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <div>
-                <h3 style={{ fontSize: '1.2rem', fontWeight: '700', fontFamily: 'Outfit, sans-serif' }}>User Access Management</h3>
-                <p style={{ color: 'var(--text-secondary)', fontSize: '0.85rem', margin: '2px 0 0 0' }}>Manage roles and administrator permissions.</p>
-              </div>
-              <span className="badge badge-neutral">{users.length} Users Registered</span>
-            </div>
-
-            <table className="data-table">
-              <thead>
-                <tr>
-                  <th>User Email</th>
-                  <th>Current Role</th>
-                  <th>Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {users.map(user => (
-                  <tr key={user.id}>
-                    <td style={{ fontWeight: '600' }}>{user.email}</td>
-                    <td>
-                      <span className={`badge ${user.role === 'admin' ? 'badge-primary' : 'badge-neutral'}`}>
-                        {(user.role || 'user').toUpperCase()}
-                      </span>
-                    </td>
-                    <td>
-                      {user.email !== 'justinemerick79@gmail.com' ? (
-                        <button 
-                          onClick={() => toggleRole(user.id, user.role, user.email)}
-                          className="btn-secondary" 
-                          style={{ padding: '6px 14px', fontSize: '0.8rem' }}
-                        >
-                          {user.role === 'admin' ? 'Demote to User' : 'Promote to Admin'}
-                        </button>
-                      ) : (
-                        <span className="badge badge-warning">Super Admin</span>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-                {users.length === 0 && (
-                  <tr>
-                    <td colSpan="3" style={{ textAlign: 'center', padding: '32px', color: 'var(--text-tertiary)' }}>
-                      No registered users found.
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          </div>
-        </>
-      )}
-
-      {/* Embedded Data Hub Tab */}
-      {mainTab === 'datahub' && (
-        <DataHub />
-      )}
-
+      {mainTab === 'datahub' && <DataHub />}
     </div>
   );
 }

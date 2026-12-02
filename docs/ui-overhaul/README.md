@@ -160,10 +160,10 @@ Found during the audit. These give managers wrong information or break flows, wh
 
 ### 9 · Admin console + Data Hub (M, last) — [#81](https://github.com/justinemerick79-collab/pwhl-fantasy-league-suite/issues/81)
 
-- [ ] Step 1: confirms on global clock / active season / role change; alerts → toasts; tokens; copy — AD-01–AD-04, AD-06–AD-08, AD-11, DH-03, DH-05–DH-07, DH-11–DH-14
-- [ ] Step 2 (later): extract `AdminCard`, `StatTable`, `FilterBar`, remove ~137 inline styles — AD-05, DH-08–DH-10
+- [x] Step 1: confirms on global clock / active season / role change; alerts → toasts; tokens; copy — AD-01–AD-04, AD-06–AD-08, AD-11, DH-03, DH-05–DH-07, DH-11–DH-14
+- [x] Step 2 (later): extract `AdminCard`, `StatTable`, `FilterBar`, remove ~137 inline styles — AD-05, DH-08–DH-10
 
-### Done when
+### Done when — met 2026-12-01 (see `current-state-audit.md` → After the overhaul)
 
 `current-state-audit.md` re-measure, on manager screens: 0 text under 12 px · 0 `alert()`/`confirm()` · 0 `gray-*` ·
 0 `indigo-*` · 0 hex in JSX · every icon button labelled · every screen checked at 375 px with the PR checklist.

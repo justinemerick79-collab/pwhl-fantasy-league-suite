@@ -21,7 +21,24 @@ Re-run the command below after a clean-up and update this table, so progress is 
 | Drag-only interactions | Roster lineup moves (`draggable`) | tap alternative | 8 |
 | Points decimals | `toFixed(1)` ×16, `toFixed(2)` ×6 | 1 decimal | tokens §Numbers |
 
-## Worst screens first (suggested order)
+## After the overhaul (2026-12-01, packages #72–#81)
+
+Measured with the command below over `src/App.jsx` and every `src/components/**` file.
+
+| Measure | Baseline | After | Note |
+|---|---|---|---|
+| Text under 12 px | 287 | **0** | |
+| `font-black` | 366 | **6** | score / countdown numbers only |
+| `gray-*` | 352 | **2** | both on the "Email all managers" trade toggle (CEO decision pending) |
+| `indigo-*` | 269 | **1** | same toggle |
+| Inline `style={{` | 168 | **1** | veto bar width (dynamic) |
+| Hex in JSX | 34 | **4** | Google "G" logo colours (brand-required) |
+| `alert(` / `confirm(` | 70 | **0** | toasts and confirm sheets (`useToast` / `useConfirm`) |
+| `aria-*` attributes | 5 | **168** | |
+| Drag-only interactions | Roster | **0** | tap-to-move; drag kept for mouse users |
+| Safe areas / viewport-fit | none | **done** | |
+
+## Worst screens first (suggested order, before the overhaul)
 
 1. **`App.jsx` shell** — top nav to bottom tab bar, safe areas, tokens. Every screen benefits.
 2. **Shared `Toast` + `ConfirmSheet`** — unblocks removing `alert()` everywhere.
@@ -35,7 +52,7 @@ Re-run the command below after a clean-up and update this table, so progress is 
 ## Re-measure
 
 ```bash
-bash -c 'F=(src/App.jsx src/components/*.jsx)
+bash -c 'F=(src/App.jsx src/components/*.jsx src/components/*/*.jsx)
 echo "tiny text:  $(grep -ohE "text-\[(7\.5|8|9|10|10\.5|11)px\]" "${F[@]}" | wc -l)"
 echo "font-black: $(grep -oh "font-black" "${F[@]}" | wc -l)"
 echo "gray-*:     $(grep -ohE "\b(bg|text|border)-gray-[0-9]+" "${F[@]}" | wc -l)"

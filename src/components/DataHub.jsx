@@ -1,222 +1,26 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { db } from '../firebase';
 import { collection, query, where, getDocs, doc, getDoc } from 'firebase/firestore';
 import { fetchGameSummary, resolveUniverseSeason } from '../services/pwhlService';
 import { fetchAggregatedStats } from '../services/statsEngine';
 import { useTimeTravel } from '../contexts/TimeTravelContext';
+import { SegmentedControl } from './ui/Form';
+import { ErrorState, SkeletonRows } from './ui/States';
+import { FilterBar } from './datahub/FilterBar';
+import { SkaterTable, GoalieTable } from './datahub/PlayerTables';
+import { LeadersTable, ProjectionsTable } from './datahub/LeagueTables';
+import { TeamsList, SeasonsTable } from './datahub/ReferenceLists';
+import { ScheduleList } from './datahub/Schedule';
+import { selectClass, num } from './datahub/format';
 
-function GameSummaryDetail({ summary, getTeamName, isFutureGame }) {
-  if (!summary) return null;
-
-  if (isFutureGame) {
-    return (
-      <div style={{ padding: '24px', textAlign: 'center', background: 'var(--bg-surface-alt)' }}>
-        <h4 style={{ color: 'var(--text-secondary)', margin: 0 }}>Game Has Not Started</h4>
-        <p style={{ color: 'var(--text-tertiary)', fontSize: '0.85rem', margin: '4px 0 0 0' }}>Player stats will appear here live once the game begins.</p>
-      </div>
-    );
-  }
-
-  // Calculate power play assists for skaters dynamically from goals array
-  const ppAssistsMap = {};
-  const scoringPlays = Array.isArray(summary.goals) ? summary.goals : [];
-  scoringPlays.forEach(goal => {
-    const isPP = goal.power_play === '1' || goal.power_play === 1;
-    if (isPP) {
-      if (goal.assist1_player?.player_id) {
-        ppAssistsMap[String(goal.assist1_player.player_id)] = (ppAssistsMap[String(goal.assist1_player.player_id)] || 0) + 1;
-      }
-      if (goal.assist2_player?.player_id) {
-        ppAssistsMap[String(goal.assist2_player.player_id)] = (ppAssistsMap[String(goal.assist2_player.player_id)] || 0) + 1;
-      }
-    }
-  });
-
-  const renderTeamStats = (teamLineup, teamObj, isHome) => {
-    // 1. Aggregate skaters by player_id
-    const skaterMap = {};
-    (teamLineup?.players || []).forEach(p => {
-      const id = String(p.player_id);
-      if (!skaterMap[id]) {
-        skaterMap[id] = {
-          ...p,
-          goals: parseInt(p.goals || 0),
-          assists: parseInt(p.assists || 0),
-          pim: parseInt(p.pim || 0),
-          shots_on: parseInt(p.shots_on || p.shots || 0),
-          hits: parseInt(p.hits || 0),
-          shots_blocked_by_player: parseInt(p.shots_blocked_by_player || p.shots_blocked || 0),
-          power_play_goals: parseInt(p.power_play_goals || 0),
-          short_handed_goals: parseInt(p.short_handed_goals || 0),
-          faceoff_wins: parseInt(p.faceoff_wins || 0),
-          faceoff_attempts: parseInt(p.faceoff_attempts || 0),
-          plusminus: parseInt(p.plusminus || 0),
-        };
-      } else {
-        const existing = skaterMap[id];
-        existing.goals += parseInt(p.goals || 0);
-        existing.assists += parseInt(p.assists || 0);
-        existing.pim += parseInt(p.pim || 0);
-        existing.shots_on += parseInt(p.shots_on || p.shots || 0);
-        existing.hits += parseInt(p.hits || 0);
-        existing.shots_blocked_by_player += parseInt(p.shots_blocked_by_player || p.shots_blocked || 0);
-        existing.power_play_goals += parseInt(p.power_play_goals || 0);
-        existing.short_handed_goals += parseInt(p.short_handed_goals || 0);
-        existing.faceoff_wins += parseInt(p.faceoff_wins || 0);
-        existing.faceoff_attempts += parseInt(p.faceoff_attempts || 0);
-        existing.plusminus += parseInt(p.plusminus || 0);
-      }
-    });
-    const skaters = Object.values(skaterMap);
-
-    // 2. Aggregate goalies
-    const rawGoalies = isHome ? (summary.goalies?.home || []) : (summary.goalies?.visitor || []);
-    const goalieMap = {};
-    rawGoalies.forEach(g => {
-      const id = String(g.player_id);
-      let secs = parseInt(g.seconds || g.secs || 0);
-      if (!secs && g.secs_mmss && g.secs_mmss.includes(':')) {
-        const [m, s] = g.secs_mmss.split(':').map(Number);
-        secs = m * 60 + s;
-      }
-
-      if (!goalieMap[id]) {
-        goalieMap[id] = {
-          ...g,
-          shots_against: parseInt(g.shots_against || 0),
-          saves: parseInt(g.saves || 0),
-          goals_against: parseInt(g.goals_against || 0),
-          loss: parseInt(g.loss || 0),
-          ot_loss: parseInt(g.ot_loss || 0),
-          shootout_loss: parseInt(g.shootout_loss || 0),
-          shutout: parseInt(g.shutout || 0),
-          totalSeconds: secs,
-        };
-      } else {
-        const existing = goalieMap[id];
-        existing.shots_against += parseInt(g.shots_against || 0);
-        existing.saves += parseInt(g.saves || 0);
-        existing.goals_against += parseInt(g.goals_against || 0);
-        existing.loss = Math.max(existing.loss, parseInt(g.loss || 0));
-        existing.ot_loss = Math.max(existing.ot_loss, parseInt(g.ot_loss || 0));
-        existing.shootout_loss = Math.max(existing.shootout_loss, parseInt(g.shootout_loss || 0));
-        existing.shutout = Math.max(existing.shutout, parseInt(g.shutout || 0));
-        existing.totalSeconds += secs;
-      }
-    });
-
-    const goalies = Object.values(goalieMap).map(g => {
-      const lineupGoalie = (teamLineup?.goalies || []).find(lg => String(lg.player_id) === String(g.player_id));
-      const m = Math.floor(g.totalSeconds / 60);
-      const s = g.totalSeconds % 60;
-      return {
-        ...g,
-        jersey_number: lineupGoalie?.jersey_number || g.jersey_number || '-',
-        toi_formatted: `${m}:${s.toString().padStart(2, '0')}`,
-      };
-    });
-
-    return (
-      <div style={{ marginBottom: '24px' }}>
-        <h4 style={{ fontSize: '0.95rem', fontWeight: '700', marginBottom: '12px', color: 'var(--text-primary)' }}>
-          {getTeamName(teamObj?.id || teamObj)} <span style={{ fontWeight: '400', color: 'var(--text-secondary)' }}>({isHome ? 'Home' : 'Visitor'})</span>
-        </h4>
-        
-        <div className="data-table-wrapper" style={{ marginBottom: '16px' }}>
-          <table className="data-table">
-            <thead>
-              <tr>
-                <th>#</th>
-                <th>Player</th>
-                <th>Pos</th>
-                <th>G</th>
-                <th>A</th>
-                <th>+/-</th>
-                <th>PIM</th>
-                <th>SOG</th>
-                <th>Hits</th>
-                <th>Blk</th>
-                <th>PPG</th>
-                <th>PPA</th>
-                <th>SHG</th>
-                <th>FOW</th>
-                <th>FOA</th>
-              </tr>
-            </thead>
-            <tbody>
-              {skaters.map((p, idx) => {
-                const ppa = ppAssistsMap[String(p.player_id)] || 0;
-                return (
-                  <tr key={`${p.player_id || p.id}_${idx}`}>
-                    <td>{p.jersey_number}</td>
-                    <td style={{ fontWeight: '600', whiteSpace: 'nowrap' }}>{p.first_name} {p.last_name}</td>
-                    <td><span className="badge badge-neutral">{p.position_str}</span></td>
-                    <td style={{ fontWeight: '700' }}>{p.goals}</td>
-                    <td>{p.assists}</td>
-                    <td>{p.plusminus > 0 ? `+${p.plusminus}` : p.plusminus}</td>
-                    <td>{p.pim}</td>
-                    <td>{p.shots_on || 0}</td>
-                    <td>{p.hits || 0}</td>
-                    <td>{p.shots_blocked_by_player || 0}</td>
-                    <td>{p.power_play_goals || 0}</td>
-                    <td>{ppa}</td>
-                    <td>{p.short_handed_goals || 0}</td>
-                    <td>{p.faceoff_wins || 0}</td>
-                    <td>{p.faceoff_attempts || 0}</td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-
-        {goalies.length > 0 && (
-          <div className="data-table-wrapper">
-            <table className="data-table">
-              <thead>
-                <tr>
-                  <th>#</th>
-                  <th>Goalie</th>
-                  <th>TOI</th>
-                  <th>SA</th>
-                  <th>SV</th>
-                  <th>GA</th>
-                  <th>L</th>
-                  <th>OTL</th>
-                  <th>SOL</th>
-                  <th>SO</th>
-                </tr>
-              </thead>
-              <tbody>
-                {goalies.map((g, idx) => (
-                  <tr key={`${g.player_id || g.id}_${idx}`}>
-                    <td>{g.jersey_number}</td>
-                    <td style={{ fontWeight: '600', whiteSpace: 'nowrap' }}>{g.first_name} {g.last_name}</td>
-                    <td>{g.toi_formatted}</td>
-                    <td>{g.shots_against}</td>
-                    <td>{g.saves}</td>
-                    <td>{g.goals_against}</td>
-                    <td>{g.loss || 0}</td>
-                    <td>{g.ot_loss || 0}</td>
-                    <td>{g.shootout_loss || 0}</td>
-                    <td>{g.shutout || 0}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </div>
-    );
-  };
-
-  return (
-    <div style={{ padding: '24px', background: 'var(--bg-surface-alt)', borderTop: '1px solid var(--border-primary)' }}>
-      {renderTeamStats(summary.visitor_team_lineup, summary.visitor, false)}
-      {renderTeamStats(summary.home_team_lineup, summary.home, true)}
-    </div>
-  );
-}
+const TABS = [
+  { value: 'players', label: 'Players' },
+  { value: 'teams', label: 'Teams' },
+  { value: 'games', label: 'Schedule' },
+  { value: 'stats', label: 'Leaders' },
+  { value: 'projections', label: 'Projections' },
+  { value: 'seasons', label: 'Seasons' },
+];
 
 function getPSTDateStr(date) {
   if (!date) return '';
@@ -237,7 +41,14 @@ function getPSTDateStr(date) {
 }
 
 export default function DataHub() {
-  const { simulationState, leagueSimState, getSimulatedDate } = useTimeTravel();
+  const { simulationState, leagueSimState, getSimulatedDate, activeSeasonId } = useTimeTravel();
+
+  // DH-13: the app's active season (app_settings/active_season, already listened to by TimeTravelContext)
+  // is the default. Read through a ref so a change does not re-run the seasons load.
+  const activeSeasonRef = useRef(activeSeasonId);
+  useEffect(() => {
+    activeSeasonRef.current = activeSeasonId;
+  }, [activeSeasonId]);
   
   const [seasons, setSeasons] = useState([]);
   const [selectedSeason, setSelectedSeason] = useState(localStorage.getItem('pwhl_active_season') || '');
@@ -245,6 +56,8 @@ export default function DataHub() {
   const [activeTab, setActiveTab] = useState('players');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  // Retry bumps this to re-run the loads below.
+  const [reloadKey, setReloadKey] = useState(0);
   
   const [teams, setTeams] = useState([]);
   const [players, setPlayers] = useState([]);
@@ -288,7 +101,9 @@ export default function DataHub() {
         setSeasons(seasonList);
         
         if (seasonList.length > 0 && !selectedSeason) {
-          const defaultS = seasonList.find(s => s.season_name?.includes('2025-26')) || seasonList[0];
+          const defaultS = seasonList.find(s => String(s.season_id) === String(activeSeasonRef.current))
+            || seasonList.find(s => s.season_name?.includes('2025-26'))
+            || seasonList[0];
           const sId = defaultS.season_id;
           setSelectedSeason(sId);
           localStorage.setItem('pwhl_active_season', sId);
@@ -299,7 +114,7 @@ export default function DataHub() {
       }
     }
     fetchSeasons();
-  }, [selectedSeason]);
+  }, [selectedSeason, reloadKey]);
 
   // Sync selected season to local storage
   useEffect(() => {
@@ -498,7 +313,8 @@ export default function DataHub() {
     }
     fetchData();
   }, [
-    selectedSeason, 
+    selectedSeason,
+    reloadKey,
     leagueSimState.isSimulation, 
     leagueSimState.simulatedDate, 
     simulationState.testModeActive, 
@@ -645,557 +461,196 @@ export default function DataHub() {
     return gCopy;
   });
 
-  const formatTOI = (totalSeconds) => {
-    if (!totalSeconds) return '0:00';
-    const m = Math.floor(totalSeconds / 60);
-    const s = Math.round(totalSeconds % 60);
-    return `${m}:${s.toString().padStart(2, '0')}`;
+  // Team code for the PwhlTeamLabel chip — same lookup as getTeamName; '' (shown as FA) when no team.
+  const getTeamCode = (teamId, playerId = null) => {
+    let resolvedTeamId = teamId;
+    if ((!resolvedTeamId || String(resolvedTeamId) === '0' || String(resolvedTeamId).toUpperCase() === 'TBD') && playerId) {
+      const p = players.find(player => String(player.player_id || player.id || '').split('_').pop() === String(playerId));
+      if (p) resolvedTeamId = p.current_team_id || p.team_id || p.latest_team_id;
+    }
+    if (!resolvedTeamId || String(resolvedTeamId) === '0' || String(resolvedTeamId).toUpperCase() === 'TBD') return '';
+    const sId = String(resolvedTeamId).toUpperCase();
+    const t = teams.find(t =>
+      String(t.id) === String(resolvedTeamId) ||
+      String(t.team_id) === String(resolvedTeamId) ||
+      String(t.code || '').toUpperCase() === sId ||
+      String(t.id?.split('_').pop()) === String(resolvedTeamId)
+    );
+    if (!t) return String(resolvedTeamId);
+    return t.code || bareTeamId(t);
   };
 
-  const renderSkaterTable = (playersToRender) => (
-    <div className="data-table-wrapper">
-      <table className="data-table">
-        <thead>
-          <tr>
-            <th>Player</th>
-            <th>Team</th>
-            <th>Pos</th>
-            <th>GP</th>
-            <th>G</th>
-            <th>A</th>
-            <th>PTS</th>
-            <th>PIM</th>
-            <th>+/-</th>
-            <th>PPG</th>
-            <th>PPA</th>
-            <th>PPP</th>
-            <th>SHG</th>
-            <th>SHA</th>
-            <th>SHP</th>
-            <th>TOI</th>
-            <th>ATOI</th>
-          </tr>
-        </thead>
-        <tbody>
-          {playersToRender.map((p, idx) => {
-            const sId = String(p.player_id || p.id?.split('_').pop() || '');
-            const s = playerStats.skaters[sId] || { 
-              gamesPlayed: 0, goals: 0, assists: 0, powerPlayGoals: 0, powerPlayAssists: 0, powerPlayPoints: 0,
-              shortHandedGoals: 0, shortHandedAssists: 0, shortHandedPoints: 0, timeOnIce: 0, averageTimeOnIce: 0,
-              pim: 0, plusMinus: 0
-            };
-            return (
-              <tr key={`${p.id || p.player_id}_${idx}`}>
-                <td style={{ fontWeight: '600', whiteSpace: 'nowrap' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                    {p.player_image ? (
-                      <img src={p.player_image} alt={p.name} style={{ width: '32px', height: '32px', borderRadius: '50%', objectFit: 'cover' }} />
-                    ) : (
-                      <div style={{ width: '32px', height: '32px', borderRadius: '50%', background: 'var(--bg-surface-alt)', border: '1px solid var(--border-primary)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '0.75rem', fontWeight: '700', color: 'var(--text-secondary)' }}>
-                        {(p.name || 'P').charAt(0)}
-                      </div>
-                    )}
-                    {p.name}
-                  </div>
-                </td>
-                <td style={{ whiteSpace: 'nowrap' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                    {getTeamLogo(p.current_team_id) && <img src={getTeamLogo(p.current_team_id)} alt="logo" width="20" height="20" />}
-                    <span>{getTeamName(p.current_team_id)}</span>
-                  </div>
-                </td>
-                <td><span className="badge badge-primary">{p.position}</span></td>
-                <td>{s.gamesPlayed}</td>
-                <td style={{ fontWeight: '700' }}>{s.goals}</td>
-                <td>{s.assists}</td>
-                <td style={{ fontWeight: '800', color: 'var(--accent-action)' }}>{s.goals + s.assists}</td>
-                <td>{s.pim}</td>
-                <td>{s.plusMinus > 0 ? `+${s.plusMinus}` : s.plusMinus}</td>
-                <td>{s.powerPlayGoals}</td>
-                <td>{s.powerPlayAssists}</td>
-                <td>{s.powerPlayPoints}</td>
-                <td>{s.shortHandedGoals}</td>
-                <td>{s.shortHandedAssists}</td>
-                <td>{s.shortHandedPoints}</td>
-                <td>{formatTOI(s.timeOnIce)}</td>
-                <td>{formatTOI(s.averageTimeOnIce)}</td>
-              </tr>
-            );
-          })}
-          {playersToRender.length === 0 && (
-            <tr>
-              <td colSpan="17" style={{ textAlign: 'center', padding: '32px', color: 'var(--text-tertiary)' }}>
-                No skaters match your current filters.
-              </td>
-            </tr>
-          )}
-        </tbody>
-      </table>
-    </div>
+  // ---- View rows (render only; the loads and filters above are unchanged) ----
+
+  const teamOptions = teams.map(t => ({ id: t.id, value: bareTeamId(t), label: `${t.city} ${t.name}` }));
+
+  const playerRowBase = (p, idx) => ({
+    key: `${p.id || p.player_id}_${idx}`,
+    name: p.name || [p.first_name, p.last_name].filter(Boolean).join(" ") || `Player ${p.player_id || p.id}`,
+    pos: p.position,
+    teamCode: getTeamCode(p.current_team_id),
+    teamLogo: getTeamLogo(p.current_team_id),
+  });
+
+  const skaterRows = filteredPlayers.filter(p => p.position !== 'G').map((p, idx) => {
+    const sId = String(p.player_id || p.id?.split('_').pop() || '');
+    const s = playerStats.skaters[sId] || {
+      gamesPlayed: 0, goals: 0, assists: 0, powerPlayGoals: 0, powerPlayAssists: 0, powerPlayPoints: 0,
+      shortHandedGoals: 0, shortHandedAssists: 0, shortHandedPoints: 0, timeOnIce: 0, averageTimeOnIce: 0,
+      pim: 0, plusMinus: 0
+    };
+    return {
+      ...playerRowBase(p, idx),
+      gp: s.gamesPlayed, g: s.goals, a: s.assists, pts: s.goals + s.assists, pim: s.pim, pm: s.plusMinus,
+      ppg: s.powerPlayGoals, ppa: s.powerPlayAssists, ppp: s.powerPlayPoints,
+      shg: s.shortHandedGoals, sha: s.shortHandedAssists, shp: s.shortHandedPoints,
+      toi: s.timeOnIce, atoi: s.averageTimeOnIce,
+    };
+  });
+
+  const goalieRows = filteredPlayers.filter(p => p.position === 'G').map((p, idx) => {
+    const sId = String(p.player_id || p.id?.split('_').pop() || '');
+    const g = playerStats.goalies[sId] || {
+      gamesPlayed: 0, wins: 0, losses: 0, overtimeLosses: 0, shotsSaved: 0, goalsAgainst: 0,
+      timeOnIce: 0, averageTimeOnIce: 0
+    };
+    return {
+      ...playerRowBase(p, idx),
+      gp: g.gamesPlayed, w: g.wins, l: g.losses, otl: g.overtimeLosses, sv: g.shotsSaved, ga: g.goalsAgainst,
+      toi: g.timeOnIce, atoi: g.averageTimeOnIce,
+    };
+  });
+
+  const leaderRows = filteredStats.map((s, idx) => ({
+    key: String(s.id || idx),
+    rank: idx + 1,
+    name: s.name,
+    pos: s.position,
+    teamCode: getTeamCode(s.team_id),
+    teamLogo: getTeamLogo(s.team_id),
+    gp: num(s.games_played), g: num(s.goals), a: num(s.assists), pts: num(s.points), pim: num(s.penalty_minutes),
+  }));
+
+  const projectionRows = filteredProjections.map((p, idx) => {
+    const fpts = p.projectedFPP ?? p.fantasyPoints;
+    return {
+      key: `${p.id || p.playerId}_${idx}`,
+      rank: p.overallRank || idx + 1,
+      name: p.playerName || p.name,
+      pos: p.position,
+      teamCode: getTeamCode(p.teamId, p.playerId),
+      teamLogo: getTeamLogo(p.teamId, p.playerId),
+      proj: fpts != null ? Number(fpts) : null,
+      vorp: p.vorpScore != null ? Number(p.vorpScore) : null,
+    };
+  });
+
+  const gameRows = processedGames.map(g => ({
+    id: g.id,
+    gameId: g.game_id,
+    date: g.date_played,
+    time: g.time,
+    venue: g.venue_name,
+    status: g.status,
+    awayCode: getTeamCode(g.visiting_team) || getTeamName(g.visiting_team),
+    awayLogo: getTeamLogo(g.visiting_team),
+    homeCode: getTeamCode(g.home_team) || getTeamName(g.home_team),
+    homeLogo: getTeamLogo(g.home_team),
+    awayGoals: g.visiting_goal_count,
+    homeGoals: g.home_goal_count,
+    isFutureGame: g.isFutureGame,
+  }));
+
+  const filterBar = (showPosition) => (
+    <FilterBar
+      search={searchQuery}
+      onSearch={setSearchQuery}
+      team={teamFilter}
+      onTeam={setTeamFilter}
+      teams={teamOptions}
+      position={posFilter}
+      onPosition={setPosFilter}
+      showPosition={showPosition}
+    />
   );
 
-  const renderGoalieTable = (playersToRender) => (
-    <div className="data-table-wrapper">
-      <table className="data-table">
-        <thead>
-          <tr>
-            <th>Player</th>
-            <th>Team</th>
-            <th>Pos</th>
-            <th>GP</th>
-            <th>W</th>
-            <th>L</th>
-            <th>OTL</th>
-            <th>SV</th>
-            <th>GA</th>
-            <th>TOI</th>
-            <th>ATOI</th>
-          </tr>
-        </thead>
-        <tbody>
-          {playersToRender.map((p, idx) => {
-            const sId = String(p.player_id || p.id?.split('_').pop() || '');
-            const g = playerStats.goalies[sId] || { 
-              gamesPlayed: 0, wins: 0, losses: 0, overtimeLosses: 0, shotsSaved: 0, goalsAgainst: 0,
-              timeOnIce: 0, averageTimeOnIce: 0
-            };
-            return (
-              <tr key={`${p.id || p.player_id}_${idx}`}>
-                <td style={{ fontWeight: '600', whiteSpace: 'nowrap' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                    {p.player_image ? (
-                      <img src={p.player_image} alt={p.name} style={{ width: '32px', height: '32px', borderRadius: '50%', objectFit: 'cover' }} />
-                    ) : (
-                      <div style={{ width: '32px', height: '32px', borderRadius: '50%', background: 'var(--bg-surface-alt)', border: '1px solid var(--border-primary)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '0.75rem', fontWeight: '700', color: 'var(--text-secondary)' }}>
-                        {(p.name || 'P').charAt(0)}
-                      </div>
-                    )}
-                    {p.name}
-                  </div>
-                </td>
-                <td style={{ whiteSpace: 'nowrap' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                    {getTeamLogo(p.current_team_id) && <img src={getTeamLogo(p.current_team_id)} alt="logo" width="20" height="20" />}
-                    <span>{getTeamName(p.current_team_id)}</span>
-                  </div>
-                </td>
-                <td><span className="badge badge-warning">{p.position}</span></td>
-                <td>{g.gamesPlayed}</td>
-                <td style={{ fontWeight: '700', color: 'var(--accent-action)' }}>{g.wins}</td>
-                <td>{g.losses}</td>
-                <td>{g.overtimeLosses}</td>
-                <td>{g.shotsSaved}</td>
-                <td>{g.goalsAgainst}</td>
-                <td>{formatTOI(g.timeOnIce)}</td>
-                <td>{formatTOI(g.averageTimeOnIce)}</td>
-              </tr>
-            );
-          })}
-          {playersToRender.length === 0 && (
-            <tr>
-              <td colSpan="11" style={{ textAlign: 'center', padding: '32px', color: 'var(--text-tertiary)' }}>
-                No goalies match your current filters.
-              </td>
-            </tr>
-          )}
-        </tbody>
-      </table>
-    </div>
-  );
-
-  if (error) {
-    return (
-      <div style={{ padding: '24px', background: 'rgba(220, 38, 38, 0.06)', border: '1px solid var(--accent-danger)', borderRadius: '12px', color: 'var(--accent-danger)' }}>
-        <h4 style={{ margin: '0 0 4px 0', fontSize: '1rem', fontWeight: '700' }}>Error Loading Data Hub</h4>
-        <p style={{ margin: 0, fontSize: '0.88rem' }}>{error}</p>
-      </div>
-    );
-  }
+  const sectionTitle = 'text-lg font-semibold text-[var(--text-primary)]';
 
   return (
-    <div style={{ marginTop: '16px' }}>
-      {/* Header Bar */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '16px', marginBottom: '20px' }}>
-        <div>
-          <h2 style={{ fontSize: '1.4rem', fontWeight: '800', fontFamily: 'Outfit, sans-serif' }}>PWHL Data Hub</h2>
-          <p style={{ color: 'var(--text-secondary)', fontSize: '0.88rem' }}>Official stats, game logs, and fantasy projections for the PWHL.</p>
+    <div className="flex flex-col gap-4 mt-4 text-[var(--text-primary)]">
+      <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-between gap-3">
+        <div className="overflow-x-auto min-w-0">
+          <SegmentedControl label="Data" options={TABS} value={activeTab} onChange={setActiveTab} />
         </div>
-
-        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-          <span style={{ fontSize: '0.85rem', fontWeight: '600', color: 'var(--text-secondary)' }}>Season:</span>
-          <select 
-            className="input-field" 
-            style={{ width: '220px', padding: '8px 12px' }}
-            value={selectedSeason}
-            onChange={(e) => setSelectedSeason(e.target.value)}
-          >
-            {seasons.map(s => (
-              <option key={s.id} value={s.season_id}>
-                {s.season_name}
-              </option>
-            ))}
-          </select>
-        </div>
+        <select
+          aria-label="Season"
+          className={`${selectClass} sm:w-56 shrink-0`}
+          value={selectedSeason}
+          onChange={(e) => setSelectedSeason(e.target.value)}
+        >
+          {seasons.map(s => (
+            <option key={s.id} value={s.season_id}>
+              {s.season_name}
+            </option>
+          ))}
+        </select>
       </div>
 
-      {/* Tabs Bar */}
-      <div className="tabs-navigation">
-        <button className={`tab-btn ${activeTab === 'players' ? 'active' : ''}`} onClick={() => setActiveTab('players')}>
-          👥 Players ({players.length})
-        </button>
-        <button className={`tab-btn ${activeTab === 'teams' ? 'active' : ''}`} onClick={() => setActiveTab('teams')}>
-          🏆 Teams ({teams.length})
-        </button>
-        <button className={`tab-btn ${activeTab === 'games' ? 'active' : ''}`} onClick={() => setActiveTab('games')}>
-          📅 Schedule ({games.length})
-        </button>
-        <button className={`tab-btn ${activeTab === 'stats' ? 'active' : ''}`} onClick={() => setActiveTab('stats')}>
-          📈 Top Scorers
-        </button>
-        <button className={`tab-btn ${activeTab === 'projections' ? 'active' : ''}`} onClick={() => setActiveTab('projections')}>
-          🔮 Projections & VORP
-        </button>
-        <button className={`tab-btn ${activeTab === 'seasons' ? 'active' : ''}`} onClick={() => setActiveTab('seasons')}>
-          🗓️ Seasons & Weeks
-        </button>
-      </div>
-
-      {loading ? (
-        <div style={{ padding: '60px', textAlign: 'center', color: 'var(--text-secondary)', fontSize: '0.95rem' }}>
-          Loading PWHL Data Hub...
-        </div>
+      {error ? (
+        <ErrorState
+          title="Could not load data"
+          onRetry={() => setReloadKey(k => k + 1)}
+          className="rounded-xl border border-[var(--border-primary)] bg-white"
+        />
+      ) : loading ? (
+        <SkeletonRows count={8} />
       ) : (
         <>
-          {/* PLAYERS TAB */}
           {activeTab === 'players' && (
-            <div>
-              <div className="filter-bar" style={{ borderRadius: '12px 12px 0 0', border: '1px solid var(--border-primary)', borderBottom: 'none' }}>
-                <div className="search-input-wrapper">
-                  <span className="search-icon">🔍</span>
-                  <input 
-                    type="text"
-                    className="input-field"
-                    placeholder="Search player name..."
-                    value={searchQuery}
-                    onChange={e => setSearchQuery(e.target.value)}
-                  />
-                </div>
-                <select className="input-field" style={{ width: '180px' }} value={teamFilter} onChange={e => setTeamFilter(e.target.value)}>
-                  <option value="all">All Teams</option>
-                  {teams.map(t => <option key={t.id} value={bareTeamId(t)}>{t.city} {t.name}</option>)}
-                </select>
-                <select className="input-field" style={{ width: '160px' }} value={posFilter} onChange={e => setPosFilter(e.target.value)}>
-                  <option value="all">All Positions</option>
-                  <option value="F">Forwards</option>
-                  <option value="D">Defense</option>
-                  <option value="G">Goalies</option>
-                </select>
-              </div>
-
+            <div className="flex flex-col gap-4">
+              {filterBar(true)}
               {(posFilter === 'all' || posFilter === 'F' || posFilter === 'D') && (
-                <div style={{ marginBottom: posFilter === 'all' ? '28px' : '0' }}>
-                  {posFilter === 'all' && (
-                    <div style={{ padding: '12px 20px', background: 'var(--bg-surface-alt)', border: '1px solid var(--border-primary)', borderBottom: 'none', fontWeight: '700', fontSize: '0.9rem' }}>
-                      Skaters
-                    </div>
-                  )}
-                  {renderSkaterTable(filteredPlayers.filter(p => p.position !== 'G'))}
-                </div>
+                <section className="flex flex-col gap-2">
+                  {posFilter === 'all' && <h3 className={sectionTitle}>Skaters</h3>}
+                  <SkaterTable rows={skaterRows} />
+                </section>
               )}
-
               {(posFilter === 'all' || posFilter === 'G') && (
-                <div>
-                  {posFilter === 'all' && (
-                    <div style={{ padding: '12px 20px', background: 'var(--bg-surface-alt)', border: '1px solid var(--border-primary)', borderBottom: 'none', fontWeight: '700', fontSize: '0.9rem' }}>
-                      Goalies
-                    </div>
-                  )}
-                  {renderGoalieTable(filteredPlayers.filter(p => p.position === 'G'))}
-                </div>
+                <section className="flex flex-col gap-2">
+                  {posFilter === 'all' && <h3 className={sectionTitle}>Goalies</h3>}
+                  <GoalieTable rows={goalieRows} />
+                </section>
               )}
             </div>
           )}
 
-          {/* TEAMS TAB */}
-          {activeTab === 'teams' && (
-            <div className="data-table-wrapper">
-              <table className="data-table">
-                <thead>
-                  <tr>
-                    <th>Logo</th>
-                    <th>City</th>
-                    <th>Team Name</th>
-                    <th>Division</th>
-                    <th>Team ID</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {teams.map(t => (
-                    <tr key={t.id}>
-                      <td>
-                        {t.team_logo_url ? (
-                          <img src={t.team_logo_url} alt={t.name} width="36" height="36" style={{ objectFit: 'contain' }} />
-                        ) : (
-                          <div style={{ width: '36px', height: '36px', borderRadius: '8px', background: 'var(--bg-surface-alt)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: '700', fontSize: '0.8rem' }}>
-                            {t.name?.charAt(0)}
-                          </div>
-                        )}
-                      </td>
-                      <td style={{ fontWeight: '700' }}>{t.city}</td>
-                      <td>{t.name}</td>
-                      <td><span className="badge badge-neutral">{t.division || 'PWHL'}</span></td>
-                      <td style={{ color: 'var(--text-tertiary)', fontSize: '0.8rem', fontFamily: 'monospace' }}>{t.id}</td>
-                    </tr>
-                  ))}
-                  {teams.length === 0 && (
-                    <tr>
-                      <td colSpan="5" style={{ textAlign: 'center', padding: '32px', color: 'var(--text-tertiary)' }}>
-                        No teams found for this season. Run Sync from Admin Controls.
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
-          )}
+          {activeTab === 'teams' && <TeamsList teams={teams} />}
 
-          {/* SCHEDULE / GAMES TAB */}
           {activeTab === 'games' && (
-            <div className="data-table-wrapper">
-              <table className="data-table">
-                <thead>
-                  <tr>
-                    <th>Date & Time</th>
-                    <th>Status</th>
-                    <th>Matchup</th>
-                    <th>Score</th>
-                    <th>Venue</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {processedGames.map(g => (
-                    <React.Fragment key={g.id}>
-                      <tr 
-                        onClick={() => toggleGame(g.game_id)} 
-                        style={{ cursor: 'pointer', background: expandedGameId === g.game_id ? 'var(--bg-surface-alt)' : '' }}
-                      >
-                        <td style={{ fontWeight: '500', whiteSpace: 'nowrap' }}>{g.date_played} {g.time}</td>
-                        <td>
-                          <span className={`badge ${g.status === '4' ? 'badge-success' : g.status === '1' ? 'badge-neutral' : 'badge-warning'}`}>
-                            {g.status === '4' ? 'Final' : g.status === '1' ? 'Scheduled' : 'Live'}
-                          </span>
-                        </td>
-                        <td style={{ fontWeight: '600' }}>
-                          {getTeamName(g.visiting_team)} <span style={{ fontWeight: '400', color: 'var(--text-tertiary)' }}>@</span> {getTeamName(g.home_team)}
-                        </td>
-                        <td style={{ fontWeight: '700', color: g.status === '4' ? 'var(--text-primary)' : 'var(--text-tertiary)' }}>
-                          {g.status === '4' || g.status === '3' ? `${g.visiting_goal_count} - ${g.home_goal_count}` : '-'}
-                        </td>
-                        <td style={{ color: 'var(--text-secondary)' }}>{g.venue_name || '-'}</td>
-                      </tr>
-                      {expandedGameId === g.game_id && (
-                        <tr>
-                          <td colSpan="5" style={{ padding: '0' }}>
-                            {!gameSummaries[g.game_id] ? (
-                              <div style={{ padding: '24px', textAlign: 'center', color: 'var(--text-secondary)' }}>Loading Box Score Details...</div>
-                            ) : (
-                              <GameSummaryDetail summary={gameSummaries[g.game_id]} getTeamName={getTeamName} isFutureGame={g.isFutureGame} />
-                            )}
-                          </td>
-                        </tr>
-                      )}
-                    </React.Fragment>
-                  ))}
-                  {processedGames.length === 0 && (
-                    <tr>
-                      <td colSpan="5" style={{ textAlign: 'center', padding: '36px 16px', color: 'var(--text-tertiary)' }}>
-                        <div style={{ fontSize: '1.2rem', marginBottom: '6px' }}>📅</div>
-                        <div style={{ fontWeight: '600', color: 'var(--text-secondary)', marginBottom: '4px' }}>No Game Schedule Found</div>
-                        <div style={{ fontSize: '0.85rem' }}>The official game schedule for this season has not been published by the PWHL yet.</div>
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
+            <ScheduleList
+              games={gameRows}
+              expandedGameId={expandedGameId}
+              onToggle={toggleGame}
+              summaries={gameSummaries}
+              getTeamName={getTeamName}
+            />
           )}
 
-          {/* TOP SCORERS TAB */}
           {activeTab === 'stats' && (
-            <div>
-              <div className="filter-bar" style={{ borderRadius: '12px 12px 0 0', border: '1px solid var(--border-primary)', borderBottom: 'none' }}>
-                <div className="search-input-wrapper">
-                  <span className="search-icon">🔍</span>
-                  <input 
-                    type="text"
-                    className="input-field"
-                    placeholder="Search player..."
-                    value={searchQuery}
-                    onChange={e => setSearchQuery(e.target.value)}
-                  />
-                </div>
-                <select className="input-field" style={{ width: '200px' }} value={teamFilter} onChange={e => setTeamFilter(e.target.value)}>
-                  <option value="all">All Teams</option>
-                  {teams.map(t => <option key={t.id} value={bareTeamId(t)}>{t.city} {t.name}</option>)}
-                </select>
-              </div>
-
-              <div className="data-table-wrapper" style={{ borderRadius: '0 0 12px 12px' }}>
-                <table className="data-table">
-                  <thead>
-                    <tr>
-                      <th>Rank</th>
-                      <th>Player</th>
-                      <th>Team</th>
-                      <th>GP</th>
-                      <th>Goals</th>
-                      <th>Assists</th>
-                      <th>Points</th>
-                      <th>PIM</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {filteredStats.map((s, idx) => (
-                      <tr key={s.id || idx}>
-                        <td style={{ fontWeight: '700', color: 'var(--text-tertiary)', width: '60px' }}>#{idx + 1}</td>
-                        <td style={{ fontWeight: '600' }}>{s.name}</td>
-                        <td>{getTeamName(s.team_id)}</td>
-                        <td>{s.games_played}</td>
-                        <td>{s.goals}</td>
-                        <td>{s.assists}</td>
-                        <td style={{ fontWeight: '800', color: 'var(--accent-action)', fontSize: '0.95rem' }}>{s.points}</td>
-                        <td>{s.penalty_minutes}</td>
-                      </tr>
-                    ))}
-                    {filteredStats.length === 0 && (
-                      <tr>
-                        <td colSpan="8" style={{ textAlign: 'center', padding: '32px', color: 'var(--text-tertiary)' }}>
-                          No stats record found.
-                        </td>
-                      </tr>
-                    )}
-                  </tbody>
-                </table>
-              </div>
+            <div className="flex flex-col gap-4">
+              {filterBar(false)}
+              <LeadersTable rows={leaderRows} />
             </div>
           )}
 
-          {/* PROJECTIONS & VORP TAB */}
           {activeTab === 'projections' && (
-            <div>
-              <div className="filter-bar" style={{ borderRadius: '12px 12px 0 0', border: '1px solid var(--border-primary)', borderBottom: 'none' }}>
-                <div className="search-input-wrapper">
-                  <span className="search-icon">🔍</span>
-                  <input 
-                    type="text"
-                    className="input-field"
-                    placeholder="Search projected player..."
-                    value={searchQuery}
-                    onChange={e => setSearchQuery(e.target.value)}
-                  />
-                </div>
-                <select className="input-field" style={{ width: '180px' }} value={teamFilter} onChange={e => setTeamFilter(e.target.value)}>
-                  <option value="all">All Teams</option>
-                  {teams.map(t => <option key={t.id} value={bareTeamId(t)}>{t.city} {t.name}</option>)}
-                </select>
-                <select className="input-field" style={{ width: '160px' }} value={posFilter} onChange={e => setPosFilter(e.target.value)}>
-                  <option value="all">All Positions</option>
-                  <option value="F">Forwards</option>
-                  <option value="D">Defense</option>
-                  <option value="G">Goalies</option>
-                </select>
-              </div>
-
-              <div className="data-table-wrapper" style={{ borderRadius: '0 0 12px 12px' }}>
-                <table className="data-table">
-                  <thead>
-                    <tr>
-                      <th>Rank</th>
-                      <th>Player</th>
-                      <th>Team</th>
-                      <th>Pos</th>
-                      <th>Projected FPTS</th>
-                      <th>VORP Score</th>
-                      <th>Status</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {filteredProjections.map((p, idx) => {
-                      const fpts = p.projectedFPP ?? p.fantasyPoints;
-                      return (
-                        <tr key={`${p.id || p.playerId}_${idx}`}>
-                          <td style={{ fontWeight: '700', color: 'var(--text-tertiary)', width: '60px' }}>#{p.overallRank || idx + 1}</td>
-                          <td style={{ fontWeight: '600' }}>{p.playerName || p.name}</td>
-                          <td>{getTeamName(p.teamId, p.playerId)}</td>
-                          <td>
-                            <span className={`badge ${p.position === 'D' ? 'badge-primary' : p.position === 'G' ? 'badge-warning' : 'badge-neutral'}`}>
-                              {p.position}
-                            </span>
-                          </td>
-                          <td style={{ fontWeight: '800', color: 'var(--accent-action)', fontSize: '0.95rem' }}>
-                            {fpts != null ? Number(fpts).toFixed(2) : '-'}
-                          </td>
-                          <td style={{ fontWeight: '700', color: (p.vorpScore || 0) >= 0 ? 'var(--accent-success, #10B981)' : 'var(--text-tertiary)' }}>
-                            {p.vorpScore != null ? (p.vorpScore >= 0 ? `+${Number(p.vorpScore).toFixed(2)}` : Number(p.vorpScore).toFixed(2)) : '-'}
-                          </td>
-                          <td>
-                            <span className="badge badge-success">Computed</span>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                    {filteredProjections.length === 0 && (
-                      <tr>
-                        <td colSpan="7" style={{ textAlign: 'center', padding: '32px', color: 'var(--text-tertiary)' }}>
-                          No projections generated yet for Season {selectedSeason}. Run "Generate Projections" in Admin Controls!
-                        </td>
-                      </tr>
-                    )}
-                  </tbody>
-                </table>
-              </div>
+            <div className="flex flex-col gap-4">
+              {filterBar(true)}
+              <ProjectionsTable rows={projectionRows} />
             </div>
           )}
 
-          {/* SEASONS & WEEKS TAB */}
-          {activeTab === 'seasons' && (
-            <div className="data-table-wrapper">
-              <table className="data-table">
-                <thead>
-                  <tr>
-                    <th>Season ID</th>
-                    <th>Season Name</th>
-                    <th>Start Date</th>
-                    <th>End Date</th>
-                    <th>Calendar Weeks</th>
-                    <th>Status</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {seasons.map(s => (
-                    <tr key={s.id}>
-                      <td style={{ fontWeight: '700', fontFamily: 'monospace' }}>{s.season_id}</td>
-                      <td style={{ fontWeight: '600' }}>{s.season_name}</td>
-                      <td>{s.start_date || '-'}</td>
-                      <td>{s.end_date || '-'}</td>
-                      <td>
-                        <span className="badge badge-neutral">
-                          {Array.isArray(s.weeks) ? `${s.weeks.length} Weeks` : '—'}
-                        </span>
-                      </td>
-                      <td>
-                        {String(s.season_id) === String(selectedSeason) ? (
-                          <span className="badge badge-success">Active View</span>
-                        ) : (
-                          <span className="badge badge-neutral">Archived</span>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
+          {activeTab === 'seasons' && <SeasonsTable seasons={seasons} selectedSeason={selectedSeason} />}
         </>
       )}
     </div>
