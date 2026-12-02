@@ -1,12 +1,14 @@
-import { Swords, ListOrdered, ClipboardList, Search, Trophy, Menu } from 'lucide-react';
+import { Home, Swords, ListOrdered, ClipboardList, Search, Trophy } from 'lucide-react';
 import { LEAGUE_TABS, LEAGUE_LANDING_TAB } from './navigation';
 
 // Main navigation. Phones: fixed bottom bar (thumb zone, safe area). From 768 px: a row under the header.
-// "League" is active for any League screen; "More" opens the account sheet (it is not a screen).
-// The first tab keeps the 'matchup' route but reads "Draft" until the league's draft is done (CEO, 2026-12-01).
+// "League" is active for any League screen. Home ('/') is first (CEO, 2026-12-02); the account sheet that
+// "More" used to open is now the avatar in the header, so the bar keeps 5 items.
+// The Matchup tab keeps the 'matchup' route but reads "Draft" until the league's draft is done (CEO, 2026-12-01).
 
-export default function TabBar({ currentTab, onSelect, onMore, moreOpen, preDraft = false }) {
+export default function TabBar({ currentTab, onSelect, preDraft = false }) {
   const items = [
+    { key: 'home', label: 'Home', Icon: Home },
     preDraft
       ? { key: 'matchup', label: 'Draft', Icon: ListOrdered }
       : { key: 'matchup', label: 'Matchup', Icon: Swords },
@@ -43,16 +45,6 @@ export default function TabBar({ currentTab, onSelect, onMore, moreOpen, preDraf
             </button>
           );
         })}
-        <button
-          type="button"
-          onClick={onMore}
-          aria-haspopup="dialog"
-          aria-expanded={moreOpen}
-          className={`${itemClass(moreOpen)} md:hidden`}
-        >
-          <Menu className="w-5 h-5" aria-hidden="true" />
-          <span>More</span>
-        </button>
       </div>
     </nav>
   );

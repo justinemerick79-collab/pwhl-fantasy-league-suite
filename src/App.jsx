@@ -12,12 +12,12 @@ import DraftBanner from './components/shell/DraftBanner';
 import SimulationBar from './components/shell/SimulationBar';
 import { LeagueSheet, AccountSheet } from './components/shell/ShellSheets';
 import { Button } from './components/ui/Button';
-import { ErrorState, Skeleton } from './components/ui/States';
 import Matchup from './components/Matchup';
 import Roster from './components/Roster';
 import Players from './components/Players';
 import League from './components/League';
 import DraftRoom from './components/DraftRoom';
+import Home from './components/home/Home';
 import { useAuth } from './contexts/AuthContext';
 import { useTimeTravel } from './contexts/TimeTravelContext';
 import { useToast, useConfirm } from './contexts/FeedbackContext';
@@ -27,7 +27,9 @@ import { httpsCallable } from 'firebase/functions';
 import { getLeagueStage, isPreDraftStage } from './services/leagueStage';
 
 // Every tab a URL path may name ('settings', 'teams', 'league_menu': old names that now open League info).
-const VALID_TABS = ['matchup', 'roster', 'players', 'draft_room', ...LEAGUE_TABS, 'settings', 'teams', 'league_menu'];
+// 'home' is the base URL '/' (CEO, 2026-12-02): login lands there; other paths still open their page.
+const HOME_TAB = 'home';
+const VALID_TABS = [HOME_TAB, 'matchup', 'roster', 'players', 'draft_room', ...LEAGUE_TABS, 'settings', 'teams', 'league_menu'];
 
 // 'YYYY-MM-DD' (or ISO) → 'Dec 3'. Noon avoids a UTC-midnight day shift.
 const shortDate = (str) => {
@@ -70,12 +72,10 @@ function App() {
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
   const [authModalMode, setAuthModalMode] = useState('login'); // 'login' | 'signup'
   
-  // Top-Level navigation tabs: 'matchup', 'roster', 'players', 'standings', 'settings', 'manager'
-  // Start on the tab in the address, so a reload stays on its page. Starting on 'matchup' made the URL-sync effect
-  // write /matchup over the address before the path was parsed (a league is open at once, from localStorage).
+  // Start on the tab in the address, so a reload stays on its page; '/' (or an unknown path) is Home.
   const [currentTab, setCurrentTab] = useState(() => {
     const tab = window.location.pathname.slice(1);
-    return VALID_TABS.includes(tab) ? tab : 'matchup';
+    return VALID_TABS.includes(tab) ? tab : HOME_TAB;
   });
   const [isAdminView, setIsAdminView] = useState(false);
   
@@ -89,11 +89,10 @@ function App() {
   
   // Sheets opened from the header and the tab bar
   const [isSwitchMenuOpen, setIsSwitchMenuOpen] = useState(false); // Leagues sheet
-  const [isAccountMenuOpen, setIsAccountMenuOpen] = useState(false); // Account sheet ("More")
+  const [isAccountMenuOpen, setIsAccountMenuOpen] = useState(false); // Account sheet (header avatar)
   const [shareUsageData, setShareUsageData] = useState(() => !isOptedOut());
   
-  // Shows the inline Get Started screen (create / join) while a league is open.
-  // With no league open it always shows.
+  // Shows the inline Get Started screen (create / join), from Home's "Join or start a league" or the switcher.
   const [showGetStarted, setShowGetStarted] = useState(false);
 
   const { currentUser, isAdmin, logout } = useAuth();
@@ -264,11 +263,12 @@ function App() {
 
   // Helper to sync the state to the URL path
   // Stable: reads nothing from component scope.
+  // Home, and every page while no league is open, is '/'.
   const updateUrl = useCallback((adminView, tab, leagueId) => {
     let path = '/';
     if (adminView) {
       path = '/admin-console';
-    } else if (leagueId) {
+    } else if (leagueId && tab !== HOME_TAB) {
       path = `/${tab}`;
     }
     if (window.location.pathname !== path) {
@@ -290,14 +290,9 @@ function App() {
     } else {
       setIsAdminView(false);
       const tabName = path.slice(1); // strip leading slash
-      if (VALID_TABS.includes(tabName)) {
-        setCurrentTab(tabName);
-      } else {
-        // Fallback/Default path
-        if (activeLeagueId) {
-          setCurrentTab('matchup');
-        }
-      }
+      // '/' and unknown paths are Home.
+      setCurrentTab(VALID_TABS.includes(tabName) ? tabName : HOME_TAB);
+      if (tabName === HOME_TAB || !VALID_TABS.includes(tabName)) setShowGetStarted(false);
     }
   }, [currentUser, isAdmin, currentTab, activeLeagueId, updateUrl]);
 
@@ -446,18 +441,22 @@ function App() {
   const handleSignOut = async () => {
     await logout();
     handleSetActiveLeague(null, '');
+    setCurrentTab(HOME_TAB); // the next login lands on Home
     setIsAccountMenuOpen(false);
   };
 
-  // Handler for clicking the brand/home link
+  // The logo and the Home tab.
   const handleNavHome = () => {
     setIsAdminView(false);
-    if (activeLeagueId) {
-      setCurrentTab('matchup');
-      updateUrl(false, 'matchup', activeLeagueId);
-    } else {
-      updateUrl(false, 'matchup', null);
-    }
+    setShowGetStarted(false);
+    setIsAccountMenuOpen(false);
+    setCurrentTab(HOME_TAB);
+  };
+
+  // A league chosen on Home opens on its first tab (Draft home before the draft, Matchup after).
+  const handleOpenLeagueFromHome = (id, name) => {
+    handleSetActiveLeague(id, name);
+    setCurrentTab('matchup');
   };
 
   // Active league doc: the live listener's copy for this league, else the list read's copy until it lands.
@@ -474,6 +473,8 @@ function App() {
   const displayTab = resolvedTab === 'manager' && activeLeagueData && !isCommissioner ? LEAGUE_LANDING_TAB : resolvedTab;
 
   const showTabs = Boolean(currentUser && activeLeagueId && !isAdminView && !showGetStarted);
+  // Home: the Home tab, and every signed-in screen while no league is open (Home holds "Join or start a league").
+  const onHome = Boolean(currentUser && !isAdminView && !showGetStarted && (displayTab === HOME_TAB || !activeLeagueId));
   const isLeagueTab = LEAGUE_TABS.includes(displayTab);
   // The switcher list, with the active league's live doc in place of its one-off read.
   const sheetLeagues = liveActiveData
@@ -507,7 +508,7 @@ function App() {
       <AppHeader
         onHome={handleNavHome}
         signedIn={!!currentUser}
-        showLeague={Boolean(currentUser && activeLeagueId && !isAdminView)}
+        showLeague={Boolean(currentUser && activeLeagueId && !isAdminView && !onHome && !showGetStarted)}
         leagueName={headerLeagueName}
         onOpenLeagues={() => setIsSwitchMenuOpen(true)}
         onOpenAccount={() => setIsAccountMenuOpen(true)}
@@ -517,17 +518,15 @@ function App() {
       {showTabs && (
         <TabBar
           currentTab={displayTab}
-          onSelect={selectTab}
-          onMore={() => setIsAccountMenuOpen(true)}
-          moreOpen={isAccountMenuOpen}
+          onSelect={(key) => (key === HOME_TAB ? handleNavHome() : selectTab(key))}
           preDraft={preDraft}
         />
       )}
 
       <DraftBanner
         leagueId={activeLeagueId}
-        // Not on the draft room, and not on the Draft home, whose own card already says "Go to draft".
-        show={showTabs && activeLeagueData?.status === 'drafting' && displayTab !== 'draft_room' && displayTab !== 'matchup'}
+        // Not on Home, the draft room, or the Draft home, whose own card already says "Go to draft".
+        show={showTabs && activeLeagueData?.status === 'drafting' && !['draft_room', 'matchup', HOME_TAB].includes(displayTab)}
         userId={currentUser?.uid}
         onGoToDraft={() => selectTab('draft_room')}
       />
@@ -554,28 +553,31 @@ function App() {
 
       {currentUser && isAdminView && <AdminPanel />}
 
-      {/* No league open, or "Join or start a league" chosen */}
-      {currentUser && !isAdminView && (!activeLeagueId || showGetStarted) && (
+      {/* "Join or start a league" chosen on Home or in the switcher */}
+      {currentUser && !isAdminView && showGetStarted && (
         <div className="py-6 md:py-12 min-h-[calc(100dvh-56px)]">
-          {loadingLeagues && !activeLeagueId ? (
-            <div className="max-w-md mx-auto px-4 flex flex-col gap-3" role="status" aria-label="Loading">
-              <Skeleton className="h-8 w-3/4" />
-              <Skeleton className="h-12 w-full mt-4" />
-              <Skeleton className="h-12 w-full" />
-            </div>
-          ) : leaguesError && !activeLeagueId ? (
-            <ErrorState title="Couldn't load your leagues" onRetry={fetchUserLeagues} />
-          ) : (
-            <GetStarted
-              onLeagueReady={handleLeagueReady}
-              onBack={activeLeagueId ? () => setShowGetStarted(false) : undefined}
-            />
-          )}
+          <GetStarted onLeagueReady={handleLeagueReady} onBack={handleNavHome} />
         </div>
       )}
 
+      {/* Home, at '/'. Bottom padding clears the phone tab bar. */}
+      {onHome && (
+        <main className="max-w-2xl mx-auto px-4 pt-4 md:pt-6 pb-[calc(80px+env(safe-area-inset-bottom))] md:pb-10">
+          <Home
+            leagues={sheetLeagues}
+            loading={loadingLeagues}
+            error={leaguesError}
+            onRetry={fetchUserLeagues}
+            activeLeagueId={activeLeagueId}
+            now={getSimulatedDate()}
+            onOpenLeague={handleOpenLeagueFromHome}
+            onJoinOrCreate={() => setShowGetStarted(true)}
+          />
+        </main>
+      )}
+
       {/* League screens. Bottom padding clears the phone tab bar. */}
-      {showTabs && (
+      {showTabs && !onHome && (
         <main className="max-w-6xl mx-auto px-4 pt-4 md:pt-6 pb-[calc(80px+env(safe-area-inset-bottom))] md:pb-10">
           {isLeagueTab && (
             <LeagueNav

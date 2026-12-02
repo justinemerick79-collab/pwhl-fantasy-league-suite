@@ -47,7 +47,7 @@ export function LeagueSheet({ open, onClose, leagues, activeLeagueId, onSelect, 
   );
 }
 
-/** Account: admin console (admins), usage data, sign out. Opened by "More" (phones) or the avatar. */
+/** Account: admin console (admins), usage data, sign out. Opened by the avatar in the header. */
 export function AccountSheet({ open, onClose, email, isAdmin, isAdminView, onToggleAdmin, shareUsageData, onShareUsageData, onSignOut }) {
   return (
     <Sheet open={open} onClose={onClose} title="Account">
