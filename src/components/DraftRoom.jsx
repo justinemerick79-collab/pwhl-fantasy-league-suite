@@ -558,6 +558,7 @@ export default function DraftRoom({ activeLeagueId, setCurrentTab }) {
   const isMyTurn = currentTeamId === currentUser?.uid;
 
   // Compile visual stats maps
+  const getTeamLogo = (uid) => teams.find(team => team.ownerId === uid)?.logo;
   const getTeamName = (uid) => {
     const t = teams.find(team => team.ownerId === uid);
     if (t?.teamName) return t.teamName;
@@ -720,6 +721,8 @@ export default function DraftRoom({ activeLeagueId, setCurrentTab }) {
           <DraftOrderList
             order={lobbyOrder}
             getTeamName={getTeamName}
+        getTeamLogo={getTeamLogo}
+            getTeamLogo={getTeamLogo}
             currentUid={currentUser?.uid}
             commissionerUid={leagueData.ownerId}
           />
@@ -802,7 +805,7 @@ export default function DraftRoom({ activeLeagueId, setCurrentTab }) {
               return (
                 <section key={uid} className={`${panel} p-2`}>
                   <div className="flex items-center gap-2 px-2 py-1">
-                    <TeamAvatar name={name} size="sm" mine={uid === currentUser?.uid} />
+                    <TeamAvatar name={name} logo={teams.find(t => t.ownerId === uid)?.logo} size="sm" mine={uid === currentUser?.uid} />
                     <h2 className="text-sm font-semibold text-[var(--text-primary)] truncate">{name}</h2>
                   </div>
                   <PickList rows={teamRows} onOpen={openPickRow} showTeam={false} label={name} />
@@ -936,6 +939,7 @@ export default function DraftRoom({ activeLeagueId, setCurrentTab }) {
       <DraftOrderList
         order={draftOrder}
         getTeamName={getTeamName}
+        getTeamLogo={getTeamLogo}
         currentUid={currentUser?.uid}
         onClockUid={draftStarted ? currentTeamId : null}
         autoPickUids={draftState?.autoDraftUsers || {}}

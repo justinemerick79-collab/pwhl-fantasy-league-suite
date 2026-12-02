@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useMemo } from 'react';
-import { ArrowUpDown, Loader2, Lock, Users } from 'lucide-react';
+import { ArrowUpDown, Loader2, Lock, Pencil, Users } from 'lucide-react';
 import { db } from '../firebase.js';
 import { doc, getDoc, collection, query, where, getDocs } from 'firebase/firestore';
 import { useAuth } from '../contexts/AuthContext';
@@ -16,6 +16,8 @@ import { useToast } from '../contexts/FeedbackContext';
 import { userErrorMessage } from '../services/userErrors';
 import { Button, IconButton } from './ui/Button';
 import { DayPicker } from './ui/DayPicker';
+import { TeamAvatar } from './ui/TeamAvatar';
+import EditTeamSheet from './roster/EditTeamSheet';
 import { StatusPill } from './ui/StatusPill';
 import { EmptyState, ErrorState, Skeleton, SkeletonRows, UpdatingIndicator } from './ui/States';
 import LineupSlotRow, { LockedTag } from './roster/LineupSlotRow';
@@ -37,6 +39,7 @@ export default function Roster({ activeLeagueId }) {
   const [loading, setLoading] = useState(true);
   const [loadingLeague, setLoadingLeague] = useState(true);
   const [myTeam, setMyTeam] = useState(null);
+  const [editingTeam, setEditingTeam] = useState(false);
   const [leagueData, setLeagueData] = useState(null);
 
   // Season data from DataContext — must be after leagueData declaration
@@ -928,16 +931,36 @@ export default function Roster({ activeLeagueId }) {
   return (
     <div className="text-[var(--text-primary)]">
       <header className="flex items-start justify-between gap-3 mb-4">
-        <div className="min-w-0">
-          <h1 className="font-sports text-2xl font-bold text-[var(--text-primary)] truncate">
-            {myTeam?.teamName || 'My team'}
-          </h1>
-          {isViewingToday && liveDay?.status && (
-            <div className="mt-1"><LiveBadge liveDay={liveDay} /></div>
-          )}
+        <div className="min-w-0 flex items-center gap-3">
+          <TeamAvatar name={myTeam?.teamName} logo={myTeam?.logo} size="lg" />
+          <div className="min-w-0">
+            <div className="flex items-center gap-1">
+              <h1 className="font-sports text-2xl font-bold text-[var(--text-primary)] truncate">
+                {myTeam?.teamName || 'My team'}
+              </h1>
+              {myTeam && (
+                <IconButton label="Edit team" onClick={() => setEditingTeam(true)} className="shrink-0 -my-2">
+                  <Pencil className="w-4 h-4" aria-hidden="true" />
+                </IconButton>
+              )}
+            </div>
+            {isViewingToday && liveDay?.status && (
+              <div className="mt-1"><LiveBadge liveDay={liveDay} /></div>
+            )}
+          </div>
         </div>
         {!isPreDraft && <UpdatingIndicator show={lineupUpdating} className="mt-2 shrink-0" />}
       </header>
+
+      {editingTeam && myTeam && (
+        <EditTeamSheet
+          leagueId={activeLeagueId}
+          team={myTeam}
+          uid={currentUser?.uid}
+          onClose={() => setEditingTeam(false)}
+          onSaved={(changes) => setMyTeam(prev => (prev ? { ...prev, ...changes } : prev))}
+        />
+      )}
 
       {isPreDraft ? (
         <EmptyState

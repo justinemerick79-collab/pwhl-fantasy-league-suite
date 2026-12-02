@@ -17,7 +17,7 @@ export default function LeagueTeamsList({ teams = [], maxTeams = 0, commissioner
         const mine = t.ownerId && t.ownerId === myUid;
         return (
           <li key={t.id} className={`flex items-center gap-3 px-3 min-h-[56px] ${mine ? 'bg-[var(--brand-primary-tint)]' : ''}`}>
-            <TeamAvatar name={t.teamName} size="sm" mine={mine} />
+            <TeamAvatar name={t.teamName} logo={t.logo} size="sm" mine={mine} />
             <span className="flex-1 min-w-0 truncate text-sm font-semibold text-[var(--text-primary)]">
               {t.teamName || 'Team'}
             </span>

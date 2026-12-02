@@ -1,10 +1,8 @@
-import { Button } from '../ui/Button';
 import { isLeagueInSeason } from '../../services/leagueStatus';
-import { TextField } from '../ui/Form';
 import { CARD, SECTION_TITLE, GOALIE_SCORING, SKATER_SCORING, formatDateTime, formatRuleValue } from './leagueFormat';
 
-// League → League info, for every manager: my team name, then the league's basic settings, roster settings and
-// scoring (read-only; the commissioner edits them in LM Tools).
+// League → League info, for every manager: the league's basic settings, roster settings and scoring (read-only;
+// the commissioner edits them in LM Tools). Team name and logo are edited from Roster (roster/EditTeamSheet.jsx).
 
 function ScoringList({ title, fields, values }) {
   return (
@@ -60,7 +58,7 @@ function InfoList({ title, rows }) {
 
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
-export default function LeagueInfoView({ leagueData, myTeam, teamNameInput, setTeamNameInput, savingTeam, onSaveTeam }) {
+export default function LeagueInfoView({ leagueData }) {
   const weeks = Number(leagueData.scheduleSettings?.matchupDuration || 1);
   const trade = leagueData.tradeSettings || {};
   const vetoes = trade.enableVetoes !== false;
@@ -95,22 +93,6 @@ export default function LeagueInfoView({ leagueData, myTeam, teamNameInput, setT
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
       <div className="lg:col-span-5 flex flex-col gap-6">
-        {myTeam && (
-          <form onSubmit={onSaveTeam} className={`${CARD} p-4 flex flex-col gap-3`}>
-            <h2 className={SECTION_TITLE}>My team</h2>
-            <TextField
-              label="Team name"
-              value={teamNameInput}
-              onChange={e => setTeamNameInput(e.target.value)}
-              required
-              maxLength={30}
-              autoComplete="off"
-            />
-            <Button type="submit" variant="primary" loading={savingTeam} disabled={!teamNameInput.trim()} className="self-start">
-              Save
-            </Button>
-          </form>
-        )}
         <InfoList title="Settings" rows={basic} />
         <InfoList title="Roster" rows={roster} />
       </div>

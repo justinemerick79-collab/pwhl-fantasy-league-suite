@@ -7,7 +7,7 @@ function TeamSide({ team, mine, align }) {
   const right = align === 'right';
   return (
     <div className={`min-w-0 flex items-center gap-2 ${right ? 'flex-row-reverse text-right' : ''}`}>
-      <TeamAvatar name={team?.teamName} mine={mine} />
+      <TeamAvatar name={team?.teamName} logo={team?.logo} mine={mine} />
       <div className="min-w-0">
         <p className="text-sm font-semibold truncate">{team?.teamName || 'Team'}</p>
         <p className="text-xs text-white/70 tabular-nums">{formatRecord(team)}</p>

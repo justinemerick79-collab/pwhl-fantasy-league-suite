@@ -105,8 +105,9 @@ Current state when run against the emulator with the repo's own rules:
 | `test-external-sources.js` | **passes** (saved pages in `test-fixtures/external/`; no network) |
 | `test-projections.js` | **passes** |
 | `test-league-rules.js` | **passes** (league read/write rules as real users; create/join/delete callables; old letter codes) |
+| `test-team-logos.js` | **passes** — needs the Storage emulator too: `--only functions,firestore,auth,storage` |
 
-All twenty pass. Tests that run the real sync must wait for the background `onGameSummaryWritten` writes to
+All twenty-one pass. Tests that run the real sync must wait for the background `onGameSummaryWritten` writes to
 stop before cleanup (see `test-season-weeks.js`), or leftover players leak into later tests (`test-bot-draft.js`). `test-admin-callables.js` also needs the Functions emulator on port 5001, so start all three
 emulators — or run any of these via `firebase emulators:exec --only functions,firestore,auth "npx tsx <script>"`,
 which starts the emulators, sets both env vars, runs the script and shuts down.
@@ -120,12 +121,12 @@ caller sees `internal` instead of `permission-denied`. Any new admin callable be
 The dev server normally talks to **production**, so signed-in screens could not be checked locally. Instead:
 
 ```bash
-firebase emulators:start --only functions,firestore,auth          # terminal 1
+firebase emulators:start --only functions,firestore,auth,storage  # terminal 1 (storage: team logos)
 FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099 npx tsx scripts/seedDevLeague.js draft
 npm run dev   # then open http://localhost:5173/?emulator and log in with the test account in scripts/seedDevLeague.js
 ```
 
-`?emulator` (localhost only, `src/firebase.js`) connects Auth, Firestore **and** Functions to the local emulators and
+`?emulator` (localhost only, `src/firebase.js`) connects Auth, Firestore, Functions **and** Storage to the local emulators and
 sticks in `localStorage` until `?emulator=off`. `scripts/seedDevLeague.js` builds a made-up season (96 invented
 players, 4 PWHL teams), test users and a 4-team league; stage `draft` leaves it mid-draft with the test manager on the
 clock and a 1-hour pick clock; stage `season` completes the draft (the server builds the schedule), saves lineups,
@@ -618,6 +619,31 @@ use `getPSTDateStr()` for anything keyed by game day (notably `daily_lineups/{da
 is no router. Valid tabs: `matchup`, `roster`, `players`, `draft_room`, plus the League tabs in
 `shell/navigation.js#LEAGUE_TABS`, which all render `League` with a different `initialTab`. Styling is **Tailwind via CDN `<script>` in `index.html`** — there is no Tailwind build step,
 so no custom config or `@apply`.
+
+### Team logos
+
+Plan: CEO, 2026-12-01. The manager edits the team name and logo from **Roster → pencil** (`roster/EditTeamSheet.jsx`).
+League info no longer has a My team form. The logo is one field on the team doc:
+`null` (initials) · `{ type: 'preset', id, color }` · `{ type: 'image', url, path, source: 'upload' | 'link' }`.
+
+- **Presets**: 12 lucide icons × 6 colours (`ui/teamLogoPresets.js`). Nothing is stored except the id and colour.
+- **Uploads**: the browser crops and resizes to 256×256 WebP, falling back to JPEG (`services/teamLogo.js`). It
+  accepts files of 10 MB or less and stores 200 KB or less. The file goes to `team-logos/{uid}/…`.
+- **Web links**: never hot-linked. The `importTeamLogo` callable (`functions/teamLogos.js`) fetches the image and
+  stores our own 256×256 WebP copy (sharp). The fetch is https only, refuses private and loopback addresses
+  (each redirect is checked again), and stops at 5 MB or 8 s.
+- **Cleanup**: `onTeamLogoChanged` deletes the old file when the logo changes or the team is deleted. This
+  includes `deleteLeague`'s recursive delete, so the bucket holds one file per team.
+- **Rules**:
+  - `storage.rules` allows only `team-logos/{uid}/` in the uploader's own folder: create only (no overwrite),
+    under 200 KB, image types only. Everything else is denied. Before 2026-12-01 any signed-in user could
+    write anywhere.
+  - `firestore.rules#validLogo` accepts an image only if its path and URL point at the caller's own folder in our
+    bucket. A team name must be 1–30 characters.
+  - The commissioner and admins can still change any team, for example to reset an offensive logo.
+- **Display**: `ui/TeamAvatar` takes `logo` on every screen; an image that fails to load shows initials. A new
+  screen with a team avatar must pass `logo`.
+- **Limits**: keep `MAX_STORED_BYTES` (functions), `MAX_LOGO_STORED_BYTES` (browser) and `storage.rules` in step.
 
 ### Product analytics
 

@@ -113,7 +113,7 @@ export default function ScheduleView({ activeLeagueId, leagueData, teams, myTeam
                 {m ? (
                   <>
                     <span className="text-xs text-[var(--text-secondary)]">{m.homeTeamId === teamId ? 'vs' : '@'}</span>
-                    <span className="hidden sm:inline-flex"><TeamAvatar name={teamName(opponentId)} size="sm" /></span>
+                    <span className="hidden sm:inline-flex"><TeamAvatar name={teamName(opponentId)} logo={teams.find(t => t.id === opponentId)?.logo} size="sm" /></span>
                     <span className="truncate text-sm font-semibold text-[var(--text-primary)]">{teamName(opponentId)}</span>
                   </>
                 ) : (

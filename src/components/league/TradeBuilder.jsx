@@ -101,7 +101,7 @@ export default function TradeBuilder({
                         ? 'bg-[var(--brand-primary-tint)] ring-2 ring-inset ring-[var(--brand-primary)]'
                         : 'bg-white hover:bg-[var(--bg-surface-alt)]'}`}
                   >
-                    <TeamAvatar name={t.teamName} size="sm" />
+                    <TeamAvatar name={t.teamName} logo={t.logo} size="sm" />
                     <span className="flex-1 min-w-0 truncate text-sm font-semibold text-[var(--text-primary)]">{t.teamName || 'Team'}</span>
                     {selected && <Check className="w-4 h-4 shrink-0 text-[var(--brand-primary)]" aria-hidden="true" />}
                   </button>
