@@ -105,6 +105,9 @@ my-team / their-team toggle — never a sideways-scrolling page.
 
 ## League lifecycle screens (empty states)
 
+The stage comes from `src/services/leagueStage.js#getLeagueStage` — never a new local check. Pre-draft, the first tab
+reads **Draft** (Draft home); after the draft it reads **Matchup**. See CLAUDE.md → League stages drive the screens.
+
 Each stage needs one clear message and one action. These screens are many managers' first view.
 
 | Stage | Title | Primary action |

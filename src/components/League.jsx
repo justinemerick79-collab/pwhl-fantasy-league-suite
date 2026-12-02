@@ -17,6 +17,8 @@ import TradeBuilder from './league/TradeBuilder';
 import AcceptDropsSheet from './league/AcceptDropsSheet';
 import SettingsView from './league/SettingsView';
 import ToolsView from './league/ToolsView';
+import TeamsView from './league/TeamsView';
+import CelebrationCard from './matchup/CelebrationCard';
 import RulesForm from './league/RulesForm';
 import { GOALIE_SCORING, SKATER_SCORING } from './league/leagueFormat';
 
@@ -653,6 +655,13 @@ function LeagueScreen({ activeLeagueId, initialTab, setActiveLeagueId }) {
 
       {initialTab === 'standings' && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          {(leagueData.playoffs?.status === 'complete' || leagueData.playoffs?.championTeamId) && (
+            <CelebrationCard
+              title="Champion"
+              name={teams.find(t => t.id === leagueData.playoffs?.championTeamId)?.teamName}
+              className="lg:col-span-12"
+            />
+          )}
           <StandingsTable
             rankedTeams={rankedTeams}
             myTeamId={myTeam?.id}
@@ -661,6 +670,16 @@ function LeagueScreen({ activeLeagueId, initialTab, setActiveLeagueId }) {
           />
           <PlayoffBracket leagueData={leagueData} teams={teams} rankedTeams={rankedTeams} playoffMatchups={playoffMatchups} myTeamId={myTeam?.id} />
         </div>
+      )}
+
+      {initialTab === 'teams' && (
+        <TeamsView
+          leagueData={leagueData}
+          teams={teams}
+          myUid={currentUser?.uid}
+          inviteCopied={inviteCopied}
+          onCopyInvite={handleCopyInvite}
+        />
       )}
 
       {initialTab === 'transactions' && (

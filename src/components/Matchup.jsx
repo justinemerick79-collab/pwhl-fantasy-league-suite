@@ -11,16 +11,20 @@ import MatchupResultModal from './MatchupResultModal';
 import { track } from '../services/analytics';
 import { useLiveDay, useLiveGames } from '../hooks/useLiveStats';
 import LiveBadge from './LiveBadge';
-import { isLeaguePreDraft, leagueMemberIds } from '../services/leagueStatus';
+import { leagueMemberIds } from '../services/leagueStatus';
+import { getLeagueStage, isPreDraftStage } from '../services/leagueStage';
+import { scheduleLeagueDraft } from '../services/leagueService';
 import { userErrorMessage } from '../services/userErrors';
 import { DayPicker } from './ui/DayPicker';
 import { EmptyState, ErrorState, Skeleton, SkeletonRows, UpdatingIndicator } from './ui/States';
+import { Button } from './ui/Button';
 import Scoreboard from './matchup/Scoreboard';
-import LeagueStageCard from './matchup/LeagueStageCard';
+import DraftHome from './matchup/DraftHome';
+import CelebrationCard from './matchup/CelebrationCard';
 import LineupCompare from './matchup/LineupCompare';
 import { GamesPanel } from './matchup/GameCard';
 import DraftLobbySheet from './matchup/DraftLobbySheet';
-import { formatShortDate, formatTime, getActiveStatsText } from './matchup/matchupFormat';
+import { formatPoints, formatShortDate, formatTime, getActiveStatsText } from './matchup/matchupFormat';
 
 
 export default function Matchup({ activeLeagueId, setCurrentTab }) {
@@ -119,6 +123,9 @@ export default function Matchup({ activeLeagueId, setCurrentTab }) {
   const [matchupErrorKey, setMatchupErrorKey] = useState(null);
 
   const [weeklyMatchups, setWeeklyMatchups] = useState([]);
+  // Every matchup of the league from the same read, stamped with its league: the preseason preview
+  // (week-1 opponent), the next matchup after an off/bye week, and the champion's final.
+  const [allMatchupsFor, setAllMatchupsFor] = useState({ leagueId: null, list: [] });
   const [dailyPlayerStats, setDailyPlayerStats] = useState({});
   const [dailyPlayerStatsBreakdown, setDailyPlayerStatsBreakdown] = useState({});
   const [selectedMatchupDate, setSelectedMatchupDate] = useState(null);
@@ -349,6 +356,23 @@ export default function Matchup({ activeLeagueId, setCurrentTab }) {
     return () => unsubscribe();
   }, [activeLeagueId]);
 
+  // While a league fills, the league listener sees each join (members), but the teams list above is read once.
+  // Re-read the teams when the member count changes after the first load, so the Draft home's list stays current.
+  const liveMemberCount = leagueMemberIds(leagueData).length;
+  const lastMemberCountRef = useRef(null);
+  useEffect(() => {
+    if (!activeLeagueId || !liveMemberCount) return undefined;
+    const key = `${activeLeagueId}|${liveMemberCount}`;
+    const previous = lastMemberCountRef.current;
+    lastMemberCountRef.current = key;
+    if (previous === null || !previous.startsWith(`${activeLeagueId}|`)) return undefined; // first load: the effect above reads
+    let cancelled = false;
+    getDocs(collection(db, `fantasy_leagues/${activeLeagueId}/teams`))
+      .then(snap => { if (!cancelled) setTeams(snap.docs.map(d => ({ id: d.id, ...d.data() }))); })
+      .catch(err => console.error("Error refreshing teams list:", err));
+    return () => { cancelled = true; };
+  }, [activeLeagueId, liveMemberCount]);
+
   // Identifies which matchup slice the screen is showing. The fetch below stamps
   // this once its writes land, so a mismatch means the displayed data is stale.
   const matchupDataKey = `${activeLeagueId || ''}|${selectedMatchupDate ? getLocalDateStr(selectedMatchupDate) : ''}|${resolvedCurrentWeek}`;
@@ -384,6 +408,7 @@ export default function Matchup({ activeLeagueId, setCurrentTab }) {
         const filtered = allMatchups.filter(m => m.week === resolvedCurrentWeek ||
           (Array.isArray(m.roundWeeks) && m.roundWeeks.includes(resolvedCurrentWeek)));
         setWeeklyMatchups(filtered);
+        setAllMatchupsFor({ leagueId: activeLeagueId, list: allMatchups });
 
         // Process lineups
         const homeLineups = {};
@@ -591,19 +616,12 @@ export default function Matchup({ activeLeagueId, setCurrentTab }) {
     return <ErrorState title="Couldn't load league" />;
   }
 
-  // Pre-draft = the league's status, not a guess from member count or draftDate
-  // (a drafted league with no draftDate must still show its matchup).
-  const isPending = isLeaguePreDraft(leagueData);
+  // Where the league is in its life (leagueStage.js): the status decides pre-draft vs drafted,
+  // the season's week map decides preseason. "Now" is the simulated date.
+  const stage = getLeagueStage(leagueData, { now: getSimulatedDate(), seasonWeeks });
   const memberCount = leagueMemberIds(leagueData).length;
-  const isDrafting = leagueData?.status === 'drafting';
   const isCommissioner = leagueData && currentUser && currentUser.uid === leagueData.ownerId;
   const hasDraftDate = leagueData && !!leagueData.draftDate;
-  
-  // Imminent threshold: less than 1 hour away (or date has passed but status is still pending)
-  const isDraftImminent = hasDraftDate && (timeLeft.totalMs <= 60 * 60 * 1000);
-  
-  // Factual check if the league is full or waiting for teams
-  const isFull = Boolean(leagueData) && memberCount >= leagueData.maxTeams;
 
   // No-matchup state (MU-01): eliminated, bye, or simply no matchup this week.
   const hasMatchup = Boolean(myTeamMatchup && resolvedOppTeam);
@@ -746,16 +764,6 @@ export default function Matchup({ activeLeagueId, setCurrentTab }) {
 
   const comparisonLineups = buildStartingLineups();
 
-  // ── Lifecycle stage before the season (one card, nothing behind it) ──
-  let stage = null;
-  if (isDrafting) stage = 'live';
-  else if (isPending) {
-    if (!isFull) stage = 'waiting';
-    else if (!hasDraftDate) stage = 'unscheduled';
-    else if (isDraftImminent) stage = 'soon';
-    else stage = 'scheduled';
-  }
-
   const handleCopyInvite = async () => {
     try {
       await navigator.clipboard.writeText(leagueData.inviteCode);
@@ -776,6 +784,14 @@ export default function Matchup({ activeLeagueId, setCurrentTab }) {
   if (isDraftCompleted) enterDraftLabel = 'Draft results';
   else if (isDraftActive) enterDraftLabel = 'Go to draft';
   else if (isTestAdmin && !hasDraftDate) enterDraftLabel = 'Start draft';
+
+  // Commissioner sets the draft time from the Draft home (same write as League → Tools "Set draft").
+  // Errors go back to the form, which shows them inline.
+  const handleSetDraft = async (when) => {
+    const iso = await scheduleLeagueDraft(activeLeagueId, when);
+    const label = new Date(iso).toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+    toast(`Draft set for ${label}`);
+  };
 
   const handleEnterDraft = async () => {
     if (isTestAdmin && leagueData.status !== 'drafting' && leagueData.status !== 'active') {
@@ -882,14 +898,64 @@ export default function Matchup({ activeLeagueId, setCurrentTab }) {
   // ── No-matchup states ──
   const teamsFailed = teamsErrorFor === activeLeagueId;
   const matchupFailed = matchupErrorKey === matchupDataKey;
-  const leagueStartWeek = seasonWeeks.find(w => w.week === (leagueData?.currentWeek || 1));
-  const leagueStartDate = leagueStartWeek ? parseDateStr(getPSTDateStr(leagueStartWeek.start)) : null;
+  // The league's first scheduled week (its "Week 1"), else the stored currentWeek.
+  const firstLeagueWeek = Number(leagueData?.schedule?.regularSeasonWeeks?.[0] ?? leagueData?.currentWeek ?? 1);
+  const weekStartDay = (weekNum) => {
+    const wk = seasonWeeks.find(w => Number(w.week) === Number(weekNum));
+    return wk ? parseDateStr(getPSTDateStr(wk.start)) : null;
+  };
+  const leagueStartDate = weekStartDay(firstLeagueWeek);
   if (leagueStartDate) leagueStartDate.setHours(0, 0, 0, 0);
   const noGamesPlayed = !myTeam?.wins && !myTeam?.losses && !myTeam?.ties;
+  // Leagues without schedule.regularSeasonWeeks: the old start-week check still marks preseason.
   const beforeSeason = Boolean(leagueStartDate && getSimulatedDate() < leagueStartDate && noGamesPlayed);
-  const nextPlayWeek = isOffWeek
-    ? [...seasonWeeks].filter(w => w.week > resolvedCurrentWeek && !w.isOffWeek).sort((a, b) => a.week - b.week)[0]
+  const isPreseason = stage === 'preseason' || (stage === 'in_season' && beforeSeason && !hasMatchup);
+
+  // My matchups across the league (same read as this week's). A playoff round starts at its first week.
+  const leagueMatchups = allMatchupsFor.leagueId === activeLeagueId ? allMatchupsFor.list : [];
+  const myMatchups = myTeam?.id
+    ? leagueMatchups.filter(m => m.homeTeamId === myTeam.id || m.awayTeamId === myTeam.id)
+    : [];
+  const matchupStartWeek = (m) => (Array.isArray(m.roundWeeks) && m.roundWeeks.length ? Math.min(...m.roundWeeks) : m.week);
+  const opponentOf = (m) => {
+    if (!m || !myTeam?.id) return null;
+    const id = m.homeTeamId === myTeam.id ? m.awayTeamId : m.homeTeamId;
+    return teams.find(t => t.id === id) || null;
+  };
+
+  // Preseason preview: the week-1 opponent.
+  const firstWeekOpp = opponentOf(myMatchups.find(m => Number(m.week) === firstLeagueWeek));
+
+  // Off week / bye: my next matchup (date + opponent), else the next week with games.
+  const nextMyMatchup = myMatchups
+    .filter(m => matchupStartWeek(m) > resolvedCurrentWeek)
+    .sort((a, b) => matchupStartWeek(a) - matchupStartWeek(b))[0];
+  const nextPlayWeek = [...seasonWeeks]
+    .filter(w => w.week > resolvedCurrentWeek && !w.isOffWeek)
+    .sort((a, b) => a.week - b.week)[0];
+  let nextMatchupLine = null;
+  if (nextMyMatchup) {
+    const day = weekStartDay(matchupStartWeek(nextMyMatchup));
+    const opp = opponentOf(nextMyMatchup);
+    nextMatchupLine = `Next matchup${day ? ` ${formatShortDate(day)}` : ''}${opp ? ` vs ${opp.teamName}` : ''}`;
+  } else if (nextPlayWeek) {
+    nextMatchupLine = `Next matchup ${formatShortDate(parseDateStr(getPSTDateStr(nextPlayWeek.start)))}`;
+  }
+  const nextMatchupAction = nextMatchupLine ? <p className="text-sm text-slate-500">{nextMatchupLine}</p> : null;
+
+  // Season over: the champion and the score of the final.
+  const championId = playoffState?.championTeamId;
+  const championTeam = championId ? teams.find(t => t.id === championId) : null;
+  const championFinal = championId
+    ? leagueMatchups.find(m => m.isPlayoff && m.round === playoffState?.totalRounds && m.status === 'completed'
+      && (m.homeTeamId === championId || m.awayTeamId === championId))
     : null;
+  const championScore = championFinal
+    ? (championFinal.homeTeamId === championId
+      ? [championFinal.homeScore, championFinal.awayScore]
+      : [championFinal.awayScore, championFinal.homeScore])
+    : null;
+
   const cardClass = 'rounded-xl border border-[var(--border-primary)] bg-white';
 
   let topCard;
@@ -897,12 +963,27 @@ export default function Matchup({ activeLeagueId, setCurrentTab }) {
     topCard = <ErrorState title="Couldn't load teams" className={cardClass} />;
   } else if (matchupFailed) {
     topCard = <ErrorState title="Couldn't load matchup" onRetry={retryMatchupLoad} className={cardClass} />;
+  } else if (isPreseason) {
+    // Preview of week 1: 0.0 – 0.0 against the first opponent (no games yet, records 0-0-0).
+    topCard = (
+      <div className="flex flex-col gap-3">
+        {firstWeekOpp ? (
+          <Scoreboard myTeam={myTeam} oppTeam={firstWeekOpp} myScore={0} oppScore={0} />
+        ) : (matchupsRefreshing && loadedMatchupKey === null) ? (
+          <Skeleton className="h-36 rounded-2xl" />
+        ) : null}
+        <div className="flex flex-col md:flex-row gap-2">
+          <Button variant="primary" onClick={() => setCurrentTab('roster')} className="w-full md:w-auto">Set lineup</Button>
+          <Button variant="secondary" onClick={() => setCurrentTab('draft_room')} className="w-full md:w-auto">Draft results</Button>
+        </div>
+      </div>
+    );
   } else if (isOffWeek) {
     topCard = (
       <EmptyState
         icon={<Moon className="w-8 h-8" />}
         title="Off week"
-        action={nextPlayWeek ? <p className="text-sm text-slate-500">Next matchup {formatShortDate(parseDateStr(getPSTDateStr(nextPlayWeek.start)))}</p> : null}
+        action={nextMatchupAction}
         className={cardClass}
       />
     );
@@ -910,13 +991,12 @@ export default function Matchup({ activeLeagueId, setCurrentTab }) {
     topCard = <Scoreboard myTeam={myTeam} oppTeam={resolvedOppTeam} myScore={myScoreCalc} oppScore={oppScoreCalc} />;
   } else if (matchupsRefreshing && loadedMatchupKey === null) {
     topCard = <Skeleton className="h-36 rounded-2xl" />;
-  } else if (beforeSeason) {
-    topCard = <LeagueStageCard stage="preseason" seasonStart={leagueStartDate} onViewRoster={() => setCurrentTab('roster')} />;
   } else {
     topCard = (
       <EmptyState
         icon={isEliminated ? <Trophy className="w-8 h-8" /> : <Moon className="w-8 h-8" />}
         title={noMatchupTitle}
+        action={isEliminated ? null : nextMatchupAction}
         className={cardClass}
       />
     );
@@ -924,36 +1004,61 @@ export default function Matchup({ activeLeagueId, setCurrentTab }) {
 
   return (
     <div className="relative text-[var(--text-primary)]">
-      {stage ? (
-        <LeagueStageCard
+      {isPreDraftStage(stage) ? (
+        <DraftHome
           stage={stage}
-          memberCount={memberCount}
-          maxTeams={leagueData?.maxTeams}
           inviteCode={leagueData?.inviteCode}
           onCopyInvite={handleCopyInvite}
+          teams={teams}
+          memberCount={memberCount}
+          maxTeams={leagueData?.maxTeams || 0}
+          commissionerId={leagueData?.ownerId}
+          myUid={currentUser?.uid}
           isCommissioner={Boolean(isCommissioner)}
-          onScheduleDraft={() => setCurrentTab('manager')}
-          showTestLobby={Boolean(simulationState?.testModeActive)}
-          draftDate={leagueData?.draftDate}
           now={getSimulatedDate()}
+          draftDate={leagueData?.draftDate}
           draftOpen={timeLeft.totalMs <= 0}
+          onSetDraft={handleSetDraft}
           onOpenDetails={() => setIsDraftDetailsOpen(true)}
           onGoToDraft={handleEnterDraft}
+          onRankPlayers={() => setCurrentTab('players')}
+          showTestLobby={Boolean(simulationState?.testModeActive)}
         />
       ) : (
         <>
           <header className="flex items-start justify-between gap-3 mb-4">
             <div className="min-w-0">
-              <h1 className="font-sports text-2xl font-bold text-[var(--text-primary)]">Week {resolvedCurrentWeek}</h1>
-              <div className="mt-1 flex items-center gap-2 flex-wrap text-sm text-slate-500">
-                <span>{weekDateRange}</span>
-                {isViewingToday && <LiveBadge liveDay={liveDay} />}
-              </div>
+              {isPreseason ? (
+                <h1 className="font-sports text-2xl font-bold text-[var(--text-primary)]">
+                  Week {firstLeagueWeek}{leagueStartDate ? ` starts ${formatShortDate(leagueStartDate)}` : ''}
+                </h1>
+              ) : (
+                <>
+                  <h1 className="font-sports text-2xl font-bold text-[var(--text-primary)]">Week {resolvedCurrentWeek}</h1>
+                  <div className="mt-1 flex items-center gap-2 flex-wrap text-sm text-slate-500">
+                    <span>{weekDateRange}</span>
+                    {isViewingToday && <LiveBadge liveDay={liveDay} />}
+                  </div>
+                </>
+              )}
             </div>
             <UpdatingIndicator show={matchupsRefreshing} className="mt-2 shrink-0" />
           </header>
 
           <div className="flex flex-col gap-4">
+            {stage === 'complete' && (
+              <CelebrationCard title="Champion" name={championTeam?.teamName}>
+                {championScore && (
+                  <p className="mt-2 font-sports text-2xl font-black tabular-nums">
+                    {formatPoints(championScore[0])} – {formatPoints(championScore[1])}
+                  </p>
+                )}
+                <Button variant="secondary" onClick={() => setCurrentTab('standings')} className="mt-4 w-full md:w-auto">
+                  Final standings
+                </Button>
+              </CelebrationCard>
+            )}
+
             {topCard}
 
             <div className={`${cardClass} p-2`}>

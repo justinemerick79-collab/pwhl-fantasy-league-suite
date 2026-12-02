@@ -1,49 +1,16 @@
-import { Copy, Lock, Share2, Shuffle } from 'lucide-react';
+import { Lock, Shuffle } from 'lucide-react';
 import { Button } from '../ui/Button';
 import { TextField } from '../ui/Form';
 import { InlineError } from '../ui/States';
 import { TeamAvatar } from '../ui/TeamAvatar';
 import { inputClass } from '../ui/styles';
-import { formatInviteCode } from '../matchup/matchupFormat';
 import { leagueMemberIds } from '../../services/leagueStatus.js';
 import { CARD, SECTION_TITLE, formatDateTime } from './leagueFormat';
+import InviteCard from './InviteCard';
 
 // League → Tools (commissioner only). Ordered by stage (LG-02): while the league fills, the invite code
 // and teams come first; when full, the draft time; the rules form comes after. Display only: every
 // save is a League handler.
-
-function canShare() {
-  return typeof navigator !== 'undefined' && typeof navigator.share === 'function';
-}
-
-function InviteCard({ inviteCode, copied, onCopy }) {
-  const sharing = canShare();
-  const share = async () => {
-    try {
-      await navigator.share({ title: 'Jailbreak Fantasy Hockey', text: `Join my league. Invite code: ${inviteCode}` });
-    } catch (err) {
-      if (err?.name !== 'AbortError') console.error(err);
-    }
-  };
-  return (
-    <section className={`${CARD} p-4 text-center`}>
-      <h2 className="text-sm font-semibold text-slate-500">Invite code</h2>
-      <p className="font-sports text-4xl font-bold tabular-nums tracking-wide text-[var(--text-primary)] mt-1 select-all">
-        {formatInviteCode(inviteCode)}
-      </p>
-      <div className="mt-4 flex gap-2 justify-center">
-        <Button variant={sharing ? 'secondary' : 'primary'} onClick={onCopy} className="flex-1 md:flex-none">
-          <Copy className="w-4 h-4" aria-hidden="true" /> {copied ? 'Copied' : 'Copy'}
-        </Button>
-        {sharing && (
-          <Button variant="primary" onClick={share} className="flex-1 md:flex-none">
-            <Share2 className="w-4 h-4" aria-hidden="true" /> Share
-          </Button>
-        )}
-      </div>
-    </section>
-  );
-}
 
 function CommissionerChip() {
   return (
