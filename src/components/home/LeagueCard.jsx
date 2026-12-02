@@ -8,6 +8,8 @@ import { useToast } from '../../contexts/FeedbackContext';
 import { homeCardState, ordinal } from '../../services/homeCard';
 import { formatInviteCode, formatPoints, formatRecord, formatShortDate } from '../matchup/matchupFormat';
 import { useLeagueCard } from './useLeagueCard';
+import { useLiveDay } from '../../hooks/useLiveStats';
+import { getPSTDateStr } from '../../services/leagueService';
 
 // One league on Home (CEO, 2026-12-02): my team, the league, and what matters at its stage
 // (services/homeCard.js decides which). Matchup and Roster links on every card; Matchup is greyed, with the reason,
@@ -21,14 +23,17 @@ function Score({ value, leading }) {
   );
 }
 
-function Scoreboard({ s }) {
+function Scoreboard({ s, live }) {
   const both = s.myScore != null && s.oppScore != null;
   const label = [s.playoffLabel || (s.week ? `Week ${s.week}` : ''), s.final ? 'Final' : ''].filter(Boolean).join(' · ');
   return (
     <div className="rounded-lg bg-[var(--brand-ink)] text-white px-3 py-3 flex flex-col gap-2">
-      <p className="text-xs font-medium text-white/80">{label}</p>
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-xs font-medium text-white/80">{label}</p>
+        {live && <StatusPill tone="live">LIVE</StatusPill>}
+      </div>
       {s.myScore == null && s.oppScore == null ? (
-        // Not scored yet (a live score arrives in step 3 of the Home plan).
+        // No points yet this week (liveScore is written when the first day's points land).
         <p className="text-lg font-semibold truncate">vs {s.opponent?.teamName || 'Opponent'}</p>
       ) : (
       <div className="flex items-end justify-between gap-3">
@@ -46,7 +51,7 @@ function Scoreboard({ s }) {
   );
 }
 
-function Body({ s, now, onCopyInvite }) {
+function Body({ s, now, live, onCopyInvite }) {
   switch (s.kind) {
     case 'filling':
       return (
@@ -93,7 +98,7 @@ function Body({ s, now, onCopyInvite }) {
         </div>
       );
     case 'matchup':
-      return <Scoreboard s={s} />;
+      return <Scoreboard s={s} live={live} />;
     case 'bye':
       return <p className="text-base font-semibold">{s.playoff ? 'Playoff bye' : 'Bye this week'}</p>;
     case 'off_week':
@@ -137,6 +142,9 @@ export default function LeagueCard({ league: initialLeague, uid, now: globalNow,
   const toast = useToast();
   const { league, teams, matchups, seasonWeeks, draft, now, loading } = useLeagueCard(initialLeague, globalNow);
   const s = homeCardState({ league, uid, teams, matchups, seasonWeeks, draft, now });
+  // LIVE while today's games are being played (daily_game_stats/{today}.status), on a week not yet settled.
+  const liveDay = useLiveDay(s.kind === 'matchup' && !s.final ? getPSTDateStr(now) : null);
+  const live = liveDay?.status === 'live';
   const team = s.myTeam;
   const inSeason = !['filling', 'unscheduled', 'scheduled', 'lobby', 'drafting'].includes(s.stage);
   const sub = [league.name, inSeason && team ? formatRecord(team) : '', inSeason && s.rank ? ordinal(s.rank) : ''].filter(Boolean).join(' · ');
@@ -170,7 +178,7 @@ export default function LeagueCard({ league: initialLeague, uid, now: globalNow,
       </header>
 
       <div className="flex-1 flex flex-col justify-center">
-        {loading ? <Skeleton className="h-16 w-full" /> : <Body s={s} now={now} onCopyInvite={copyInvite} />}
+        {loading ? <Skeleton className="h-16 w-full" /> : <Body s={s} now={now} live={live} onCopyInvite={copyInvite} />}
       </div>
 
       <div className="flex flex-col gap-2">

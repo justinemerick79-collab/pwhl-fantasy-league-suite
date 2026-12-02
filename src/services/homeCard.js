@@ -122,7 +122,7 @@ export function homeCardState({ league, uid, teams = [], matchups = [], seasonWe
     const isHome = mine.homeTeamId === myTeam.id;
     const oppId = isHome ? mine.awayTeamId : mine.homeTeamId;
     const final = mine.status === 'completed';
-    // Scores: settled weeks only for now. A live score field arrives in step 3 of the Home plan.
+    // Settled: homeScore/awayScore. During the week: liveScore, written by functions/liveMatchupScores.js.
     const live = mine.liveScore;
     const myScore = final ? (isHome ? mine.homeScore : mine.awayScore) : (live ? (isHome ? live.home : live.away) : null);
     const oppScore = final ? (isHome ? mine.awayScore : mine.homeScore) : (live ? (isHome ? live.away : live.home) : null);

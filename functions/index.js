@@ -2917,3 +2917,19 @@ exports.externalSyncScheduled = onSchedule(
 );
 
 
+
+// Live matchup scores for Home's league cards (liveMatchupScores.js). Runs whenever a day's points change:
+// the 5-minute live poll, the official switch and the nightly rebuild. Same scoring as settlement.
+exports.onDailyGameStatsWritten = onDocumentWritten({
+  document: "daily_game_stats/{date}",
+  memory: "512MiB",
+  timeoutSeconds: 300
+}, async (event) => {
+  if (!event.data?.after?.exists) return null; // deleted
+  const dateStr = event.params.date;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return null;
+  const { updateLiveScoresForDate } = require("./liveMatchupScores");
+  const r = await updateLiveScoresForDate(db, dateStr, { calculateTeamWeekScore, getSystemDate });
+  if (r.written) console.log(`[Live score] ${dateStr}: ${r.written} matchups updated in ${r.leagues} leagues`);
+  return null;
+});

@@ -106,10 +106,11 @@ Current state when run against the emulator with the repo's own rules:
 | `test-projections.js` | **passes** |
 | `test-league-rules.js` | **passes** (league read/write rules as real users; create/join/delete callables; old letter codes) |
 | `test-league-manager.js` | **passes** (team slots, removing a team, playoff size, rule limits, bracket preview parity) |
+| `test-live-scores.js` | **passes** — `--only firestore,auth` is enough (calls the module directly) |
 | `test-home-cards.js` | **passes** — pure logic, no emulator: `npx tsx test-home-cards.js` |
 | `test-team-logos.js` | **passes** — needs the Storage emulator too: `--only functions,firestore,auth,storage` |
 
-All twenty-three pass. Tests that run the real sync must wait for the background `onGameSummaryWritten` writes to
+All twenty-four pass. Tests that run the real sync must wait for the background `onGameSummaryWritten` writes to
 stop before cleanup (see `test-season-weeks.js`), or leftover players leak into later tests (`test-bot-draft.js`). `test-admin-callables.js` also needs the Functions emulator on port 5001, so start all three
 emulators — or run any of these via `firebase emulators:exec --only functions,firestore,auth "npx tsx <script>"`,
 which starts the emulators, sets both env vars, runs the script and shuts down.
@@ -202,6 +203,14 @@ parity run over 10 real games showed 0 differences). Server game days are **Paci
   unchanged for 30 min **or** `last_modified` 12+ h old). A change after Final writes `stat_corrections` entries;
   a change after official reopens the game to `final` (`afterOfficial: true` on the entry).
 - Goalie W/L/OTL/SO count only at status 4 (preseason games can show a practice OT/shootout before Final).
+- **Live matchup scores** (`functions/liveMatchupScores.js`, trigger `onDailyGameStatsWritten`): every write to
+  `daily_game_stats/{date}` writes `liveScore { home, away, through, updatedAt }` on the in-season matchups that day
+  belongs to (playoff rounds via `roundWeeks`), using `calculateTeamWeekScore` — settlement's function — from the
+  week (or `roundStart`) through the later of the league's today and the changed day, capped at the week end. Day
+  points are read once per run; a day with no doc counts 0 (the "calculate on the fly" fallback must not run every 5
+  min). Completed matchups and unchanged scores are not written. Home cards read it. The Matchup screen's own sum is
+  `src/services/matchupScore.js` (browser copy: the day's lineup, else the last saved one, else the default lineup —
+  keep in step); `test-live-scores.js` checks server, settlement and screen give the same score.
 - `pwhl_game_summaries` is written only when a game becomes official — that write fires the heavy
   `onGameSummaryWritten` season-totals rebuild, which must not run every 5 minutes.
 - Day status in `daily_game_stats/{date}`: `live` / `final` / `official`. The old `preliminary` value is gone.
@@ -367,8 +376,8 @@ Bare `YYYY-MM-DD` strings are deliberately parsed as `T08:00:00-08:00` to avoid 
 **When adding date logic, call `getSimulatedDate()` — never `new Date()` directly.** Both legacy and
 per-league paths must keep working.
 
-The clock listeners (`simulation_state`, the active league's simulation fields) restart when the signed-in user
-changes. The rules refuse them while signed out, and a failed listener never retries, so before 2026-12-02 a login
+The clock listeners (`simulation_state`, the active league's simulation fields) and `DataContext`'s season list
+restart when the signed-in user changes. The rules refuse them while signed out, and a failed listener never retries, so before 2026-12-02 a login
 kept the real date until a reload (no simulation bar; Matchup showed the wrong week).
 
 **Waivers and accepted trades are processed on the server**, never in the browser (`functions/transactions.js`).
@@ -450,8 +459,8 @@ admin). They are shown in LM Tools (`league/ToolsView.jsx` Teams card, `PlayoffS
   countdown, Go to draft, week 1 opponent, this week's matchup, bye, PWHL off week, playoff round or bye, eliminated,
   champion / final place. Matchup is greyed with the reason when there is no matchup. Each card listens to its league,
   teams, three weeks of matchups (playoff rounds are stored under their last week), the season's week map and, while
-  drafting, the draft state (`home/useLeagueCard.js`). A score shows once the matchup is settled or has `liveScore`
-  (step 3 of the plan writes it); News is step 4.
+  drafting, the draft state (`home/useLeagueCard.js`). Scores: settled `homeScore`/`awayScore`, else `liveScore`
+  (below), with a LIVE badge while today's `daily_game_stats` status is `live`. News is step 4.
   The card row is `relative` on purpose: the Countdown's `sr-only` text is absolutely positioned and otherwise
   escapes the row's overflow clip, which made the whole page scroll sideways.
 - Default league on first load: a live draft first, then the league this account last opened
