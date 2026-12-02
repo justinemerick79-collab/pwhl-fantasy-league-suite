@@ -702,7 +702,7 @@ export default function Roster({ activeLeagueId }) {
                   </td>
                   <td className="px-4 py-3">
                     {p ? (
-                      <PwhlTeamLabel code={p.team} className="text-[10px] font-black text-slate-700 bg-slate-100 px-2 py-0.5 rounded-lg border border-slate-200" />
+                      <PwhlTeamLabel code={p.team} />
                     ) : '-'}
                   </td>
                   <td className="px-4 py-3">
@@ -804,7 +804,7 @@ export default function Roster({ activeLeagueId }) {
                     </div>
                   </td>
                   <td className="px-4 py-3">
-                    <PwhlTeamLabel code={p.team} className="text-[10px] font-black text-slate-700 bg-slate-100 px-2 py-0.5 rounded-lg border border-slate-200" />
+                    <PwhlTeamLabel code={p.team} />
                   </td>
                   <td className="px-4 py-3">
                     <span className="text-sm font-sports font-bold text-indigo-600">

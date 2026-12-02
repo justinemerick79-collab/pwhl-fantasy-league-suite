@@ -5,7 +5,8 @@ import {
   signOut, 
   onAuthStateChanged,
   GoogleAuthProvider,
-  signInWithPopup
+  signInWithPopup,
+  sendPasswordResetEmail
 } from 'firebase/auth';
 import { doc, getDoc, setDoc } from 'firebase/firestore';
 import { auth, db } from '../firebase';
@@ -37,6 +38,11 @@ export function AuthProvider({ children }) {
     const cred = await signInWithEmailAndPassword(auth, email, password);
     track('login', { method: 'email' });
     return cred;
+  }
+
+  // Sends a password-reset email. Callers must not reveal whether the account exists.
+  function resetPassword(email) {
+    return sendPasswordResetEmail(auth, email);
   }
 
   function logout() {
@@ -101,7 +107,8 @@ export function AuthProvider({ children }) {
     login,
     signup,
     logout,
-    loginWithGoogle
+    loginWithGoogle,
+    resetPassword
   };
 
   return (

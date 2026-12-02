@@ -28,6 +28,21 @@ async function init() {
     }
   }
 
+  // Dev-only UI kit gallery: open with ?kit under `npm run dev`. No Firebase; the DEV check
+  // lets production builds drop this branch and the gallery module.
+  if (import.meta.env.DEV && new URLSearchParams(window.location.search).has('kit')) {
+    const { FeedbackProvider } = await import('./contexts/FeedbackContext.jsx');
+    const { default: KitGallery } = await import('./dev/KitGallery.jsx');
+    createRoot(document.getElementById('root')).render(
+      <StrictMode>
+        <FeedbackProvider>
+          <KitGallery />
+        </FeedbackProvider>
+      </StrictMode>,
+    );
+    return;
+  }
+
   try {
     const { AuthProvider } = await import('./contexts/AuthContext.jsx');
     const { TimeTravelProvider } = await import('./contexts/TimeTravelContext.jsx');

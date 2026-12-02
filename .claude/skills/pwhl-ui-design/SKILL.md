@@ -29,6 +29,15 @@ right moments (a win, a draft pick, a champion), and calm everywhere else.
 | `references/mobile-and-native.md` | Always for layout work. Covers 375 px, thumb zone, safe areas, touch, Capacitor, accessibility, French |
 | `references/current-state-audit.md` | You plan a clean-up, or want to know whether a screen is better or worse than the baseline |
 
+## The kit — use it, don't rebuild it
+
+Components live in `src/components/ui/` (Button, IconButton, Sheet, ConfirmSheet, TextField, SearchField, Switch,
+SegmentedControl, InviteCodeInput, PlayerRow, PositionChip, StatusPill, TeamAvatar, DayPicker, Countdown,
+ErrorState, EmptyState, InlineError, Skeleton, SkeletonRows, UpdatingIndicator), `src/components/PwhlTeamLabel.jsx`,
+and the app shell in `src/components/shell/` (header, bottom tab bar, sheets). Feedback: `useToast()` /
+`useConfirm()` from `src/contexts/FeedbackContext.jsx`. See them all with `npm run dev` → **http://localhost:5173/?kit**
+(dev only; not in production builds). A pattern the kit lacks gets added to the kit first, then used.
+
 ## Process
 
 1. **Name the job.** Write one sentence: "On this screen the manager wants to ___." Name the one thing they must see first.
