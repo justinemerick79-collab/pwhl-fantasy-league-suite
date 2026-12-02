@@ -542,11 +542,11 @@ function App() {
             </h1>
           </div>
           <div className="flex flex-col gap-3 pb-[env(safe-area-inset-bottom)]">
-            <Button variant="primary" size="lg" fullWidth onClick={() => { setAuthModalMode('signup'); setIsAuthModalOpen(true); }}>
-              Sign up
-            </Button>
-            <Button variant="secondary" size="lg" fullWidth onClick={() => { setAuthModalMode('login'); setIsAuthModalOpen(true); }}>
+            <Button variant="primary" size="lg" fullWidth onClick={() => { setAuthModalMode('login'); setIsAuthModalOpen(true); }}>
               Log in
+            </Button>
+            <Button variant="secondary" size="lg" fullWidth onClick={() => { setAuthModalMode('signup'); setIsAuthModalOpen(true); }}>
+              Sign up
             </Button>
           </div>
         </div>
