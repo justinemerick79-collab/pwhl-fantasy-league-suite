@@ -1,5 +1,5 @@
 import { Swords, ListOrdered, ClipboardList, Search, Trophy, Menu } from 'lucide-react';
-import { LEAGUE_TABS, leagueLandingTab } from './navigation';
+import { LEAGUE_TABS, LEAGUE_LANDING_TAB } from './navigation';
 
 // Main navigation. Phones: fixed bottom bar (thumb zone, safe area). From 768 px: a row under the header.
 // "League" is active for any League screen; "More" opens the account sheet (it is not a screen).
@@ -12,7 +12,7 @@ export default function TabBar({ currentTab, onSelect, onMore, moreOpen, preDraf
       : { key: 'matchup', label: 'Matchup', Icon: Swords },
     { key: 'roster', label: 'Roster', Icon: ClipboardList },
     { key: 'players', label: 'Players', Icon: Search },
-    { key: leagueLandingTab(preDraft), label: 'League', Icon: Trophy, group: LEAGUE_TABS },
+    { key: LEAGUE_LANDING_TAB, label: 'League', Icon: Trophy, group: LEAGUE_TABS },
   ];
 
   const itemClass = (active) => `flex-1 md:flex-none flex flex-col md:flex-row items-center justify-center gap-0.5 md:gap-2

@@ -398,11 +398,11 @@ must exist in `pwhl_seasons`.
 - The first tab keeps the key `matchup` but reads **Draft** in pre-draft stages and **Matchup** after (CEO, 2026-12-01).
   Pre-draft it shows the Draft home (`matchup/DraftHome.jsx`: invite card for every member, joined teams, the
   commissioner's draft-time form via `leagueService.scheduleLeagueDraft`, countdown, "Go to draft").
-- League sub-tabs: pre-draft **Teams · Menu**; after the draft **Standings · Moves · Menu** (CEO, 2026-12-01). The Menu
-  (`league/LeagueMenu.jsx`, links from `navigation.js#leagueMenuLinks`) opens pages with a back link: **League info**
-  (team name, settings, roster, scoring), **Schedule** (any team's weeks; W/L and score once played), **Activity**,
-  **Draft recap** (from draft start) and **LM Tools** (commissioner only; tab key `manager`). Pre-draft only League info
-  and LM Tools. The old `settings` tab key opens League info.
+- The League tab opens on **League info** at every stage (CEO, 2026-12-01). An icon bar (`shell/LeagueNav.jsx`, pages from
+  `navigation.js#leaguePages`) switches between **Info · Schedule · Standings · Moves · Activity · Draft recap · LM Tools**;
+  it scrolls sideways on a phone. Before the draft: Info (with the invite code and joined teams), Draft recap once the
+  draft starts, and LM Tools. LM Tools (tab key `manager`) is the commissioner's only. Moves (`transactions`) is the trade
+  center and waiver claims; Activity is the history log. Old tab names `settings`, `teams`, `league_menu` open League info.
 - **Activity** reads `fantasy_leagues/{id}/activity`, written only by the server inside the transaction that moves the
   players (`functions/activityLog.js`: add/drop in `submitAddDrop`, waiver awards and processed trades in
   `transactions.js`). Draft picks are not logged there; Draft recap reads `draft/state`. A new roster-changing path must

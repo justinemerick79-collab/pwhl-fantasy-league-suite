@@ -16,7 +16,6 @@ import MovesView from './league/MovesView';
 import TradeBuilder from './league/TradeBuilder';
 import AcceptDropsSheet from './league/AcceptDropsSheet';
 import LeagueInfoView from './league/LeagueInfoView';
-import LeagueMenu from './league/LeagueMenu';
 import ScheduleView from './league/ScheduleView';
 import ActivityView from './league/ActivityView';
 import DraftRecapView from './league/DraftRecapView';
@@ -26,17 +25,17 @@ import CelebrationCard from './matchup/CelebrationCard';
 import RulesForm from './league/RulesForm';
 import { GOALIE_SCORING, SKATER_SCORING } from './league/leagueFormat';
 
-// League screens. App.jsx renders the SegmentedControl (Teams or Standings · Moves · Menu) or, on a page, a back
-// link, and passes `initialTab` = 'teams' | 'standings' | 'transactions' | 'league_menu' | 'league_info' |
-// 'schedule' | 'activity' | 'draft_recap' | 'manager' (LM Tools). This file owns every load and save; the screens
-// in ./league/ only display and call these handlers (Schedule, Activity and Draft recap load their own data).
+// League screens. App.jsx renders the icon bar (shell/LeagueNav.jsx) and passes `initialTab` = 'league_info' |
+// 'schedule' | 'standings' | 'transactions' (Moves) | 'activity' | 'draft_recap' | 'manager' (LM Tools). This file
+// owns every load and save; the screens in ./league/ only display and call these handlers (Schedule, Activity and
+// Draft recap load their own data).
 
 // Remount per league, so nothing from the previous league shows while the next one loads.
 export default function League(props) {
   return <LeagueScreen key={props.activeLeagueId || 'none'} {...props} />;
 }
 
-function LeagueScreen({ activeLeagueId, initialTab, setActiveLeagueId, onNavigate }) {
+function LeagueScreen({ activeLeagueId, initialTab, setActiveLeagueId }) {
   const { currentUser } = useAuth();
   const toast = useToast();
   const confirm = useConfirm();
@@ -677,16 +676,6 @@ function LeagueScreen({ activeLeagueId, initialTab, setActiveLeagueId, onNavigat
         </div>
       )}
 
-      {initialTab === 'teams' && (
-        <TeamsView
-          leagueData={leagueData}
-          teams={teams}
-          myUid={currentUser?.uid}
-          inviteCopied={inviteCopied}
-          onCopyInvite={handleCopyInvite}
-        />
-      )}
-
       {initialTab === 'transactions' && (
         <MovesView
           activeLeagueId={activeLeagueId}
@@ -706,15 +695,6 @@ function LeagueScreen({ activeLeagueId, initialTab, setActiveLeagueId, onNavigat
         />
       )}
 
-      {initialTab === 'league_menu' && (
-        <LeagueMenu
-          preDraft={isPending}
-          drafting={isDraftUnderway}
-          isCommissioner={!!isCommish}
-          onNavigate={onNavigate}
-        />
-      )}
-
       {initialTab === 'schedule' && (
         <ScheduleView activeLeagueId={activeLeagueId} leagueData={leagueData} teams={teams} myTeam={myTeam} />
       )}
@@ -725,6 +705,16 @@ function LeagueScreen({ activeLeagueId, initialTab, setActiveLeagueId, onNavigat
 
       {initialTab === 'draft_recap' && (
         <DraftRecapView activeLeagueId={activeLeagueId} leagueData={leagueData} teams={teams} />
+      )}
+
+      {initialTab === 'league_info' && isPending && (
+        <TeamsView
+          leagueData={leagueData}
+          teams={teams}
+          myUid={currentUser?.uid}
+          inviteCopied={inviteCopied}
+          onCopyInvite={handleCopyInvite}
+        />
       )}
 
       {initialTab === 'league_info' && (
