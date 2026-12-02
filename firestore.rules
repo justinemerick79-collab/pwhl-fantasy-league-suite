@@ -62,6 +62,8 @@ service cloud.firestore {
     // (Admin SDK); managers read them.
     match /game_box_scores/{gameId} {
       allow read: if isAuthenticated();
+      // Public for signed-out Home (CEO, 2026-12-02): one document at a time.
+      allow get: if true;
       allow write: if false;
     }
     match /stat_corrections/{id} {
@@ -70,6 +72,8 @@ service cloud.firestore {
     }
     match /live_state/{id} {
       allow read: if isAuthenticated();
+      // Public for signed-out Home (CEO, 2026-12-02): one document at a time.
+      allow get: if true;
       allow write: if false;
     }
     // Outside-league stats and the projection model's working data (functions/external,
@@ -106,6 +110,8 @@ service cloud.firestore {
     }
     match /pwhl_teams/{document=**} {
       allow read: if isAuthenticated();
+      // Public for signed-out Home (CEO, 2026-12-02): one document at a time.
+      allow get: if true;
       allow write: if isAuthenticated() && isAdmin();
     }
     match /pwhl_players/{document=**} {
@@ -114,6 +120,9 @@ service cloud.firestore {
     }
     match /pwhl_games/{document=**} {
       allow read: if isAuthenticated();
+      // Public for signed-out Home's schedule (CEO, 2026-12-02): single games, or lists of 50 at most.
+      allow get: if true;
+      allow list: if request.query.limit <= 50;
       allow write: if isAuthenticated() && isAdmin();
     }
     match /pwhl_player_stats/{document=**} {
@@ -289,6 +298,9 @@ service cloud.firestore {
     // PWHL news on Home (functions/news.js): headlines and links, written only by the server.
     match /news_items/{id} {
       allow read: if isAuthenticated();
+      // Public for signed-out Home (CEO, 2026-12-02): single items, or lists of 50 at most.
+      allow get: if true;
+      allow list: if request.query.limit <= 50;
       allow write: if false;
     }
     // Per-feed status (last success, last error) for admins.

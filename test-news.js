@@ -4,7 +4,7 @@
  * Home's PWHL news (functions/news.js) with saved feeds (test-fixtures/news/, article text removed) and a stubbed
  * fetch — no network. Checks: both sources parse, Daily Faceoff keeps only PWHL articles, links and images stay on
  * the sources' own https hosts, titles are plain text, a second run changes nothing, a failing or empty feed keeps
- * the old items, old and surplus items are pruned, and the rules (signed-in read only; news_sources admin only).
+ * the old items, old and surplus items are pruned, and the rules (public read; news_sources admin only).
  * Writes only to the emulator and removes what it wrote.
  *
  *   firebase emulators:exec --only firestore,auth "npx tsx test-news.js"
@@ -115,7 +115,7 @@ try {
   const base = `http://${fsHost}/v1/projects/${PROJECT}/databases/(default)/documents`;
   const req = (path, opts = {}, token = signUp.idToken) => fetch(`${base}/${path}`, { ...opts, headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) } });
   const someId = all[0].id;
-  check((await req(`news_items/${someId}`, {}, null)).status === 403, "signed out: cannot read news");
+  check((await req(`news_items/${someId}`, {}, null)).status === 200, "signed out: can read one article (public Home; lists are checked in test-public-home.js)");
   check((await req(`news_items/${someId}`)).status === 200, "signed in: can read news");
   check((await req("news_items/hack", { method: "PATCH", body: JSON.stringify({ fields: { title: { stringValue: "x" } } }) })).status === 403, "signed in: cannot write news");
   check((await req("news_sources/ixsports")).status === 403, "not admin: cannot read news_sources");

@@ -4,11 +4,13 @@ import { Plus } from 'lucide-react';
 import { ErrorState, Skeleton } from '../ui/States';
 import LeagueCard from './LeagueCard';
 import NewsSection from './NewsSection';
+import ScheduleSection from './ScheduleSection';
+import { Button } from '../ui/Button';
 
 // Home, at the base URL (CEO, 2026-12-02). Every manager lands here after login.
 // One card per league, side by side: swipe on a phone (scroll-snap, the next card peeks in), dots show where you
 // are. Order: a live draft first, then the league opened last, then the rest. A small "Join or start a league"
-// card comes last; with no league it is the only card, full width. PWHL news below (NewsSection).
+// card comes last; with no league it is the only card, full width. Below: the PWHL schedule (ScheduleSection) and news (NewsSection), both public.
 
 const JOIN_CLASS = `rounded-xl border border-dashed border-slate-300 bg-white text-[var(--brand-primary-hover)] font-semibold
   flex flex-col items-center justify-center gap-2 text-center px-4 hover:bg-[var(--bg-surface-alt)] cursor-pointer`;
@@ -85,24 +87,46 @@ function LeagueCards({ leagues, loading, error, onRetry, activeLeagueId, uid, no
   );
 }
 
+/** Signed out (CEO, 2026-12-02): what this is, and the way in. Schedule and news below are public. */
+function SignedOutCard({ onAuth }) {
+  return (
+    <section aria-label="Get started" className="rounded-xl border border-[var(--border-primary)] bg-white p-5 flex flex-col items-center gap-4 text-center">
+      <img src="/brand/jailbreak-logo.png" alt="" className="h-20 w-auto" />
+      <div className="flex flex-col gap-1">
+        <h1 className="font-sports text-2xl font-bold tracking-tight text-[var(--text-primary)]">Jailbreak Fantasy Hockey</h1>
+        <p className="text-sm text-[var(--text-secondary)]">Fantasy hockey for the PWHL.</p>
+      </div>
+      <div className="w-full flex flex-col gap-2">
+        <Button variant="primary" size="lg" fullWidth onClick={() => onAuth('signup')}>Create account</Button>
+        <Button variant="secondary" size="lg" fullWidth onClick={() => onAuth('login')}>Sign in</Button>
+      </div>
+    </section>
+  );
+}
+
 export default function Home(props) {
-  const { loading, error, leagues, onJoinOrCreate } = props;
+  const { loading, error, leagues, uid, onJoinOrCreate, onAuth } = props;
   // One home_view per visit to Home, once the league list has loaded (ids and counts only).
   const viewed = useRef(false);
   const ready = !loading && !error;
   useEffect(() => {
     if (!ready || viewed.current) return;
     viewed.current = true;
-    track('home_view', { league_count: leagues.length });
-  }, [ready, leagues.length]);
+    track('home_view', { league_count: leagues.length, signed_in: Boolean(uid) });
+  }, [ready, leagues.length, uid]);
   const joinOrCreate = () => {
     track('home_card_tap', { target: 'join_or_create' });
     onJoinOrCreate();
   };
+  const auth = (mode) => {
+    track('home_card_tap', { target: mode === 'signup' ? 'create_account' : 'sign_in' });
+    onAuth(mode);
+  };
 
   return (
     <div className="flex flex-col gap-6">
-      <LeagueCards {...props} onJoinOrCreate={joinOrCreate} />
+      {uid ? <LeagueCards {...props} onJoinOrCreate={joinOrCreate} /> : <SignedOutCard onAuth={auth} />}
+      <ScheduleSection />
       <NewsSection />
     </div>
   );

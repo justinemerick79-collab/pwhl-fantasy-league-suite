@@ -5,7 +5,7 @@ const MESSAGES = {
   'auth/invalid-credential': 'Wrong email or password.',
   'auth/wrong-password': 'Wrong email or password.',
   'auth/user-not-found': 'Wrong email or password.',
-  'auth/email-already-in-use': 'That email has an account. Log in.',
+  'auth/email-already-in-use': 'That email has an account. Sign in.',
   'auth/weak-password': 'Use 6 or more characters.',
   'auth/invalid-email': 'Check the email address.',
   'auth/too-many-requests': 'Too many tries. Wait a minute.',

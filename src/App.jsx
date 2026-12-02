@@ -11,7 +11,6 @@ import LeagueNav from './components/shell/LeagueNav';
 import DraftBanner from './components/shell/DraftBanner';
 import SimulationBar from './components/shell/SimulationBar';
 import { LeagueSheet, AccountSheet } from './components/shell/ShellSheets';
-import { Button } from './components/ui/Button';
 import Matchup from './components/Matchup';
 import Roster from './components/Roster';
 import Players from './components/Players';
@@ -478,8 +477,9 @@ function App() {
   const displayTab = resolvedTab === 'manager' && activeLeagueData && !isCommissioner ? LEAGUE_LANDING_TAB : resolvedTab;
 
   const showTabs = Boolean(currentUser && activeLeagueId && !isAdminView && !showGetStarted);
-  // Home: the Home tab, and every signed-in screen while no league is open (Home holds "Join or start a league").
-  const onHome = Boolean(currentUser && !isAdminView && !showGetStarted && (displayTab === HOME_TAB || !activeLeagueId));
+  // Home: the landing page for everyone (CEO, 2026-12-02). Signed out it is the only screen; signed in it is the Home
+  // tab, and every screen while no league is open (Home holds "Join or start a league").
+  const onHome = Boolean(!currentUser || (!isAdminView && !showGetStarted && (displayTab === HOME_TAB || !activeLeagueId)));
   const isLeagueTab = LEAGUE_TABS.includes(displayTab);
   // The switcher list, with the active league's live doc in place of its one-off read.
   const sheetLeagues = liveActiveData
@@ -513,6 +513,7 @@ function App() {
       <AppHeader
         onHome={handleNavHome}
         signedIn={!!currentUser}
+        onSignIn={() => { setAuthModalMode('login'); setIsAuthModalOpen(true); }}
         showLeague={Boolean(currentUser && activeLeagueId && !isAdminView && !onHome && !showGetStarted)}
         leagueName={headerLeagueName}
         onOpenLeagues={() => setIsSwitchMenuOpen(true)}
@@ -536,26 +537,6 @@ function App() {
         onGoToDraft={() => selectTab('draft_room')}
       />
 
-      {/* Signed out: logo, name, two actions in the thumb zone */}
-      {!currentUser && (
-        <div className="max-w-sm mx-auto px-4 min-h-[calc(100dvh-56px)] flex flex-col justify-center gap-10 py-10 animate-fade-in">
-          <div className="text-center">
-            <img src="/brand/jailbreak-logo.png" alt="" className="w-56 sm:w-64 h-auto mx-auto" />
-            <h1 className="font-sports text-3xl font-bold tracking-tight leading-tight mt-6">
-              Jailbreak Fantasy Hockey
-            </h1>
-          </div>
-          <div className="flex flex-col gap-3 pb-[env(safe-area-inset-bottom)]">
-            <Button variant="primary" size="lg" fullWidth onClick={() => { setAuthModalMode('login'); setIsAuthModalOpen(true); }}>
-              Log in
-            </Button>
-            <Button variant="secondary" size="lg" fullWidth onClick={() => { setAuthModalMode('signup'); setIsAuthModalOpen(true); }}>
-              Sign up
-            </Button>
-          </div>
-        </div>
-      )}
-
       {currentUser && isAdminView && <AdminPanel />}
 
       {/* "Join or start a league" chosen on Home or in the switcher */}
@@ -570,7 +551,7 @@ function App() {
         <main className="max-w-2xl mx-auto px-4 pt-4 md:pt-6 pb-[calc(80px+env(safe-area-inset-bottom))] md:pb-10">
           <Home
             leagues={sheetLeagues}
-            loading={loadingLeagues || leaguesLoadedFor !== currentUser?.uid}
+            loading={Boolean(currentUser) && (loadingLeagues || leaguesLoadedFor !== currentUser.uid)}
             error={leaguesError}
             onRetry={fetchUserLeagues}
             activeLeagueId={activeLeagueId}
@@ -578,6 +559,7 @@ function App() {
             now={getSimulatedDate()}
             onOpenLeague={handleOpenLeagueFromHome}
             onJoinOrCreate={() => setShowGetStarted(true)}
+            onAuth={(mode) => { setAuthModalMode(mode); setIsAuthModalOpen(true); }}
           />
         </main>
       )}

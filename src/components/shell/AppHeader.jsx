@@ -1,8 +1,8 @@
 import { ChevronDown } from 'lucide-react';
 
-// Top bar: logo (Home), league switcher (not on Home), account button (all widths).
+// Top bar: logo (Home), league switcher (not on Home), account button (all widths); "Sign in" there when signed out.
 // 56 px tall, below the iPhone status bar / notch.
-export default function AppHeader({ onHome, leagueName, onOpenLeagues, onOpenAccount, accountInitial, showLeague, signedIn }) {
+export default function AppHeader({ onHome, leagueName, onOpenLeagues, onOpenAccount, accountInitial, showLeague, signedIn, onSignIn }) {
   return (
     <header className="sticky top-0 z-40 bg-white border-b border-[var(--border-primary)] pt-[env(safe-area-inset-top)] select-none">
       <div className="max-w-6xl mx-auto h-14 px-4 flex items-center gap-3">
@@ -29,6 +29,17 @@ export default function AppHeader({ onHome, leagueName, onOpenLeagues, onOpenAcc
           >
             <span className="truncate">{leagueName}</span>
             <ChevronDown className="w-4 h-4 shrink-0 text-slate-500" aria-hidden="true" />
+          </button>
+        )}
+
+        {!signedIn && onSignIn && (
+          <button
+            type="button"
+            onClick={onSignIn}
+            className="ml-auto shrink-0 min-h-[44px] px-4 rounded-lg text-sm font-semibold
+              text-[var(--brand-primary-hover)] hover:bg-[var(--bg-surface-alt)] cursor-pointer"
+          >
+            Sign in
           </button>
         )}
 
