@@ -10,6 +10,9 @@
  * Stages (argument):
  *   draft (default) — 4-team league mid-draft: 3 picks made, you are on the clock (picks 4 and 5, snake).
  *                     The pick clock is set to 1 hour so it does not auto-pick while you look.
+ *   season          — the draft completes (the server builds the schedule), every team saves a lineup, week 1
+ *                     is played and official, and the clock is Wednesday of week 2 with that day's games LIVE.
+ *                     The global simulation clock is used (the admin "Simulation" bar shows).
  *
  * Re-running it creates a fresh league (old ones stay; pick the newest in the Leagues sheet).
  * These are emulator-only test accounts; nothing here reaches production (the script refuses without the
@@ -32,6 +35,7 @@ const svc = await import("../src/services/leagueService.js");
 
 const require = createRequire(import.meta.url);
 const { runSync } = require("../functions/dataSync.js");
+const live = require("../functions/liveStats.js");
 const fnRequire = createRequire(new URL("../functions/index.js", import.meta.url));
 const { initializeApp } = fnRequire("firebase-admin/app");
 const { getFirestore, Timestamp } = fnRequire("firebase-admin/firestore");
@@ -57,11 +61,41 @@ for (let i = 1; i <= 96; i++) {
   });
 }
 const MONDAYS = ["2027-01-04", "2027-01-11", "2027-01-18", "2027-01-25", "2027-02-01", "2027-02-08"];
-const GAMES = MONDAYS.map((m, i) => {
+const GAMES = MONDAYS.flatMap((m, i) => {
   const wed = new Date(`${m}T12:00:00Z`); wed.setUTCDate(wed.getUTCDate() + 2);
   const date = wed.toISOString().slice(0, 10);
-  return { game_id: `9921${i + 1}`, season_id: REG, date_played: date, GameDateISO8601: `${date}T19:00:00-05:00`, status: "1", home_team: "1", visiting_team: "2", home_team_code: "BOS", visiting_team_code: "MTL" };
+  const pairs = i % 2 ? [["1", "3"], ["2", "4"]] : [["1", "2"], ["3", "4"]];
+  return pairs.map(([home, away], k) => ({
+    game_id: `9921${i + 1}${k}`, season_id: REG, date_played: date, GameDateISO8601: `${date}T19:00:00-05:00`, status: "1",
+    home_team: home, visiting_team: away,
+    home_team_code: TEAMS.find(t => t.id === home).code, visiting_team_code: TEAMS.find(t => t.id === away).code,
+  }));
 });
+
+// A LeagueStat-shaped box score; higher ids score a little more. `scale` < 1 = a game in progress.
+const etStamp = (ms) => new Date(ms - 5 * 3600000).toISOString().replace("T", " ").slice(0, 19);
+function boxScore(game, { status = "4", modifiedAt, scale = 1 }) {
+  const line = (p) => {
+    const n = parseInt(p.id, 10) % 7;
+    return { player_id: p.id, first_name: p.first_name, last_name: p.last_name, position_str: p.position,
+      goals: String(Math.floor((n * scale) / 3)), shots: String(Math.round(n * scale)), shots_on: String(Math.round(n * scale)),
+      hits: String(n % 3), plusminus: "0", pim: "0", shots_blocked_by_player: "1" };
+  };
+  const side = (team) => PLAYERS.filter(p => p._team === team);
+  const goalies = (team, won) => side(team).filter(p => p.position === "G").slice(0, 1).map(p => ({
+    player_id: p.id, first_name: p.first_name, last_name: p.last_name, saves: String(Math.round(25 * scale)), goals_against: "2",
+    shots_against: String(Math.round(27 * scale)), secs: "3600", win: status === "4" && won ? "1" : "0", loss: status === "4" && !won ? "1" : "0" }));
+  return {
+    meta: { id: game.game_id, season_id: REG, date_played: game.date_played, status, final: status === "4" ? "1" : "0", last_modified: etStamp(modifiedAt),
+      period: status === "4" ? "3" : "2", game_clock: status === "4" ? "00:00" : "12:34" },
+    home_team_lineup: { players: side(game.home_team).filter(p => p.position !== "G").map(line) },
+    visitor_team_lineup: { players: side(game.visiting_team).filter(p => p.position !== "G").map(line) },
+    goalies: { home: goalies(game.home_team, true), visitor: goalies(game.visiting_team, false) }, goals: [],
+    totalGoals: { home: 3, visitor: 2 },
+  };
+}
+const stubFeed = {};
+const fetchSummary = async (id) => stubFeed[String(id)] || null;
 const feed = {
   seasons: [
     { season_id: REG, season_name: "Dev Regular", career: "1", playoff: "0", start_date: MONDAYS[0], end_date: "2027-02-14" },
@@ -89,6 +123,11 @@ console.log(`Seeding the emulator (stage: ${stage}) …`);
 // Season + player universe; the global clock sits before the season so the draft is pre-season.
 await db.collection("app_settings").doc("active_season").set({ active_season_id: REG, active_season_name: "Dev Regular" });
 await db.collection("admin_settings").doc("simulation_state").set({ testModeActive: false, current_simulated_date: "2026-12-01" });
+// Start the made-up season's games clean (an earlier run may have used other game ids).
+for (const coll of ["pwhl_games", "game_box_scores"]) {
+  const old = await db.collection(coll).where("season_id", "in", [REG, Number(REG)]).get();
+  await Promise.all(old.docs.map(d => d.ref.delete()));
+}
 await runSync(db, { target: REG, api, sleepMs: 0, maxSummaries: 0, log: () => {}, drafts: [] });
 
 // Users, league, joins.
@@ -115,6 +154,62 @@ if (stage === "draft") {
   }
   // Give you an hour on the clock so nothing auto-picks while you look.
   await db.doc(`fantasy_leagues/${created.leagueId}/draft/state`).update({ pickDeadline: Timestamp.fromMillis(Date.now() + 3600 * 1000) });
+}
+
+if (stage === "season") {
+  const L = created.leagueId;
+  const order = [...others.map(o => o.uid), youUid];
+  const accounts = Object.fromEntries([[youUid, DEV_EMAIL], ...others.map(o => [o.uid, o.email])]);
+  await signInAs(DEV_EMAIL, DEV_PASSWORD);
+  await svc.initializeDraft(L, order);
+  // 15 picks each: fills 6 F, 4 D, 1 G starters + bench, in an order the server's roster rules accept.
+  const plan = ["G", "D", "D", "D", "D", "F", "F", "F", "F", "F", "F", "F", "F", "D", "G"];
+  const taken = new Set();
+  const picksBy = Object.fromEntries(order.map(u => [u, 0]));
+  const { getDoc, doc } = await import("firebase/firestore");
+  for (let pick = 0; pick < 60; pick++) {
+    const st = (await getDoc(doc(clientDb, `fantasy_leagues/${L}/draft`, "state"))).data();
+    const uid = st.currentTeamOnClock;
+    const want = plan[picksBy[uid]++];
+    const p = PLAYERS.find(x => x.position === want && !taken.has(x.id));
+    taken.add(p.id);
+    await signInAs(accounts[uid], DEV_PASSWORD);
+    await svc.submitDraftPick(L, uid, p.id);
+  }
+  // The draft-completed trigger builds the schedule; wait for it.
+  let matchups = 0;
+  for (let i = 0; i < 80 && matchups === 0; i++) {
+    matchups = (await db.collection("fantasy_leagues").doc(L).collection("matchups").get()).size;
+    if (!matchups) await new Promise(r => setTimeout(r, 500));
+  }
+  console.log(`Draft complete; ${matchups} matchups scheduled.`);
+
+  // Every team saves a lineup on day 1 of week 1 (later days carry it forward).
+  const teams = (await db.collection("fantasy_leagues").doc(L).collection("teams").get()).docs.map(d => ({ id: d.id, ...d.data() }));
+  const posOf = (id) => PLAYERS.find(p => p.id === id)?.position;
+  for (const t of teams) {
+    const byPos = (pos) => (t.players || []).filter(id => posOf(id) === pos);
+    const lineup = {};
+    byPos("F").slice(0, 6).forEach((id, i) => { lineup[`F${i + 1}`] = id; });
+    byPos("D").slice(0, 4).forEach((id, i) => { lineup[`D${i + 1}`] = id; });
+    lineup.G1 = byPos("G")[0];
+    const bench = t.players.filter(id => !Object.values(lineup).includes(id));
+    await signInAs(accounts[t.ownerId], DEV_PASSWORD);
+    await svc.saveDailyLineup(L, t.id, MONDAYS[0], lineup, bench);
+  }
+
+  // Week 1: played and official. Week 2 Wednesday: in progress.
+  const week1 = GAMES.filter(g => g.date_played < MONDAYS[1]);
+  const today = GAMES.filter(g => g.date_played >= MONDAYS[1] && g.date_played < MONDAYS[2]);
+  for (const g of week1) stubFeed[g.game_id] = boxScore(g, { modifiedAt: Date.parse(g.GameDateISO8601) + 3 * 3600000 });
+  for (const g of week1) await live.reconcileRecentGames(db, Date.parse(`${g.date_played}T12:00:00-07:00`) + 86400000, { fetchSummary });
+  const start = Date.parse(today[0].GameDateISO8601);
+  for (const g of today) stubFeed[g.game_id] = boxScore(g, { status: "2", modifiedAt: start + 40 * 60000, scale: 0.6 });
+  await live.planGameDay(db, start - 3600000);
+  await live.runLivePoll(db, start + 40 * 60000, { fetchSummary });
+  await db.collection("fantasy_leagues").doc(L).set({ currentWeek: 2 }, { merge: true });
+  await db.collection("admin_settings").doc("simulation_state").set({ testModeActive: true, current_simulated_date: today[0].date_played });
+  console.log(`Week 1 official; ${today[0].date_played} live; simulation clock set to that day.`);
 }
 
 await signOut(auth).catch(() => {});
