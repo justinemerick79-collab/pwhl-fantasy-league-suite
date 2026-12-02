@@ -8,10 +8,12 @@ export const AVAILABILITY_OPTIONS = [
   { value: 'mine', label: 'Mine' },
 ];
 
-export const STAT_VIEW_OPTIONS = [
-  { value: 'projections', label: 'Projected' },
-  { value: 'lastSeason', label: 'Last season' },
-];
+/** "2026-27" from a season doc's name ("2026-27 Regular Season"); else its name; '' when there is no season. */
+export function seasonYears(season) {
+  if (!season) return '';
+  const name = String(season.season_name || '');
+  return name.match(/\d{4}-\d{2}/)?.[0] || name || `Season ${season.season_id}`;
+}
 
 const MINUS = '−';
 

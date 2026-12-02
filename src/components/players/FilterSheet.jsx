@@ -2,9 +2,9 @@ import { Check } from 'lucide-react';
 import { Sheet } from '../ui/Sheet';
 import { Button } from '../ui/Button';
 import { SegmentedControl } from '../ui/Form';
-import { AVAILABILITY_OPTIONS, STAT_VIEW_OPTIONS } from './playersFormat';
+import { AVAILABILITY_OPTIONS } from './playersFormat';
 
-// Players → "Filters": availability, PWHL team and (before the season) the stat view.
+// Players → "Filters": availability and PWHL team. (The stat view is the Stats dropdown on the page.)
 // The caller owns every value; this sheet only shows and changes them.
 //   teams: [{ value, label, name }] — `value` is what the team filter compares against.
 
@@ -36,9 +36,6 @@ export default function FilterSheet({
   team,
   onTeam,
   teams = [],
-  statView,
-  onStatView,
-  showStatView = false,
   onClear,
 }) {
   return (
@@ -54,13 +51,6 @@ export default function FilterSheet({
       )}
     >
       <div className="flex flex-col gap-5">
-        {showStatView && (
-          <section className="flex flex-col gap-2">
-            <h3 className="text-sm font-semibold text-[var(--text-primary)]">Stats</h3>
-            <SegmentedControl fullWidth label="Stats" value={statView} onChange={onStatView} options={STAT_VIEW_OPTIONS} />
-          </section>
-        )}
-
         <section className="flex flex-col gap-2">
           <h3 className="text-sm font-semibold text-[var(--text-primary)]">Availability</h3>
           <SegmentedControl fullWidth label="Availability" value={availability} onChange={onAvailability} options={AVAILABILITY_OPTIONS} />

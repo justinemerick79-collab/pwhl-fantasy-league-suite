@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback} from 'react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
 import { Lock, Shield, SlidersHorizontal } from 'lucide-react';
 import { db } from '../firebase.js';
 import { doc, getDoc, collection, query, where, getDocs } from 'firebase/firestore';
@@ -12,7 +12,7 @@ import { fetchAggregatedStats } from '../services/statsEngine';
 import { submitAddDrop, submitWaiverClaim } from '../services/leagueService.js';
 import { normalizePosition } from '../services/pwhlService.js';
 import PwhlTeamLabel from './PwhlTeamLabel';
-import { isLeagueInSeason, isLeaguePreDraft } from '../services/leagueStatus.js';
+import { isLeaguePreDraft } from '../services/leagueStatus.js';
 import { Button } from './ui/Button';
 import { SearchField, SegmentedControl } from './ui/Form';
 import { PlayerRow } from './ui/PlayerRow';
@@ -23,7 +23,8 @@ import { EmptyState, ErrorState, SkeletonRows } from './ui/States';
 import { useIsWide } from './draft/draftRules';
 import FilterSheet from './players/FilterSheet';
 import AddPlayerSheet from './players/AddPlayerSheet';
-import { columnsFor, keyStat, pts } from './players/playersFormat';
+import { columnsFor, keyStat, pts, seasonYears } from './players/playersFormat';
+import { inputClass } from './ui/styles';
 
 // Players shown before "Show more" (PL-16).
 const PAGE_SIZE = 50;
@@ -101,8 +102,9 @@ export default function Players({ activeLeagueId, onProposeTrade }) {
   // Selected player card state
   const [selectedCardPlayer, setSelectedCardPlayer] = useState(null);
 
-  const [statViewMode, setStatViewMode] = useState('projections');
-  const [prevStatViewMode, setPrevStatViewMode] = useState('projections');
+  // The manager's choice in the Stats dropdown; null = not chosen, use the default for the date (see below).
+  const [statViewMode, setStatViewMode] = useState(null);
+  const [prevStatViewMode, setPrevStatViewMode] = useState(null);
   const [lastSeasonStats, setLastSeasonStats] = useState([]);
 
   // Screen-only state: the filter sheet, how many rows are shown, and whether the last full load failed.
@@ -127,6 +129,19 @@ export default function Players({ activeLeagueId, onProposeTrade }) {
     });
   }, [activeLeagueId]);
 
+  // The league's season and the regular season before it (the "previous season" stats choice).
+  const currentSeasonDoc = useMemo(
+    () => seasons.find(s => String(s.season_id) === String(activeSeasonId)) || null,
+    [seasons, activeSeasonId]
+  );
+  const prevSeason = useMemo(() => {
+    const currentStart = currentSeasonDoc ? new Date(currentSeasonDoc.start_date) : new Date();
+    return seasons
+      .filter(s => (s.playoff === '0' || s.playoff === 0) && (s.career === '1' || s.career === 1)
+        && new Date(s.start_date) < currentStart)
+      .sort((a, b) => new Date(b.start_date) - new Date(a.start_date))[0] || null;
+  }, [seasons, currentSeasonDoc]);
+
   // `silent` refreshes in place (after an add or claim) without swapping the screen to the loading state.
   const fetchScoutingData = useCallback(async ({ silent = false } = {}) => {
     if (!activeLeagueId || !currentUser || !resolvedSeasonId) return;
@@ -145,19 +160,8 @@ export default function Players({ activeLeagueId, onProposeTrade }) {
 
       // 3. Prepare previous season stats query
       let fetchPrevStats = Promise.resolve([]);
-      const currentSeasonDoc = seasons.find(s => String(s.season_id) === String(activeSeasonId));
-      const currentStartDate = currentSeasonDoc ? new Date(currentSeasonDoc.start_date) : new Date();
-      const prevRegularSeasons = seasons.filter(s => {
-        const isRegular = (s.playoff === '0' || s.playoff === 0) && (s.career === '1' || s.career === 1);
-        const startsBefore = new Date(s.start_date) < currentStartDate;
-        return isRegular && startsBefore;
-      });
-      
-      if (prevRegularSeasons.length > 0) {
-        prevRegularSeasons.sort((a, b) => new Date(b.start_date) - new Date(a.start_date));
-        const prevRegSeason = prevRegularSeasons[0];
-        const prevSeasonId = String(prevRegSeason.season_id);
-        fetchPrevStats = getDocs(query(collection(db, 'pwhl_player_stats'), where('season_id', '==', prevSeasonId)));
+      if (prevSeason) {
+        fetchPrevStats = getDocs(query(collection(db, 'pwhl_player_stats'), where('season_id', '==', String(prevSeason.season_id))));
       }
 
       // Execute all database queries concurrently
@@ -224,12 +228,11 @@ export default function Players({ activeLeagueId, onProposeTrade }) {
     }
   }, [
     activeLeagueId,
-    activeSeasonId,
     currentUser,
     getSimulatedDate,
     isFallbackUniverse,
-    resolvedSeasonId,
-    seasons
+    prevSeason,
+    resolvedSeasonId
   ]);
 
   useEffect(() => {
@@ -246,28 +249,26 @@ export default function Players({ activeLeagueId, onProposeTrade }) {
     fetchScoutingData
   ]);
 
-  let isPreseason = true;
-  if (isLeagueInSeason(leagueData)) {
-    const validGames = gamesList.filter(g => g.date_played || g.date);
-    validGames.sort((a, b) => new Date(a.date_played || a.date) - new Date(b.date_played || b.date));
-    if (validGames.length > 0) {
-      const simDate = getSimulatedDate();
-      const firstGameDate = new Date(validGames[0].date_played || validGames[0].date);
-      if (firstGameDate <= simDate) {
-        isPreseason = false;
-      }
-    }
+  // Has the PWHL season started (its first game on or before the app's date)? Only the season matters, not
+  // the league: before the opener every manager sees projections, whether or not their draft has happened
+  // (CEO, 2026-12-01). A fallback universe (no players for this season yet) means it has not started.
+  let seasonStarted = false;
+  if (!isFallbackUniverse) {
+    const firstGameMs = Math.min(...gamesList
+      .map(g => new Date(g.date_played || g.date).getTime())
+      .filter(Number.isFinite));
+    seasonStarted = Number.isFinite(firstGameMs) && firstGameMs <= getSimulatedDate().getTime();
   }
 
-  // Once the season is under way, current-season stats are the only meaningful
-  // view, and the Projections / Last Season toggle is hidden accordingly. Derived
-  // rather than corrected inside an effect, so the very first render is already
-  // consistent instead of rendering the wrong view and then re-rendering.
-  // `statViewMode` remains the user's raw choice; everything downstream reads
-  // this value.
-  const effectiveStatViewMode = isPreseason
-    ? (statViewMode === 'currentSeason' ? 'projections' : statViewMode)
-    : 'currentSeason';
+  // Projected values before the opener, this season's stats after. The manager can switch to any of the three
+  // with the Stats dropdown. Derived during render, never corrected in an effect.
+  const statViewOptions = [
+    { value: 'projections', label: currentSeasonDoc ? `${seasonYears(currentSeasonDoc)} projected` : 'Projected' },
+    { value: 'currentSeason', label: currentSeasonDoc ? `${seasonYears(currentSeasonDoc)} season` : 'This season' },
+    ...(prevSeason ? [{ value: 'lastSeason', label: `${seasonYears(prevSeason)} season` }] : []),
+  ];
+  const defaultStatView = seasonStarted ? 'currentSeason' : 'projections';
+  const effectiveStatViewMode = statViewOptions.some(o => o.value === statViewMode) ? statViewMode : defaultStatView;
 
   // Reset the sort whenever the effective stat view changes. Done during render
   // rather than in an effect so the new sort applies in the same pass, with no
@@ -562,7 +563,7 @@ export default function Players({ activeLeagueId, onProposeTrade }) {
   const shownPlayers = sortedPlayers.slice(0, visibleCount);
   const valueLabel = effectiveStatViewMode === 'projections'
     ? 'Projected points'
-    : effectiveStatViewMode === 'lastSeason' ? 'Last season points' : 'Points';
+    : effectiveStatViewMode === 'lastSeason' ? `${seasonYears(prevSeason)} points` : 'Points';
 
   const canAct = !!myTeam && !isPending;
   const canAcquire = (player) => canAct && player.owner.status === 'available';
@@ -708,7 +709,17 @@ export default function Players({ activeLeagueId, onProposeTrade }) {
           onChange={changePosition}
           options={POSITION_OPTIONS}
         />
-        <div>{filtersButton}</div>
+        <div className="flex gap-2">
+          <select
+            aria-label="Stats"
+            value={effectiveStatViewMode}
+            onChange={e => setStatViewMode(e.target.value)}
+            className={`${inputClass} flex-1 md:w-48 md:flex-none cursor-pointer`}
+          >
+            {statViewOptions.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
+          </select>
+          {filtersButton}
+        </div>
       </div>
 
       {sortedPlayers.length === 0 ? (
@@ -772,9 +783,6 @@ export default function Players({ activeLeagueId, onProposeTrade }) {
         team={filterTeam}
         onTeam={changeTeam}
         teams={teamOptions}
-        statView={effectiveStatViewMode}
-        onStatView={setStatViewMode}
-        showStatView={isPreseason}
         onClear={clearSheetFilters}
       />
 
