@@ -7,6 +7,7 @@ import { doc, collection, getDocs, query, where, updateDoc, onSnapshot } from 'f
 import { useAuth } from '../contexts/AuthContext';
 import { useTimeTravel } from '../contexts/TimeTravelContext';
 import { useData } from '../contexts/DataContext';
+import { useToast } from '../contexts/FeedbackContext';
 import PlayerCardModal from './PlayerCardModal';
 import MatchupResultModal from './MatchupResultModal';
 import { track } from '../services/analytics';
@@ -48,6 +49,7 @@ export default function Matchup({ activeLeagueId, setCurrentTab }) {
   const { currentUser } = useAuth();
   const { activeSeasonId, getSimulatedDate, simulationState } = useTimeTravel();
   const { seasons, seasonsLoading, seasonCache, loadingStates, loadSeasonData } = useData();
+  const toast = useToast();
 
   const getLocalDateStr = (date) => {
     if (!date) return '';
@@ -803,9 +805,14 @@ export default function Matchup({ activeLeagueId, setCurrentTab }) {
                 <span className="text-[10px] font-black text-slate-500 uppercase tracking-widest px-1">Invite Code:</span>
                 <span className="text-sm font-black tracking-widest text-indigo-700">{leagueData.inviteCode}</span>
                 <button 
-                  onClick={() => {
-                    navigator.clipboard.writeText(leagueData.inviteCode);
-                    alert("Invite Code copied successfully!");
+                  onClick={async () => {
+                    try {
+                      await navigator.clipboard.writeText(leagueData.inviteCode);
+                      toast('Copied');
+                    } catch (err) {
+                      console.error(err);
+                      toast("Couldn't copy. Copy the code by hand.", { tone: 'error' });
+                    }
                   }}
                   className="text-[10px] font-black uppercase text-indigo-700 bg-indigo-50 border border-indigo-200 px-3 py-1.5 rounded-lg hover:bg-indigo-100 active:scale-95 transition-all cursor-pointer"
                 >

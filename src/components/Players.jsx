@@ -7,6 +7,8 @@ import { doc, getDoc, collection, query, where, getDocs } from 'firebase/firesto
 import { useAuth } from '../contexts/AuthContext';
 import { useTimeTravel } from '../contexts/TimeTravelContext';
 import { useData } from '../contexts/DataContext';
+import { useToast } from '../contexts/FeedbackContext';
+import { userErrorMessage } from '../services/userErrors';
 import PlayerCardModal from './PlayerCardModal';
 import { fetchAggregatedStats } from '../services/statsEngine';
 import { submitAddDrop, submitWaiverClaim } from '../services/leagueService.js';
@@ -18,6 +20,7 @@ export default function Players({ activeLeagueId, onProposeTrade }) {
   const { currentUser } = useAuth();
   const { simulationState, leagueSimState, getSimulatedDate, activeSeasonId } = useTimeTravel();
   const { seasons, seasonsLoading, seasonCache, loadingStates, loadSeasonData } = useData();
+  const toast = useToast();
   const seasonId = activeSeasonId ? String(activeSeasonId) : '5';
 
   useEffect(() => {
@@ -298,7 +301,7 @@ export default function Players({ activeLeagueId, onProposeTrade }) {
     const myRosterCount = (myTeam.players || []).length;
 
     if (myRosterCount >= maxRosterSize && !selectedDropPlayer) {
-      alert(`Your roster is full (${myRosterCount}/${maxRosterSize}). You must select a player to drop to complete this transaction.`);
+      toast('Roster full. Choose a player to drop.', { tone: 'error' });
       return;
     }
 
@@ -313,7 +316,7 @@ export default function Players({ activeLeagueId, onProposeTrade }) {
           selectedScoutPlayer.id,
           selectedDropPlayer || null
         );
-        alert(`Waiver Claim Submitted! Claim for ${selectedScoutPlayer.name} will be processed upon waiver expiration.`);
+        toast(`Claim sent for ${selectedScoutPlayer.name}`);
       } else {
         await submitAddDrop(
           activeLeagueId,
@@ -322,14 +325,14 @@ export default function Players({ activeLeagueId, onProposeTrade }) {
           selectedScoutPlayer.id,
           selectedDropPlayer || null
         );
-        alert(`Free Agency Acquisition Successful! Added ${selectedScoutPlayer.name}.`);
+        toast(`${selectedScoutPlayer.name} added`);
       }
       setSelectedScoutPlayer(null);
       setSelectedDropPlayer('');
       fetchScoutingData({ silent: true });
     } catch (err) {
       console.error(err);
-      alert(err.message || 'Transaction rejected.');
+      toast(userErrorMessage(err, `Couldn't add ${selectedScoutPlayer.name}. Try again.`), { tone: 'error' });
     } finally {
       setTransactionLoading(false);
     }

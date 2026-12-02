@@ -32,6 +32,7 @@ async function init() {
     const { AuthProvider } = await import('./contexts/AuthContext.jsx');
     const { TimeTravelProvider } = await import('./contexts/TimeTravelContext.jsx');
     const { DataProvider } = await import('./contexts/DataContext.jsx');
+    const { FeedbackProvider } = await import('./contexts/FeedbackContext.jsx');
     const { default: App } = await import('./App.jsx');
 
     createRoot(document.getElementById('root')).render(
@@ -39,7 +40,9 @@ async function init() {
         <AuthProvider>
           <TimeTravelProvider>
             <DataProvider>
-              <App />
+              <FeedbackProvider>
+                <App />
+              </FeedbackProvider>
             </DataProvider>
           </TimeTravelProvider>
         </AuthProvider>

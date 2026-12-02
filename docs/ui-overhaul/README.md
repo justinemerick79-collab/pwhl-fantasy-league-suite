@@ -106,8 +106,8 @@ Found during the audit. These give managers wrong information or break flows, wh
 
 ### 2 · Kit, part 1: feedback (M) — unblocks removing all 70 `alert()`/`confirm()` — [#74](https://github.com/justinemerick79-collab/pwhl-fantasy-league-suite/issues/74)
 
-- [ ] `Sheet`, `ConfirmSheet`, `Toast`, `InlineError`/`ErrorState`, `EmptyState`, `Skeleton`, `UpdatingIndicator`, `Button`
-- [ ] Map of every dialog to its replacement is in each audit (League has a full table: LG-04).
+- [x] `Sheet`, `ConfirmSheet`, `Toast`, `InlineError`/`ErrorState`, `EmptyState`, `Skeleton`, `UpdatingIndicator`, `Button`
+- [x] All 71 `alert()`/`confirm()` replaced (toasts, confirm sheets; 5 new confirms: reject trade, cancel trade, and 3 admin-wide actions).
 
 ### 3 · Kit, part 2 + shell (L) — the change every manager sees first — [#75](https://github.com/justinemerick79-collab/pwhl-fantasy-league-suite/issues/75)
 
