@@ -389,6 +389,23 @@ renames it in League → LM Toolset → League Name. With no season passed, the 
 (never `TimeTravelContext.activeSeasonId`, which is a placeholder `'5'` until its listener loads); a passed season
 must exist in `pwhl_seasons`.
 
+### League stages drive the screens
+
+`src/services/leagueStage.js#getLeagueStage(league, { now, seasonWeeks })` → `filling` · `unscheduled` · `scheduled` ·
+`lobby` (draft within the hour) · `drafting` · `preseason` (drafted, first scheduled week not started) · `in_season` ·
+`complete` (playoffs done). It is built on `leagueStatus.js` and needs no extra reads. Use it instead of new local checks.
+
+- The first tab keeps the key `matchup` but reads **Draft** in pre-draft stages and **Matchup** after (CEO, 2026-12-01).
+  Pre-draft it shows the Draft home (`matchup/DraftHome.jsx`: invite card for every member, joined teams, the
+  commissioner's draft-time form via `leagueService.scheduleLeagueDraft`, countdown, "Go to draft").
+- League sub-tabs: pre-draft **Teams · Settings · Tools**; after the draft **Standings · Moves · Settings · Tools**.
+- Roster pre-draft is an empty state; in preseason it opens on week 1's first game day.
+- App keeps a live listener on the active league doc, so stage changes (draft completes) reach the shell at once.
+  `DraftBanner` shows "You're up in the draft" on other tabs while a draft runs.
+- Default league on first load: a live draft first, then the league this account last opened
+  (`jb_last_league_<uid>`), then the newest. `pwhl_active_league` stays as the services' bridge key.
+- Seed each stage locally: `scripts/seedDevLeague.js filling | unscheduled | scheduled | draft | preseason | season`.
+
 ### League security rules
 
 `firestore.rules`, `fantasy_leagues/**` (since 2026-11-30; before, any signed-in user could read and write every

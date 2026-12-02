@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useMemo } from 'react';
 import { ArrowUpDown, Loader2, Lock, Users } from 'lucide-react';
 import { db } from '../firebase.js';
 import { doc, getDoc, collection, query, where, getDocs } from 'firebase/firestore';
@@ -11,6 +11,7 @@ import PlayerCardModal from './PlayerCardModal';
 import { useLiveDay } from '../hooks/useLiveStats';
 import LiveBadge from './LiveBadge';
 import { isLeaguePreDraft } from '../services/leagueStatus';
+import { getLeagueStage, isPreDraftStage } from '../services/leagueStage';
 import { useToast } from '../contexts/FeedbackContext';
 import { userErrorMessage } from '../services/userErrors';
 import { Button, IconButton } from './ui/Button';
@@ -20,7 +21,7 @@ import { EmptyState, ErrorState, Skeleton, SkeletonRows, UpdatingIndicator } fro
 import LineupSlotRow, { LockedTag } from './roster/LineupSlotRow';
 import MoveSheet from './roster/MoveSheet';
 import { dayStatLine, gameLineText, gameTimeText } from './roster/rosterFormat';
-import { formatPoints } from './matchup/matchupFormat';
+import { formatPoints, formatShortDate, formatTime } from './matchup/matchupFormat';
 
 // Drag-and-drop is an extra for mouse users only; touch screens move players with the Move sheet.
 // Read once: the pointer type of a device does not change while the app runs.
@@ -65,6 +66,18 @@ export default function Roster({ activeLeagueId }) {
     } = activeSeasonData;
 
   const seasonDataLoading = loadingStates[seasonId] === true;
+  // Sorted game days of the season ("YYYY-MM-DD"), or null until the season's games are cached.
+  // Used only for the preseason default day; a stable value so the week effect does not re-run per render.
+  const seasonGames = seasonCache[seasonId]?.gamesList;
+  const seasonGameDays = useMemo(() => {
+    if (!seasonGames) return null;
+    const days = new Set();
+    seasonGames.forEach(g => {
+      const d = String(g.date_played || g.date || '').split('T')[0].split(' ')[0];
+      if (d) days.add(d);
+    });
+    return [...days].sort();
+  }, [seasonGames]);
   const [playersMap, setPlayersMap] = useState({});
   const [isUpdating, setIsUpdating] = useState(false);
   const [selectedCardPlayer, setSelectedCardPlayer] = useState(null);
@@ -86,6 +99,8 @@ export default function Roster({ activeLeagueId }) {
   const liveVersion = liveDay?.version || 0;
   const lastSimDateStrRef = useRef('');
   const lastLeagueIdRef = useRef('');
+  // league|today for which the preseason default day was already chosen (it is chosen once per today).
+  const preseasonDefaultRef = useRef('');
   const [weekDates, setWeekDates] = useState([]);
   const [seasonWeeks, setSeasonWeeks] = useState([]);
   const [dailyLineup, setDailyLineup] = useState({ activeLineup: {}, bench: [] });
@@ -186,6 +201,27 @@ export default function Roster({ activeLeagueId }) {
         }
         setSeasonWeeks(weeks);
 
+        // Preseason (drafted, first scheduled week not started): open on the first game day of that week
+        // instead of today. Only while the selection is still the default "today", once per league and today.
+        const simDate = getSimulatedDate();
+        const simDateStr = getLocalDateStr(simDate);
+        const defaultKey = `${activeLeagueId}|${simDateStr}`;
+        if (seasonGameDays && selectedDateStr === simDateStr && preseasonDefaultRef.current !== defaultKey) {
+          preseasonDefaultRef.current = defaultKey;
+          if (getLeagueStage(leagueData, { now: simDate, seasonWeeks: weeks }) === 'preseason') {
+            const firstWeek = leagueData.schedule?.regularSeasonWeeks?.[0];
+            const fw = weeks.find(w => Number(w.week) === Number(firstWeek));
+            const startStr = getPSTDateStr(fw?.start);
+            const endStr = getPSTDateStr(fw?.end);
+            const firstGameDay = seasonGameDays.find(d => d >= startStr && (!endStr || d <= endStr));
+            const target = firstGameDay || startStr;
+            if (target && target !== selectedDateStr) {
+              setSelectedDateStr(target);
+              return; // this effect runs again for the new day
+            }
+          }
+        }
+
         const targetDate = parseDateStr(selectedDateStr);
         targetDate.setHours(12, 0, 0, 0);
         let cw = leagueData.currentWeek || 1;
@@ -230,7 +266,7 @@ export default function Roster({ activeLeagueId }) {
     }
 
     resolveWeekAndDays();
-  }, [leagueData, activeSeasonId, selectedDateStr]);
+  }, [leagueData, activeSeasonId, selectedDateStr, activeLeagueId, getSimulatedDate, seasonGameDays]);
 
   // Load dynamic players map & daily stats from context cached data
   useEffect(() => {
@@ -880,6 +916,15 @@ export default function Roster({ activeLeagueId }) {
     );
   }
 
+  // Before the draft there is no lineup: the header and one empty state with the draft time.
+  const isPreDraft = isPreDraftStage(getLeagueStage(leagueData, { now: simDate }));
+  let draftLine = '';
+  if (isPreDraft && leagueData?.draftDate) {
+    const raw = leagueData.draftDate;
+    const draftAt = typeof raw?.toDate === 'function' ? raw.toDate() : new Date(raw);
+    if (!Number.isNaN(draftAt.getTime())) draftLine = `Draft ${formatShortDate(draftAt)} \u00b7 ${formatTime(draftAt)}`;
+  }
+
   return (
     <div className="text-[var(--text-primary)]">
       <header className="flex items-start justify-between gap-3 mb-4">
@@ -891,32 +936,43 @@ export default function Roster({ activeLeagueId }) {
             <div className="mt-1"><LiveBadge liveDay={liveDay} /></div>
           )}
         </div>
-        <UpdatingIndicator show={lineupUpdating} className="mt-2 shrink-0" />
+        {!isPreDraft && <UpdatingIndicator show={lineupUpdating} className="mt-2 shrink-0" />}
       </header>
 
-      <div className="sticky top-14 md:top-[104px] z-10 -mx-4 px-4 py-2 mb-4 bg-white border-b border-[var(--border-subtle)]
-        md:mx-0 md:px-2 md:rounded-xl md:border md:border-[var(--border-primary)] select-none">
-        <DayPicker
-          days={scheduleMissing ? [] : weekDates.map(d => ({ date: d.dateStr, isToday: d.dateStr === simDateStr }))}
-          value={selectedDateStr}
-          onChange={setSelectedDateStr}
-          onPrevWeek={() => goToWeekOffset(-7)}
-          onNextWeek={() => goToWeekOffset(7)}
-          canPrev={resolvedCurrentWeek > 1}
-          canNext={!(seasonWeeks.length > 0 && resolvedCurrentWeek >= seasonWeeks.length)}
-          weekLabel={`Week ${resolvedCurrentWeek}`}
+      {isPreDraft ? (
+        <EmptyState
+          icon={<Users className="w-8 h-8" />}
+          title="Your roster fills at the draft"
+          action={draftLine ? <p className="text-sm text-slate-500 tabular-nums">{draftLine}</p> : undefined}
+          className="min-h-[50dvh]"
         />
-        {scheduleMissing && <p className="py-3 text-center text-sm text-slate-500">No schedule yet</p>}
-      </div>
+      ) : (
+        <>
+        <div className="sticky top-14 md:top-[104px] z-10 -mx-4 px-4 py-2 mb-4 bg-white border-b border-[var(--border-subtle)]
+          md:mx-0 md:px-2 md:rounded-xl md:border md:border-[var(--border-primary)] select-none">
+          <DayPicker
+            days={scheduleMissing ? [] : weekDates.map(d => ({ date: d.dateStr, isToday: d.dateStr === simDateStr }))}
+            value={selectedDateStr}
+            onChange={setSelectedDateStr}
+            onPrevWeek={() => goToWeekOffset(-7)}
+            onNextWeek={() => goToWeekOffset(7)}
+            canPrev={resolvedCurrentWeek > 1}
+            canNext={!(seasonWeeks.length > 0 && resolvedCurrentWeek >= seasonWeeks.length)}
+            weekLabel={`Week ${resolvedCurrentWeek}`}
+          />
+          {scheduleMissing && <p className="py-3 text-center text-sm text-slate-500">No schedule yet</p>}
+        </div>
 
-      {isReadOnly && (
-        <p className="mb-4 flex items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm font-medium text-amber-800">
-          <Lock className="w-4 h-4 shrink-0" aria-hidden="true" />
-          {isPending ? 'Locked until the draft' : 'Past day — view only'}
-        </p>
+        {isReadOnly && (
+          <p className="mb-4 flex items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm font-medium text-amber-800">
+            <Lock className="w-4 h-4 shrink-0" aria-hidden="true" />
+            {isPending ? 'Locked until the draft' : 'Past day — view only'}
+          </p>
+        )}
+
+        {lineupBody}
+        </>
       )}
-
-      {lineupBody}
 
       <MoveSheet
         open={!!moveFor}

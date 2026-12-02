@@ -842,3 +842,16 @@ export async function getDailyLineup(leagueId, teamId, dateStr) {
     bench
   };
 }
+
+/**
+ * Commissioner sets (or changes) the draft time. Same write as League → Tools → "Set draft"
+ * (`draftDate` as an ISO string); firestore.rules allow it for the commissioner only.
+ * @param {string} leagueId
+ * @param {string|Date} when  a date-time the browser can parse (e.g. a datetime-local value)
+ * @returns {Promise<string>} the stored ISO string
+ */
+export async function scheduleLeagueDraft(leagueId, when) {
+  const iso = new Date(when).toISOString();
+  await updateDoc(doc(db, 'fantasy_leagues', leagueId), { draftDate: iso });
+  return iso;
+}

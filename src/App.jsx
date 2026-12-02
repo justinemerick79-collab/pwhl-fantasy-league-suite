@@ -6,7 +6,8 @@ import AdminPanel from './components/AdminPanel';
 import GetStarted from './components/GetStarted';
 import AppHeader from './components/shell/AppHeader';
 import TabBar from './components/shell/TabBar';
-import { LEAGUE_TABS } from './components/shell/navigation';
+import { LEAGUE_TABS, resolveDisplayTab } from './components/shell/navigation';
+import DraftBanner from './components/shell/DraftBanner';
 import SimulationBar from './components/shell/SimulationBar';
 import { LeagueSheet, AccountSheet } from './components/shell/ShellSheets';
 import { Button } from './components/ui/Button';
@@ -21,13 +22,45 @@ import { useAuth } from './contexts/AuthContext';
 import { useTimeTravel } from './contexts/TimeTravelContext';
 import { useToast, useConfirm } from './contexts/FeedbackContext';
 import { db, functions } from './firebase.js';
-import { collection, query, where, getDocs, doc, getDoc, updateDoc } from 'firebase/firestore';
+import { collection, query, where, getDocs, doc, getDoc, updateDoc, onSnapshot } from 'firebase/firestore';
 import { httpsCallable } from 'firebase/functions';
+import { getLeagueStage, isPreDraftStage } from './services/leagueStage';
 
 // 'YYYY-MM-DD' (or ISO) → 'Dec 3'. Noon avoids a UTC-midnight day shift.
 const shortDate = (str) => {
   const d = new Date(`${String(str).slice(0, 10)}T12:00:00`);
   return isNaN(d) ? String(str) : d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+};
+
+// The league this account last opened (per account, so a shared device does not mix them up).
+const lastLeagueKey = (uid) => `jb_last_league_${uid}`;
+const readLastLeague = (uid) => {
+  try { return localStorage.getItem(lastLeagueKey(uid)); } catch (e) { return null; }
+};
+const writeLastLeague = (uid, id) => {
+  try { localStorage.setItem(lastLeagueKey(uid), id); } catch (e) { /* storage blocked: default rule still works */ }
+};
+
+// createdAt may be a Firestore Timestamp, a Date, an ISO string, a number, or missing (→ oldest).
+const createdMs = (league) => {
+  const v = league?.createdAt;
+  if (!v) return 0;
+  if (typeof v === 'number') return v;
+  if (typeof v.toMillis === 'function') return v.toMillis();
+  if (v instanceof Date) return v.getTime();
+  if (typeof v.seconds === 'number') return v.seconds * 1000;
+  const ms = Date.parse(v);
+  return Number.isNaN(ms) ? 0 : ms;
+};
+
+// CEO, 2026-12-01: a league whose draft is live, else the one this account last opened, else the newest.
+const pickDefaultLeague = (leagues, uid) => {
+  const drafting = leagues.find(l => l.status === 'drafting');
+  if (drafting) return drafting;
+  const lastId = readLastLeague(uid);
+  const last = lastId && leagues.find(l => l.id === lastId);
+  if (last) return last;
+  return [...leagues].sort((a, b) => createdMs(b) - createdMs(a))[0];
 };
 
 function App() {
@@ -40,7 +73,8 @@ function App() {
   
   const [activeLeagueId, setActiveLeagueId] = useState(localStorage.getItem('pwhl_active_league') || null);
   const [activeLeagueName, setActiveLeagueName] = useState('Select League');
-  const [activeLeagueData, setActiveLeagueData] = useState(null);
+  // Live copy of the active league doc, stamped with its id so a switch never serves the previous league.
+  const [liveLeague, setLiveLeague] = useState({ id: null, data: null });
   const [myLeagues, setMyLeagues] = useState([]);
   const [loadingLeagues, setLoadingLeagues] = useState(false);
   const [leaguesError, setLeaguesError] = useState(false);
@@ -58,7 +92,7 @@ function App() {
   const toast = useToast();
   const confirm = useConfirm();
 
-  const { simulationState, leagueSimState, activeSeasonName, setActiveLeagueId: setTimeTravelLeagueId } = useTimeTravel();
+  const { simulationState, leagueSimState, activeSeasonName, getSimulatedDate, setActiveLeagueId: setTimeTravelLeagueId } = useTimeTravel();
   const [isDayAdvancing, setIsDayAdvancing] = useState(false);
   const [isSkippingWeek, setIsSkippingWeek] = useState(false);
   const [isTeardownLoading, setIsTeardownLoading] = useState(false);
@@ -248,7 +282,7 @@ function App() {
     } else {
       setIsAdminView(false);
       const tabName = path.slice(1); // strip leading slash
-      const validTabs = ['matchup', 'roster', 'players', 'standings', 'transactions', 'settings', 'manager', 'draft_room'];
+      const validTabs = ['matchup', 'roster', 'players', 'teams', 'standings', 'transactions', 'settings', 'manager', 'draft_room'];
       if (validTabs.includes(tabName)) {
         setCurrentTab(tabName);
       } else {
@@ -261,35 +295,29 @@ function App() {
   }, [currentUser, isAdmin, currentTab, activeLeagueId, updateUrl]);
 
   // Load user leagues list
-  const handleSetActiveLeague = useCallback(async (id, name) => {
+  // The league doc itself arrives through the live listener below.
+  const currentUid = currentUser?.uid;
+  const handleSetActiveLeague = useCallback((id, name) => {
     setShowGetStarted(false);
     setActiveLeagueId(id);
     // Sync per-league simulation context
     if (setTimeTravelLeagueId) setTimeTravelLeagueId(id);
     if (id) {
+      // Bridge key the service layer reads; plus this account's "last opened" for the default rule.
       localStorage.setItem('pwhl_active_league', id);
+      if (currentUid) writeLastLeague(currentUid, id);
       setActiveLeagueName(name);
       // Keeps the switcher list current after a rename (League → LM Toolset).
       if (name) setMyLeagues(prev => prev.map(l => (l.id === id && l.name !== name ? { ...l, name } : l)));
-      try {
-        const lSnap = await withTimeout(getDoc(doc(db, 'fantasy_leagues', id)), 5000);
-        if (lSnap.exists()) {
-          setActiveLeagueData(lSnap.data());
-        }
-      } catch (e) {
-        console.error(e);
-        if (e.message && e.message.includes("timed out")) {
-          toast("Can't reach the server. Reload to try again.", { tone: 'error' });
-        }
-      }
     } else {
       localStorage.removeItem('pwhl_active_league');
       setActiveLeagueName('Select League');
-      setActiveLeagueData(null);
     }
     setIsSwitchMenuOpen(false);
-  }, [setTimeTravelLeagueId, toast]);
+  }, [setTimeTravelLeagueId, currentUid]);
 
+  // Which account the first-load league choice has been made for (see fetchUserLeagues).
+  const initialPickForRef = useRef(null);
   const fetchUserLeagues = useCallback(async () => {
     if (!currentUser) {
       setMyLeagues([]);
@@ -305,22 +333,29 @@ function App() {
       setMyLeagues(leagues);
       
       if (leagues.length > 0) {
+        // The stored league counts only if this account is a member (another account may have used this device).
         let selected = leagues.find(l => l.id === activeLeagueId);
-        
-        // Auto-Active Default: If no active league is set, automatically default to the first league
+
+        // First load for this account in this tab: a live draft wins over the remembered league (CEO,
+        // 2026-12-01: live drafts first, then last opened, then newest). Later refetches never switch leagues.
+        if (initialPickForRef.current !== currentUser.uid) {
+          initialPickForRef.current = currentUser.uid;
+          const live = leagues.find(l => l.status === 'drafting');
+          if (live && selected?.id !== live.id) selected = null;
+        }
+
         if (!selected) {
-          selected = leagues[0];
+          selected = pickDefaultLeague(leagues, currentUser.uid);
           handleSetActiveLeague(selected.id, selected.name);
         } else {
           setActiveLeagueName(selected.name);
-          setActiveLeagueData(selected);
+          writeLastLeague(currentUser.uid, selected.id);
         }
       } else {
         // Clear active league if user is in 0 leagues
         setActiveLeagueId(null);
         localStorage.removeItem('pwhl_active_league');
         setActiveLeagueName('Select League');
-        setActiveLeagueData(null);
       }
     } catch (err) {
       console.error("Error loading leagues:", err);
@@ -381,6 +416,18 @@ function App() {
     fetchUserLeagues();
   }, [currentUser, activeLeagueId, fetchUserLeagues]);
 
+  // Live active-league doc, so status changes (draft starts or completes, rename) reach the shell at once.
+  // State is set only in the snapshot callback; members may read their league (firestore.rules).
+  useEffect(() => {
+    if (!currentUser || !activeLeagueId) return undefined;
+    const unsub = onSnapshot(
+      doc(db, 'fantasy_leagues', activeLeagueId),
+      (snap) => setLiveLeague({ id: activeLeagueId, data: snap.exists() ? snap.data() : null }),
+      (err) => console.error('Active league listener failed:', err),
+    );
+    return unsub;
+  }, [currentUser, activeLeagueId]);
+
   // After a create or join on the Get Started screen: open the new league on
   // Matchup, which shows the invite code while the league fills.
   const handleLeagueReady = useCallback((leagueId, leagueName) => {
@@ -406,16 +453,30 @@ function App() {
     }
   };
 
+  // Active league doc: the live listener's copy for this league, else the list read's copy until it lands.
+  const liveActiveData = liveLeague.id === activeLeagueId ? liveLeague.data : null;
+  const activeLeagueData = liveActiveData || myLeagues.find(l => l.id === activeLeagueId) || null;
+  const headerLeagueName = liveActiveData?.name || activeLeagueName;
+
   const isCommissioner = activeLeagueData && currentUser && currentUser.uid === activeLeagueData.ownerId;
 
+  const stage = getLeagueStage(activeLeagueData, { now: getSimulatedDate() });
+  const preDraft = isPreDraftStage(stage);
+  const displayTab = resolveDisplayTab(currentTab, preDraft, Boolean(stage));
+
   const showTabs = Boolean(currentUser && activeLeagueId && !isAdminView && !showGetStarted);
-  const isLeagueTab = LEAGUE_TABS.includes(currentTab);
+  const isLeagueTab = LEAGUE_TABS.includes(displayTab);
   const leagueSubTabs = [
-    { value: 'standings', label: 'Standings' },
-    { value: 'transactions', label: 'Moves' },
+    ...(preDraft
+      ? [{ value: 'teams', label: 'Teams' }]
+      : [{ value: 'standings', label: 'Standings' }, { value: 'transactions', label: 'Moves' }]),
     { value: 'settings', label: 'Settings' },
     ...(isCommissioner ? [{ value: 'manager', label: 'Tools' }] : []),
   ];
+  // The switcher list, with the active league's live doc in place of its one-off read.
+  const sheetLeagues = liveActiveData
+    ? myLeagues.map(l => (l.id === activeLeagueId ? { id: l.id, ...liveActiveData } : l))
+    : myLeagues;
   const simDateStr = getCurrentSimDateStr();
   const simBusy = isDayAdvancing || isSkippingWeek || isTeardownLoading;
 
@@ -445,7 +506,7 @@ function App() {
         onHome={handleNavHome}
         signedIn={!!currentUser}
         showLeague={Boolean(currentUser && activeLeagueId && !isAdminView)}
-        leagueName={activeLeagueName}
+        leagueName={headerLeagueName}
         onOpenLeagues={() => setIsSwitchMenuOpen(true)}
         onOpenAccount={() => setIsAccountMenuOpen(true)}
         accountInitial={currentUser?.email ? currentUser.email.charAt(0).toUpperCase() : 'U'}
@@ -453,12 +514,21 @@ function App() {
 
       {showTabs && (
         <TabBar
-          currentTab={currentTab}
+          currentTab={displayTab}
           onSelect={selectTab}
           onMore={() => setIsAccountMenuOpen(true)}
           moreOpen={isAccountMenuOpen}
+          preDraft={preDraft}
         />
       )}
+
+      <DraftBanner
+        leagueId={activeLeagueId}
+        // Not on the draft room, and not on the Draft home, whose own card already says "Go to draft".
+        show={showTabs && activeLeagueData?.status === 'drafting' && displayTab !== 'draft_room' && displayTab !== 'matchup'}
+        userId={currentUser?.uid}
+        onGoToDraft={() => selectTab('draft_room')}
+      />
 
       {/* Signed out: logo, name, two actions in the thumb zone */}
       {!currentUser && (
@@ -509,16 +579,16 @@ function App() {
             <SegmentedControl
               label="League"
               options={leagueSubTabs}
-              value={currentTab}
+              value={displayTab}
               onChange={selectTab}
               fullWidth
               className="mb-4 md:max-w-md"
             />
           )}
 
-          {currentTab === 'matchup' && <Matchup activeLeagueId={activeLeagueId} setCurrentTab={setCurrentTab} />}
-          {currentTab === 'roster' && <Roster activeLeagueId={activeLeagueId} />}
-          {currentTab === 'players' && (
+          {displayTab === 'matchup' && <Matchup activeLeagueId={activeLeagueId} setCurrentTab={setCurrentTab} />}
+          {displayTab === 'roster' && <Roster activeLeagueId={activeLeagueId} />}
+          {displayTab === 'players' && (
             <Players
               activeLeagueId={activeLeagueId}
               onProposeTrade={(_targetPlayer) => {
@@ -526,19 +596,21 @@ function App() {
               }}
             />
           )}
-          {currentTab === 'standings' && <League activeLeagueId={activeLeagueId} initialTab="standings" setActiveLeagueId={handleSetActiveLeague} />}
-          {currentTab === 'transactions' && <League activeLeagueId={activeLeagueId} initialTab="transactions" setActiveLeagueId={handleSetActiveLeague} />}
-          {currentTab === 'settings' && <League activeLeagueId={activeLeagueId} initialTab="schedule" setActiveLeagueId={handleSetActiveLeague} />}
-          {currentTab === 'manager' && isCommissioner && <League activeLeagueId={activeLeagueId} initialTab="manager" setActiveLeagueId={handleSetActiveLeague} />}
-          {currentTab === 'draft_room' && <DraftRoom activeLeagueId={activeLeagueId} setCurrentTab={setCurrentTab} />}
+          {displayTab === 'teams' && <League activeLeagueId={activeLeagueId} initialTab="teams" setActiveLeagueId={handleSetActiveLeague} />}
+          {displayTab === 'standings' && <League activeLeagueId={activeLeagueId} initialTab="standings" setActiveLeagueId={handleSetActiveLeague} />}
+          {displayTab === 'transactions' && <League activeLeagueId={activeLeagueId} initialTab="transactions" setActiveLeagueId={handleSetActiveLeague} />}
+          {displayTab === 'settings' && <League activeLeagueId={activeLeagueId} initialTab="schedule" setActiveLeagueId={handleSetActiveLeague} />}
+          {displayTab === 'manager' && isCommissioner && <League activeLeagueId={activeLeagueId} initialTab="manager" setActiveLeagueId={handleSetActiveLeague} />}
+          {displayTab === 'draft_room' && <DraftRoom activeLeagueId={activeLeagueId} setCurrentTab={setCurrentTab} />}
         </main>
       )}
 
       <LeagueSheet
         open={isSwitchMenuOpen}
         onClose={() => setIsSwitchMenuOpen(false)}
-        leagues={myLeagues}
+        leagues={sheetLeagues}
         activeLeagueId={activeLeagueId}
+        now={getSimulatedDate()}
         onSelect={(id, name) => { setShowGetStarted(false); handleSetActiveLeague(id, name); }}
         onAddLeague={() => { setShowGetStarted(true); setIsSwitchMenuOpen(false); }}
       />

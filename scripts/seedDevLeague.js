@@ -13,6 +13,10 @@
  *   season          — the draft completes (the server builds the schedule), every team saves a lineup, week 1
  *                     is played and official, and the clock is Wednesday of week 2 with that day's games LIVE.
  *                     The global simulation clock is used (the admin "Simulation" bar shows).
+ *   filling         — league created, 2 of 4 teams joined (invite + joined list).
+ *   unscheduled     — league full, no draft time (commissioner sets it on the Draft tab).
+ *   scheduled       — league full, draft in 2 days (countdown).
+ *   preseason       — drafted, schedule built, lineups saved; the simulation clock is a week BEFORE week 1.
  *   admin           — only makes the test account an admin (users/{uid}.role), to open the Admin console.
  *                     Changes no league data. `user` sets it back to a normal manager.
  *
@@ -133,6 +137,7 @@ console.log(`Seeding the emulator (stage: ${stage}) …`);
 // Season + player universe; the global clock sits before the season so the draft is pre-season.
 await db.collection("app_settings").doc("active_season").set({ active_season_id: REG, active_season_name: "Dev Regular" });
 await db.collection("admin_settings").doc("simulation_state").set({ testModeActive: false, current_simulated_date: "2026-12-01" });
+console.log("· season + players");
 // Start the made-up season's games clean (an earlier run may have used other game ids).
 for (const coll of ["pwhl_games", "game_box_scores"]) {
   const old = await db.collection(coll).where("season_id", "in", [REG, Number(REG)]).get();
@@ -140,12 +145,14 @@ for (const coll of ["pwhl_games", "game_box_scores"]) {
 }
 await runSync(db, { target: REG, api, sleepMs: 0, maxSummaries: 0, log: () => {}, drafts: [] });
 
+console.log("· users + league");
 // Users, league, joins.
 const youUid = await signInAs(DEV_EMAIL, DEV_PASSWORD);
 await db.collection("users").doc(youUid).set({ email: DEV_EMAIL, role: "user" }, { merge: true });
 const created = await svc.createLeague("Dev League", 4, youUid, "Dev Dynamos", REG);
 const others = [];
-for (const o of OTHERS) {
+// `filling` leaves the league half full; every other stage fills it.
+for (const o of stage === "filling" ? OTHERS.slice(0, 1) : OTHERS) {
   const uid = await signInAs(o.email, DEV_PASSWORD);
   await db.collection("users").doc(uid).set({ email: o.email, role: "user" }, { merge: true });
   await svc.joinLeague(created.inviteCode, uid, o.team);
@@ -166,7 +173,12 @@ if (stage === "draft") {
   await db.doc(`fantasy_leagues/${created.leagueId}/draft/state`).update({ pickDeadline: Timestamp.fromMillis(Date.now() + 3600 * 1000) });
 }
 
-if (stage === "season") {
+if (stage === "scheduled") {
+  await db.collection("fantasy_leagues").doc(created.leagueId).update({ draftDate: new Date(Date.now() + 2 * 86400000).toISOString() });
+  console.log("Draft set two days from now.");
+}
+
+if (stage === "season" || stage === "preseason") {
   const L = created.leagueId;
   const order = [...others.map(o => o.uid), youUid];
   const accounts = Object.fromEntries([[youUid, DEV_EMAIL], ...others.map(o => [o.uid, o.email])]);
@@ -208,6 +220,16 @@ if (stage === "season") {
     await svc.saveDailyLineup(L, t.id, MONDAYS[0], lineup, bench);
   }
 
+  if (stage === "preseason") {
+    // A week before the season's first Monday: the league has drafted, nothing has been played.
+    const before = new Date(`${MONDAYS[0]}T12:00:00Z`); before.setUTCDate(before.getUTCDate() - 7);
+    await db.collection("admin_settings").doc("simulation_state").set({ testModeActive: true, current_simulated_date: before.toISOString().slice(0, 10) });
+    console.log(`Preseason: simulation clock set to ${before.toISOString().slice(0, 10)} (week 1 starts ${MONDAYS[0]}).`);
+  }
+}
+
+if (stage === "season") {
+  const L = created.leagueId;
   // Week 1: played and official. Week 2 Wednesday: in progress.
   const week1 = GAMES.filter(g => g.date_played < MONDAYS[1]);
   const today = GAMES.filter(g => g.date_played >= MONDAYS[1] && g.date_played < MONDAYS[2]);

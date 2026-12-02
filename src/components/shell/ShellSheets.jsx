@@ -1,17 +1,21 @@
 import { Check, Plus, Shield, LogOut } from 'lucide-react';
 import { Sheet } from '../ui/Sheet';
 import { Switch } from '../ui/Form';
+import { StatusPill } from '../ui/StatusPill';
+import { getLeagueStage, leagueStageLine } from '../../services/leagueStage';
 
 const rowClass = `w-full min-h-[48px] flex items-center gap-3 px-3 rounded-lg text-left text-sm font-medium
   hover:bg-[var(--bg-surface-alt)] cursor-pointer`;
 
-/** Switch between my leagues, or open Join or start a league. */
-export function LeagueSheet({ open, onClose, leagues, activeLeagueId, onSelect, onAddLeague }) {
+/** Switch between my leagues, or open Join or start a league. `now` is the simulated date. */
+export function LeagueSheet({ open, onClose, leagues, activeLeagueId, onSelect, onAddLeague, now }) {
   return (
     <Sheet open={open} onClose={onClose} title="Leagues">
       <ul className="flex flex-col gap-1">
         {leagues.map(l => {
           const active = l.id === activeLeagueId;
+          const live = getLeagueStage(l, { now }) === 'drafting';
+          const line = live ? '' : leagueStageLine(l, { now });
           return (
             <li key={l.id}>
               <button
@@ -20,7 +24,14 @@ export function LeagueSheet({ open, onClose, leagues, activeLeagueId, onSelect, 
                 aria-current={active ? 'true' : undefined}
                 className={`${rowClass} ${active ? 'bg-[var(--brand-primary-tint)] text-[var(--brand-primary-hover)] font-semibold' : 'text-[var(--text-primary)]'}`}
               >
-                <span className="flex-1 truncate">{l.name}</span>
+                <span className="flex-1 min-w-0 flex flex-col items-start gap-0.5 py-1.5">
+                  <span className="max-w-full truncate">{l.name}</span>
+                  {live ? (
+                    <StatusPill tone="live">Draft live</StatusPill>
+                  ) : line ? (
+                    <span className="max-w-full truncate text-xs font-normal text-[var(--text-secondary)]">{line}</span>
+                  ) : null}
+                </span>
                 {active && <Check className="w-4 h-4 shrink-0" aria-hidden="true" />}
               </button>
             </li>
