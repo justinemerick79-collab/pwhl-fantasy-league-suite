@@ -32,6 +32,7 @@ function TeamsCard({ teams, leagueData, lockText, saving, onChangeCount, onRemov
   const commissionerId = leagueData.commissionerId || leagueData.ownerId;
   const editable = !lockText && Boolean(onChangeCount);
   const minSlots = Math.max(MIN_LEAGUE_TEAMS, teams.length);
+  const hint = lockText || (teams.length > MIN_LEAGUE_TEAMS && maxTeams <= teams.length ? `Remove a team to go below ${teams.length}.` : '');
   return (
     <section className={CARD}>
       <div className="flex items-center justify-between gap-3 px-4 pt-4 pb-2">
@@ -58,10 +59,7 @@ function TeamsCard({ teams, leagueData, lockText, saving, onChangeCount, onRemov
           <Plus className="w-4 h-4" aria-hidden="true" />
         </IconButton>
       </div>
-      <p className="px-4 pb-3 -mt-1 text-xs text-[var(--text-secondary)]">
-        {lockText || `${MIN_LEAGUE_TEAMS} to ${MAX_LEAGUE_TEAMS} teams.${teams.length > MIN_LEAGUE_TEAMS
-          ? ` Remove a team to go below ${teams.length}.` : ''}`}
-      </p>
+      {hint && <p className="px-4 pb-3 -mt-1 text-xs text-[var(--text-secondary)]">{hint}</p>}
       <ul>
         {teams.map(team => {
           const isCommissioner = team.ownerId === commissionerId;

@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import { db } from '../firebase.js';
-import { doc, getDoc, updateDoc, collection, getDocs, query, where } from 'firebase/firestore';
+import { doc, getDoc, updateDoc, collection, getDocs, query, where, onSnapshot } from 'firebase/firestore';
 import PlayoffBracket from './PlayoffBracket';
 import { useAuth } from '../contexts/AuthContext';
 import { useToast, useConfirm } from '../contexts/FeedbackContext';
@@ -41,7 +41,13 @@ function LeagueScreen({ activeLeagueId, initialTab, setActiveLeagueId }) {
   const toast = useToast();
   const confirm = useConfirm();
   const [inviteCopied, setInviteCopied] = useState(false);
-  const [leagueData, setLeagueData] = useState(null);
+  // The league document, followed live and stamped with its league id (stale data from another league is
+  // never shown). Live, not re-read: the app shell and TimeTravelContext also listen to this document, and a
+  // getDoc right after a server-side change (LM Tools callables) can be answered from their not-yet-updated
+  // cache, so the screen kept the old team count until a reload.
+  const [liveLeague, setLiveLeague] = useState({ id: null, data: null, error: false });
+  const leagueLoaded = liveLeague.id === activeLeagueId;
+  const leagueData = leagueLoaded ? liveLeague.data : null;
   const [teams, setTeams] = useState([]);
   const [playoffMatchups, setPlayoffMatchups] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -166,12 +172,8 @@ function LeagueScreen({ activeLeagueId, initialTab, setActiveLeagueId }) {
     try {
       const docRef = doc(db, 'fantasy_leagues', activeLeagueId);
       const snap = await getDoc(docRef);
-      if (!snap.exists()) {
-        setLeagueData(null);
-        return;
-      }
-      const data = snap.data();
-      setLeagueData(data);
+      if (!snap.exists()) return;
+      const data = snap.data(); // seeds the settings forms; leagueData itself comes from the live listener
       setLeagueNameInput(data.name || '');
       if (data.scheduleSettings) {
         setMatchupWeeksInput(data.scheduleSettings.matchupDuration || 1);
@@ -255,16 +257,28 @@ function LeagueScreen({ activeLeagueId, initialTab, setActiveLeagueId }) {
     fetchLeagueDetails();
   }, [activeLeagueId, currentUser, fetchLeagueDetails]);
 
+  useEffect(() => {
+    if (!activeLeagueId) return undefined;
+    return onSnapshot(
+      doc(db, 'fantasy_leagues', activeLeagueId),
+      (snap) => setLiveLeague({ id: activeLeagueId, data: snap.exists() ? snap.data() : null, error: false }),
+      (err) => {
+        console.error('League listener error:', err);
+        setLiveLeague({ id: activeLeagueId, data: null, error: true });
+      }
+    );
+  }, [activeLeagueId]);
+
   if (!activeLeagueId) {
     return <EmptyState title="Join or start a league" className="min-h-[60dvh]" />;
   }
 
   // First load: skeleton. A reload after a save keeps the screen and shows "Updating".
-  if (loading && !leagueData) {
+  if ((loading && !leagueData) || !leagueLoaded) {
     return <SkeletonRows count={6} />;
   }
 
-  if (loadError) {
+  if (loadError || liveLeague.error) {
     return <ErrorState title="Couldn't load league" onRetry={fetchLeagueDetails} />;
   }
 
@@ -410,6 +424,7 @@ function LeagueScreen({ activeLeagueId, initialTab, setActiveLeagueId }) {
     setTeamsSaving(true);
     try {
       await removeLeagueTeam(activeLeagueId, team.id);
+      setTeams(prev => prev.filter(t => t.id !== team.id));
       toast(`${name} removed`);
       await fetchLeagueDetails();
     } catch (err) {
@@ -473,7 +488,6 @@ function LeagueScreen({ activeLeagueId, initialTab, setActiveLeagueId }) {
     setLeagueNameStatus('');
     try {
       await updateDoc(doc(db, 'fantasy_leagues', activeLeagueId), { name });
-      setLeagueData(prev => (prev ? { ...prev, name } : prev));
       setLeagueNameStatus('saved');
       // Updates the league name in the header switcher.
       if (setActiveLeagueId) setActiveLeagueId(activeLeagueId, name);
