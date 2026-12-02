@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { track } from '../../services/analytics';
 import { Plus } from 'lucide-react';
 import { ErrorState, Skeleton } from '../ui/States';
 import LeagueCard from './LeagueCard';
@@ -85,9 +86,23 @@ function LeagueCards({ leagues, loading, error, onRetry, activeLeagueId, uid, no
 }
 
 export default function Home(props) {
+  const { loading, error, leagues, onJoinOrCreate } = props;
+  // One home_view per visit to Home, once the league list has loaded (ids and counts only).
+  const viewed = useRef(false);
+  const ready = !loading && !error;
+  useEffect(() => {
+    if (!ready || viewed.current) return;
+    viewed.current = true;
+    track('home_view', { league_count: leagues.length });
+  }, [ready, leagues.length]);
+  const joinOrCreate = () => {
+    track('home_card_tap', { target: 'join_or_create' });
+    onJoinOrCreate();
+  };
+
   return (
     <div className="flex flex-col gap-6">
-      <LeagueCards {...props} />
+      <LeagueCards {...props} onJoinOrCreate={joinOrCreate} />
       <NewsSection />
     </div>
   );
