@@ -103,13 +103,17 @@ export default function PlayerCardModal({ player: initialPlayer, playerId, onClo
         }
 
         // 3. Resolve owner in active league
-        let owner = null;
+        // Keep what the caller passed (Players sends `status`: mine / rostered / available),
+        // so the Trade button still knows the owner after the reload.
+        let owner = initialPlayer?.owner || null;
         let scoringSettings = null;
+        let leagueUndroppable = false;
         if (activeLeagueId) {
           const leagueSnap = await getDoc(doc(db, 'fantasy_leagues', activeLeagueId));
           if (leagueSnap.exists()) {
             const leagueData = leagueSnap.data();
             scoringSettings = leagueData.scoringSettings;
+            leagueUndroppable = (leagueData.undroppable_players || []).includes(String(pId));
           }
 
           const teamsSnap = await getDocs(collection(db, `fantasy_leagues/${activeLeagueId}/teams`));
@@ -117,10 +121,13 @@ export default function PlayerCardModal({ player: initialPlayer, playerId, onClo
           const owningTeam = teamsList.find(t => (t.players || []).includes(String(pId)));
           if (owningTeam) {
             if (owningTeam.ownerId === currentUser?.uid) {
-              owner = { label: "Your Team", color: "text-indigo-600 bg-indigo-50 border-indigo-100" };
+              owner = { ...initialPlayer?.owner, status: 'mine', label: "Your Team", color: "text-indigo-600 bg-indigo-50 border-indigo-100" };
             } else {
-              owner = { label: owningTeam.teamName, color: "text-gray-500 bg-gray-50 border-gray-200" };
+              owner = { ...initialPlayer?.owner, status: 'rostered', label: owningTeam.teamName, color: "text-gray-500 bg-gray-50 border-gray-200" };
             }
+          } else {
+            // Not on any team in this league: Free Agent (the Status pill shows it when owner is null).
+            owner = null;
           }
         }
 
@@ -192,6 +199,7 @@ export default function PlayerCardModal({ player: initialPlayer, playerId, onClo
             teamCode,
             teamLogo,
             owner,
+            isUndroppable: !!(initialPlayer?.isUndroppable || leagueUndroppable),
             gp, g_w, a_otl, pm_ga, sog_sv, blk_so, hits,
             points
           });

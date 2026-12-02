@@ -18,6 +18,7 @@ import { initializeDraft, submitDraftPick, toggleAutoDraftStatus } from '../serv
 import { fetchDraftEligiblePlayers } from '../services/pwhlService';
 import PwhlTeamLabel from './PwhlTeamLabel';
 import { projectedPoints } from '../services/scoring';
+import { leagueMemberIds } from '../services/leagueStatus.js';
 
 export default function DraftRoom({ activeLeagueId, setCurrentTab }) {
   const { currentUser } = useAuth();
@@ -28,6 +29,9 @@ export default function DraftRoom({ activeLeagueId, setCurrentTab }) {
   const [teams, setTeams] = useState([]);
   const [draftState, setDraftState] = useState(null);
   const [loading, setLoading] = useState(true);
+  // A failed league/draft read stops the loading screen and shows a retry (DR-06).
+  const [loadError, setLoadError] = useState(false);
+  const [loadAttempt, setLoadAttempt] = useState(0);
 
   // PWHL Player Universe
   const [allPlayers, setAllPlayers] = useState([]);
@@ -172,21 +176,30 @@ export default function DraftRoom({ activeLeagueId, setCurrentTab }) {
           if (!draftSnap.exists()) {
             const now = getSimulatedDate().getTime();
             const startDate = data.draftDate ? new Date(data.draftDate).getTime() : 0;
-            if (!data.draftDate || now >= startDate) {
+            // Only the commissioner may create the draft (firestore.rules). Other managers
+            // wait in the lobby; the draft-state listener picks the draft up when it starts.
+            const isCommissioner = currentUser?.uid === data.ownerId;
+            if (isCommissioner && (!data.draftDate || now >= startDate)) {
               const dOrder = data.draftOrder || data.members || [];
               await initializeDraft(activeLeagueId, dOrder);
             } else {
               setLoading(false);
             }
           }
+        } else {
+          console.error(`Draft room: league ${activeLeagueId} not found.`);
+          setLoadError(true);
+          setLoading(false);
         }
       } catch (err) {
         console.error("Failed to load league details in draft room:", err);
+        setLoadError(true);
+        setLoading(false);
       }
     };
 
     getLeague();
-  }, [activeLeagueId, getSimulatedDate]);
+  }, [activeLeagueId, getSimulatedDate, loadAttempt, currentUser?.uid]);
 
   // 3. Listen to real-time draft state shifts
   useEffect(() => {
@@ -201,10 +214,14 @@ export default function DraftRoom({ activeLeagueId, setCurrentTab }) {
       } else {
         setDraftState(null);
       }
+    }, (err) => {
+      console.error("Draft state listener failed:", err);
+      setLoadError(true);
+      setLoading(false);
     });
 
     return () => unsubscribe();
-  }, [activeLeagueId]);
+  }, [activeLeagueId, loadAttempt]);
 
   // Lobby Countdown check & Auto-start when reaches 0
   useEffect(() => {
@@ -465,6 +482,24 @@ export default function DraftRoom({ activeLeagueId, setCurrentTab }) {
     }
   };
 
+  if (loadError) {
+    return (
+      <div className="min-h-[80vh] flex flex-col items-center justify-center gap-3 select-none">
+        <p className="text-sm font-semibold text-gray-700">Couldn't load the draft</p>
+        <button
+          onClick={() => {
+            setLoadError(false);
+            setLoading(true);
+            setLoadAttempt(n => n + 1);
+          }}
+          className="px-4 py-2 text-sm font-semibold text-white bg-indigo-600 hover:bg-indigo-500 rounded-xl active:scale-95 transition-all"
+        >
+          Retry
+        </button>
+      </div>
+    );
+  }
+
   if (loading || playersLoading) {
     return (
       <div className="min-h-[80vh] flex items-center justify-center select-none">
@@ -487,7 +522,11 @@ export default function DraftRoom({ activeLeagueId, setCurrentTab }) {
   // Compile visual stats maps
   const getTeamName = (uid) => {
     const t = teams.find(team => team.ownerId === uid);
-    return t ? t.teamName : `Owner (${uid.slice(0, 6)})`;
+    if (t?.teamName) return t.teamName;
+    // Never show a slice of a uid: fall back to the team's place in the draft order.
+    const order = draftState?.draftOrder || leagueData?.draftOrder || leagueMemberIds(leagueData);
+    const idx = order.indexOf(uid);
+    return idx >= 0 ? `Team ${idx + 1}` : 'Open slot';
   };
 
   // Resolve active stats for each player based on statViewMode
@@ -589,15 +628,14 @@ export default function DraftRoom({ activeLeagueId, setCurrentTab }) {
         <div className="w-full max-w-sm border border-gray-100 rounded-2xl p-4 bg-gray-50/50 space-y-2 text-left">
           <label className="text-[10px] font-black text-gray-400 uppercase tracking-widest block mb-2">Snake Draft Order</label>
           {(leagueData.draftOrder || leagueData.members || []).map((uid, idx) => {
-            const team = teams.find(t => t.ownerId === uid);
             return (
-              <div key={uid} className="flex items-center justify-between bg-white border border-gray-150 p-2 rounded-xl shadow-sm">
+              <div key={uid} className="flex items-center justify-between bg-white border border-gray-100 p-2 rounded-xl shadow-sm">
                 <div className="flex items-center gap-2.5">
                   <span className="w-5 h-5 rounded-md bg-indigo-50 border border-indigo-100 flex items-center justify-center text-[9px] font-black text-indigo-600">
                     {idx + 1}
                   </span>
                   <span className="text-xs font-black text-gray-800">
-                    {team ? team.teamName : `Owner (${uid.slice(0, 6)})`}
+                    {getTeamName(uid)}
                   </span>
                 </div>
                 <span className="text-[9px] font-bold text-gray-400 uppercase tracking-wider">
@@ -673,7 +711,7 @@ export default function DraftRoom({ activeLeagueId, setCurrentTab }) {
             <div className="overflow-x-auto">
               <table className="w-full border-collapse text-left text-xs font-semibold">
                 <thead>
-                  <tr className="border-b border-gray-150 text-[10px] uppercase font-black text-gray-400 tracking-widest">
+                  <tr className="border-b border-gray-100 text-[10px] uppercase font-black text-gray-400 tracking-widest">
                     <th className="py-4 px-4">Pick</th>
                     <th className="py-4 px-4">Round</th>
                     <th className="py-4 px-4">Fantasy Team</th>
@@ -692,7 +730,7 @@ export default function DraftRoom({ activeLeagueId, setCurrentTab }) {
                         <td className="py-3.5 px-4 text-gray-500">Round {pick.round}</td>
                         <td className="py-3.5 px-4 font-bold text-gray-800">{getTeamName(pick.userId)}</td>
                         <td className="py-3.5 px-4">
-                          <span className="font-black text-indigo-600 hover:underline cursor-pointer">{player.name || `Player ID (${pick.playerId})`}</span>
+                          <span className="font-black text-indigo-600 hover:underline cursor-pointer">{player.name || `Player ${pick.playerId}`}</span>
                         </td>
                         <td className="py-3.5 px-4">
                           <span className={`px-2 py-0.5 rounded text-[10px] font-black border ${player.pos === 'G' ? 'bg-amber-50 text-amber-600 border-amber-100' : player.pos === 'D' ? 'bg-emerald-50 text-emerald-600 border-emerald-100' : 'bg-indigo-50 text-indigo-600 border-indigo-100'}`}>
@@ -728,7 +766,7 @@ export default function DraftRoom({ activeLeagueId, setCurrentTab }) {
                       {teamPicks.map((pick, pIdx) => {
                         const player = allPlayers.find(p => p.id === pick.playerId) || {};
                         return (
-                          <div key={pIdx} className="flex justify-between items-center text-xs p-2 bg-gray-50 border border-gray-150 rounded-xl">
+                          <div key={pIdx} className="flex justify-between items-center text-xs p-2 bg-gray-50 border border-gray-100 rounded-xl">
                             <div className="flex items-center gap-2">
                               <span className="text-[9px] font-black text-indigo-600 bg-indigo-50 px-1.5 py-0.5 rounded border border-indigo-100">Pick {pick.pickNumber}</span>
                               <span className="font-black text-gray-800">{player.name}</span>
@@ -825,7 +863,6 @@ export default function DraftRoom({ activeLeagueId, setCurrentTab }) {
               <div className="space-y-2">
                 {draftOrder.map((uid, idx) => {
                   const isActivePicker = currentTeamId === uid;
-                  const team = teams.find(t => t.ownerId === uid);
                   const isUser = currentUser?.uid === uid;
                   
                   // Simple logic to show what player they drafted last
@@ -834,7 +871,7 @@ export default function DraftRoom({ activeLeagueId, setCurrentTab }) {
                   const lastPlayer = lastPick ? allPlayers.find(p => p.id === lastPick.playerId) : null;
 
                   return (
-                    <div key={uid} className={`flex items-center justify-between p-3.5 rounded-2xl transition-all border ${isActivePicker ? 'bg-gradient-to-tr from-indigo-50 to-violet-50 border-indigo-200 shadow-sm animate-pulse' : 'bg-gray-50 border-gray-150'}`}>
+                    <div key={uid} className={`flex items-center justify-between p-3.5 rounded-2xl transition-all border ${isActivePicker ? 'bg-gradient-to-tr from-indigo-50 to-violet-50 border-indigo-200 shadow-sm animate-pulse' : 'bg-gray-50 border-gray-100'}`}>
                       <div className="flex items-center gap-3 text-left">
                         <span className={`w-6 h-6 rounded-lg flex items-center justify-center text-[10px] font-black ${isActivePicker ? 'bg-indigo-600 text-white shadow-md shadow-indigo-600/10' : 'bg-white border border-gray-200 text-gray-500'}`}>
                           {idx + 1}
@@ -848,7 +885,7 @@ export default function DraftRoom({ activeLeagueId, setCurrentTab }) {
                               }}
                               className="text-xs font-black text-gray-800 hover:text-indigo-600 hover:underline transition-all text-left"
                             >
-                              {team ? team.teamName : `Owner (${uid.slice(0, 6)})`}
+                              {getTeamName(uid)}
                             </button>
                             {isUser && <span className="text-[8px] bg-indigo-100 text-indigo-700 px-1.5 py-0.5 rounded font-black uppercase tracking-wider">You</span>}
                             {draftState?.autoDraftUsers?.[uid] === true && <span className="text-[8px] bg-amber-100 text-amber-700 px-1.5 py-0.5 rounded font-black uppercase tracking-wider" title="Auto-Draft is ON">Auto</span>}
@@ -888,8 +925,7 @@ export default function DraftRoom({ activeLeagueId, setCurrentTab }) {
                   className="text-xs font-black text-gray-800 bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 max-w-[150px] cursor-pointer"
                 >
                   {(leagueData.draftOrder || leagueData.members || []).map(uid => {
-                    const t = teams.find(team => team.ownerId === uid);
-                    const name = t ? t.teamName : `Owner (${uid.slice(0,6)})`;
+                    const name = getTeamName(uid);
                     return <option key={uid} value={uid}>{uid === currentUser?.uid ? `${name} (You)` : name}</option>;
                   })}
                 </select>
@@ -945,7 +981,7 @@ export default function DraftRoom({ activeLeagueId, setCurrentTab }) {
                     }
 
                     return (
-                      <div key={sIdx} className="flex items-center justify-between bg-gray-50 border border-gray-150 p-3 rounded-2xl">
+                      <div key={sIdx} className="flex items-center justify-between bg-gray-50 border border-gray-100 p-3 rounded-2xl">
                         <div className="flex items-center gap-3">
                           <span className="w-8 h-8 rounded-lg bg-indigo-50 border border-indigo-100 flex items-center justify-center text-[10px] font-black text-indigo-600">
                             {slot.label}
@@ -1021,7 +1057,7 @@ export default function DraftRoom({ activeLeagueId, setCurrentTab }) {
             <div className="overflow-x-auto min-h-[40vh]">
               <table className="w-full border-collapse text-left text-xs font-semibold min-w-[1100px]">
                 <thead>
-                  <tr className="border-b border-gray-150 text-[10px] uppercase font-black text-gray-400 tracking-widest">
+                  <tr className="border-b border-gray-100 text-[10px] uppercase font-black text-gray-400 tracking-widest">
                     <th className="py-3 px-2 sticky left-0 bg-white z-10">#</th>
                     <th className="py-3 px-2 sticky left-8 bg-white z-10 min-w-[140px]">Name</th>
                     <th className="py-3 px-2">Pos</th>
@@ -1293,15 +1329,15 @@ export default function DraftRoom({ activeLeagueId, setCurrentTab }) {
               <div className="p-6 space-y-5">
                 {/* Bio Row */}
                 <div className="grid grid-cols-3 gap-3">
-                  <div className="bg-gray-50 border border-gray-150 rounded-xl p-3 text-center">
+                  <div className="bg-gray-50 border border-gray-100 rounded-xl p-3 text-center">
                     <span className="text-[9px] font-black text-gray-400 uppercase tracking-wider block">Shoots</span>
                     <span className="text-sm font-black text-gray-800 block mt-0.5">{p.shoots}</span>
                   </div>
-                  <div className="bg-gray-50 border border-gray-150 rounded-xl p-3 text-center">
+                  <div className="bg-gray-50 border border-gray-100 rounded-xl p-3 text-center">
                     <span className="text-[9px] font-black text-gray-400 uppercase tracking-wider block">Height</span>
                     <span className="text-sm font-black text-gray-800 block mt-0.5">{p.height}</span>
                   </div>
-                  <div className="bg-gray-50 border border-gray-150 rounded-xl p-3 text-center">
+                  <div className="bg-gray-50 border border-gray-100 rounded-xl p-3 text-center">
                     <span className="text-[9px] font-black text-gray-400 uppercase tracking-wider block">Rank</span>
                     <span className="text-sm font-black text-gray-800 block mt-0.5">{p.overallRank && p.overallRank !== 999 ? `#${p.overallRank}` : '-'}</span>
                   </div>

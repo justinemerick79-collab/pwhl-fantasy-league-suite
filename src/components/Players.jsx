@@ -12,6 +12,7 @@ import { fetchAggregatedStats } from '../services/statsEngine';
 import { submitAddDrop, submitWaiverClaim } from '../services/leagueService.js';
 import { normalizePosition } from '../services/pwhlService.js';
 import PwhlTeamLabel from './PwhlTeamLabel';
+import { isLeagueInSeason, isLeaguePreDraft } from '../services/leagueStatus.js';
 
 export default function Players({ activeLeagueId, onProposeTrade }) {
   const { currentUser } = useAuth();
@@ -93,9 +94,10 @@ export default function Players({ activeLeagueId, onProposeTrade }) {
     });
   }, [activeLeagueId]);
 
-  const fetchScoutingData = useCallback(async () => {
+  // `silent` refreshes in place (after an add or claim) without swapping the screen to the loading state.
+  const fetchScoutingData = useCallback(async ({ silent = false } = {}) => {
     if (!activeLeagueId || !currentUser || !resolvedSeasonId) return;
-    setLoading(true);
+    if (!silent) setLoading(true);
     try {
       // 1. Prepare fantasy league teams & rosters query
       const fetchLeagueTeams = getDocs(collection(db, `fantasy_leagues/${activeLeagueId}/teams`));
@@ -199,7 +201,6 @@ export default function Players({ activeLeagueId, onProposeTrade }) {
   }, [
     activeLeagueId, 
     currentUser, 
-    transactionLoading, 
     leagueSimState.isSimulation, 
     leagueSimState.simulatedDate, 
     simulationState.testModeActive, 
@@ -210,7 +211,7 @@ export default function Players({ activeLeagueId, onProposeTrade }) {
   ]);
 
   let isPreseason = true;
-  if (leagueData && leagueData.status !== 'pending' && leagueData.status !== 'drafting') {
+  if (isLeagueInSeason(leagueData)) {
     const validGames = gamesList.filter(g => g.date_played || g.date);
     validGames.sort((a, b) => new Date(a.date_played || a.date) - new Date(b.date_played || b.date));
     if (validGames.length > 0) {
@@ -270,11 +271,7 @@ export default function Players({ activeLeagueId, onProposeTrade }) {
     );
   }
 
-  const isPending = leagueData && (
-    leagueData.status === 'pending' || 
-    (leagueData.members && leagueData.members.length < leagueData.maxTeams) || 
-    !leagueData.draftDate
-  );
+  const isPending = isLeaguePreDraft(leagueData);
 
   // Map each player ID to its owner team document inside the league
   const getPlayerOwnerInfo = (playerId) => {
@@ -329,7 +326,7 @@ export default function Players({ activeLeagueId, onProposeTrade }) {
       }
       setSelectedScoutPlayer(null);
       setSelectedDropPlayer('');
-      fetchScoutingData();
+      fetchScoutingData({ silent: true });
     } catch (err) {
       console.error(err);
       alert(err.message || 'Transaction rejected.');
@@ -385,8 +382,8 @@ export default function Players({ activeLeagueId, onProposeTrade }) {
       statsObj = player.projections || {};
     } else if (effectiveStatViewMode === 'lastSeason') {
       const pIdStr = String(player.id);
-      const match = lastSeasonStats.find(s => String(s.player_id) === pIdStr);
-      statsObj = match || {};
+      const match = lastSeasonStats.find(s => s.playerId === pIdStr);
+      statsObj = match?.stats || {};
     } else {
       const pIdStr = String(player.id);
       if (player.pos === 'G') {
@@ -609,7 +606,7 @@ export default function Players({ activeLeagueId, onProposeTrade }) {
 
       {/* ── UNIFIED PLAYER GRID TABLE ── */}
       {sortedPlayers.length === 0 ? (
-        <div className="text-center py-20 text-xs text-slate-500 font-bold italic border border-dashed border-slate-300 rounded-2xl bg-white shadow-xs flex flex-col items-center justify-center gap-2">
+        <div className="text-center py-20 text-xs text-slate-500 font-bold italic border border-dashed border-slate-300 rounded-2xl bg-white shadow-sm flex flex-col items-center justify-center gap-2">
           <Search className="w-8 h-8 text-slate-400 mb-1" />
           <span>No athletes matching scouting criteria found.</span>
         </div>

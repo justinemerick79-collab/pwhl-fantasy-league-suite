@@ -10,6 +10,14 @@ import { useAuth } from '../contexts/AuthContext';
 import { 
   randomizeDraftOrder, submitTradeProposal, respondToTrade, cancelTradeProposal, cancelWaiverClaim, vetoTrade 
 } from '../services/leagueService.js';
+import { isLeaguePreDraft, leagueMemberIds } from '../services/leagueStatus.js';
+
+// 1 → "1st", 2 → "2nd", 11 → "11th", 21 → "21st".
+function ordinal(n) {
+  const mod100 = n % 100;
+  if (mod100 >= 11 && mod100 <= 13) return `${n}th`;
+  return `${n}${{ 1: 'st', 2: 'nd', 3: 'rd' }[n % 10] || 'th'}`;
+}
 
 export default function League({ activeLeagueId, initialTab, setActiveLeagueId }) {
   const { currentUser } = useAuth();
@@ -17,6 +25,7 @@ export default function League({ activeLeagueId, initialTab, setActiveLeagueId }
   const [teams, setTeams] = useState([]);
   const [playoffMatchups, setPlayoffMatchups] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
 
   // Transactions & Waivers states
   const [waiverClaims, setWaiverClaims] = useState([]);
@@ -30,6 +39,7 @@ export default function League({ activeLeagueId, initialTab, setActiveLeagueId }
   const [proposerDrops, setProposerDrops] = useState([]);
   const [acceptTradeTarget, setAcceptTradeTarget] = useState(null);
   const [receiverDrops, setReceiverDrops] = useState([]);
+  const [acceptSubmitting, setAcceptSubmitting] = useState(false);
 
   // Trade Settings states
   const [tradeReviewHours, setTradeReviewHours] = useState(48);
@@ -132,52 +142,55 @@ export default function League({ activeLeagueId, initialTab, setActiveLeagueId }
   const fetchLeagueDetails = useCallback(async () => {
     if (!activeLeagueId) return;
     setLoading(true);
+    setLoadError(false);
     try {
       const docRef = doc(db, 'fantasy_leagues', activeLeagueId);
       const snap = await getDoc(docRef);
-      if (snap.exists()) {
-        const data = snap.data();
-        setLeagueData(data);
-        setLeagueNameInput(data.name || '');
-        if (data.scheduleSettings) {
-          setMatchupWeeksInput(data.scheduleSettings.matchupDuration || 1);
-          setPlayoffTeamsInput(data.scheduleSettings.playoffTeams || 4);
-        }
-        if (data.tradeSettings) {
-          setTradeReviewHours(data.tradeSettings.tradeReviewHours ?? 48);
-          setEnableVetoes(data.tradeSettings.enableVetoes !== false);
-          setVetoThreshold(data.tradeSettings.vetoThreshold ?? 3);
-          setNotifyAcceptedTrades(data.tradeSettings.notifyAcceptedTrades !== false);
-        }
-        if (data.rosterSettings) {
-          const r = data.rosterSettings;
-          setForwardsStarters(r.forwards?.starters ?? 6);
-          setForwardsMax(r.forwards?.max ?? 10);
-          setDefenseStarters(r.defense?.starters ?? 4);
-          setDefenseMax(r.defense?.max ?? 8);
-          setGoaliesStarters(r.goalies?.starters ?? 1);
-          setGoaliesMax(r.goalies?.max ?? 3);
-          setBenchSize(r.bench ?? 4);
-        }
-        if (data.scoringSettings) {
-          const s = data.scoringSettings.skaters || {};
-          setSkaterGoals(s.goals ?? 2);
-          setSkaterAssists(s.assists ?? 1);
-          setSkaterPlusMinus(s.plusMinus ?? 0.5);
-          setSkaterPpp(s.ppp ?? 0.5);
-          setSkaterShp(s.shp ?? 0.5);
-          setSkaterSog(s.sog ?? 0.1);
-          setSkaterHits(s.hits ?? 0.1);
-          setSkaterBlocks(s.blocks ?? 0.5);
-          setSkaterDefensePoints(s.defensePoints ?? 0.5);
+      if (!snap.exists()) {
+        setLeagueData(null);
+        return;
+      }
+      const data = snap.data();
+      setLeagueData(data);
+      setLeagueNameInput(data.name || '');
+      if (data.scheduleSettings) {
+        setMatchupWeeksInput(data.scheduleSettings.matchupDuration || 1);
+        setPlayoffTeamsInput(data.scheduleSettings.playoffTeams || 4);
+      }
+      if (data.tradeSettings) {
+        setTradeReviewHours(data.tradeSettings.tradeReviewHours ?? 48);
+        setEnableVetoes(data.tradeSettings.enableVetoes !== false);
+        setVetoThreshold(data.tradeSettings.vetoThreshold ?? 3);
+        setNotifyAcceptedTrades(data.tradeSettings.notifyAcceptedTrades !== false);
+      }
+      if (data.rosterSettings) {
+        const r = data.rosterSettings;
+        setForwardsStarters(r.forwards?.starters ?? 6);
+        setForwardsMax(r.forwards?.max ?? 10);
+        setDefenseStarters(r.defense?.starters ?? 4);
+        setDefenseMax(r.defense?.max ?? 8);
+        setGoaliesStarters(r.goalies?.starters ?? 1);
+        setGoaliesMax(r.goalies?.max ?? 3);
+        setBenchSize(r.bench ?? 4);
+      }
+      if (data.scoringSettings) {
+        const s = data.scoringSettings.skaters || {};
+        setSkaterGoals(s.goals ?? 2);
+        setSkaterAssists(s.assists ?? 1);
+        setSkaterPlusMinus(s.plusMinus ?? 0.5);
+        setSkaterPpp(s.ppp ?? 0.5);
+        setSkaterShp(s.shp ?? 0.5);
+        setSkaterSog(s.sog ?? 0.1);
+        setSkaterHits(s.hits ?? 0.1);
+        setSkaterBlocks(s.blocks ?? 0.5);
+        setSkaterDefensePoints(s.defensePoints ?? 0.5);
 
-          const g = data.scoringSettings.goalies || {};
-          setGoalieWins(g.wins ?? 4);
-          setGoalieOtl(g.otl ?? 1);
-          setGoalieGa(g.ga ?? -2);
-          setGoalieSaves(g.saves ?? 0.2);
-          setGoalieShutouts(g.shutouts ?? 3);
-        }
+        const g = data.scoringSettings.goalies || {};
+        setGoalieWins(g.wins ?? 4);
+        setGoalieOtl(g.otl ?? 1);
+        setGoalieGa(g.ga ?? -2);
+        setGoalieSaves(g.saves ?? 0.2);
+        setGoalieShutouts(g.shutouts ?? 3);
       }
 
       const tSnap = await getDocs(collection(db, `fantasy_leagues/${activeLeagueId}/teams`));
@@ -218,6 +231,7 @@ export default function League({ activeLeagueId, initialTab, setActiveLeagueId }
       setPlayersMap(pMap);
     } catch (err) {
       console.error("Error fetching league details:", err);
+      setLoadError(true);
     } finally {
       setLoading(false);
     }
@@ -251,6 +265,20 @@ export default function League({ activeLeagueId, initialTab, setActiveLeagueId }
     );
   }
 
+  if (loadError) {
+    return (
+      <div className="min-h-[80vh] flex flex-col items-center justify-center px-6 text-center">
+        <h2 className="text-lg font-sports font-black text-gray-900 leading-tight">Couldn't load league</h2>
+        <button
+          onClick={fetchLeagueDetails}
+          className="mt-4 px-5 py-2 bg-indigo-600 text-white text-xs font-black uppercase tracking-wider rounded-xl hover:bg-indigo-500 shadow-sm cursor-pointer"
+        >
+          Retry
+        </button>
+      </div>
+    );
+  }
+
   if (!leagueData) {
     return (
       <div className="min-h-[80vh] flex flex-col items-center justify-center px-6 text-center">
@@ -270,13 +298,22 @@ export default function League({ activeLeagueId, initialTab, setActiveLeagueId }
   const rankedTeams = [...teams].sort((a, b) => winPct(b) - winPct(a) || (b.points || 0) - (a.points || 0));
   const isCommish = currentUser && leagueData && currentUser.uid === leagueData.ownerId;
   const isCommissioner = isCommish;
-  const isPending = leagueData && (
-    leagueData.status === 'pending' || 
-    (leagueData.members && leagueData.members.length < leagueData.maxTeams) || 
-    !leagueData.draftDate
-  );
-  const isFull = (leagueData.members || []).length >= (leagueData.maxTeams || 6);
+  const isPending = isLeaguePreDraft(leagueData);
+  // Draft scheduling is editable only before the draft starts (not while it runs).
+  const isDraftUnderway = leagueData.status === 'drafting';
+  const memberCount = leagueMemberIds(leagueData).length;
+  const isFull = memberCount >= (leagueData.maxTeams || 6);
   const isDraftScheduled = !!leagueData.draftDate;
+
+  // Players the receiving manager must drop to accept a trade (0 when the roster has room).
+  const requiredDropsFor = (trade) => {
+    if (!trade || !myTeam) return 0;
+    const rosterSettings = leagueData.rosterSettings || { bench: 4, forwards: { starters: 6 }, defense: { starters: 4 }, goalies: { starters: 1 } };
+    const maxRosterSize = (rosterSettings.bench ?? 4) + (rosterSettings.forwards?.starters ?? 6) + (rosterSettings.defense?.starters ?? 4) + (rosterSettings.goalies?.starters ?? 1);
+    const netGain = (trade.proposerSends || []).length - (trade.receiverSends || []).length;
+    const currentRoster = (myTeam.players || []).length;
+    return netGain > 0 ? Math.max(0, currentRoster + netGain - maxRosterSize) : 0;
+  };
 
   // Handle Roster/Settings edits save
   const handleSaveLeagueSettings = async (e) => {
@@ -345,7 +382,7 @@ export default function League({ activeLeagueId, initialTab, setActiveLeagueId }
 
   // Handle unscheduling the draft
   const handleUnscheduleDraft = async () => {
-    if (!isPending) {
+    if (!isPending || isDraftUnderway) {
       alert("Draft has already started or completed and cannot be unscheduled.");
       return;
     }
@@ -476,7 +513,7 @@ export default function League({ activeLeagueId, initialTab, setActiveLeagueId }
           <p className="text-xs text-slate-500 font-medium mt-1">{tabSub}</p>
         </div>
         <div>
-          <span className={`text-[10px] uppercase font-black tracking-widest px-2.5 py-1 rounded-lg border shadow-xs ${isPending ? 'bg-amber-50 border-amber-200 text-amber-700' : 'bg-emerald-50 border-emerald-200 text-emerald-700'}`}>
+          <span className={`text-[10px] uppercase font-black tracking-widest px-2.5 py-1 rounded-lg border shadow-sm ${isPending ? 'bg-amber-50 border-amber-200 text-amber-700' : 'bg-emerald-50 border-emerald-200 text-emerald-700'}`}>
             {leagueData.status}
           </span>
         </div>
@@ -491,7 +528,7 @@ export default function League({ activeLeagueId, initialTab, setActiveLeagueId }
             
             {/* Leaderboard panel (lg:col-span-7) */}
             <div className="lg:col-span-7 bg-white border border-slate-200/80 rounded-2xl overflow-hidden shadow-sm">
-              <div className="px-6 py-4.5 border-b border-slate-200 bg-slate-50 flex justify-between items-center">
+              <div className="px-6 py-4 border-b border-slate-200 bg-slate-50 flex justify-between items-center">
                 <h3 className="text-xs font-black uppercase tracking-wider text-slate-900 flex items-center gap-2">
                   <Trophy className="w-4 h-4 text-amber-500" /> Leaderboard Rankings
                 </h3>
@@ -573,7 +610,7 @@ export default function League({ activeLeagueId, initialTab, setActiveLeagueId }
               
               {/* 1. ROLLING WAIVER PRIORITY STANDINGS (lg:col-span-4) */}
               <div className="lg:col-span-4 bg-white border border-slate-200/80 rounded-2xl overflow-hidden shadow-sm">
-                <div className="px-6 py-4.5 border-b border-slate-200 bg-slate-50 flex justify-between items-center">
+                <div className="px-6 py-4 border-b border-slate-200 bg-slate-50 flex justify-between items-center">
                   <h3 className="text-xs font-black uppercase tracking-wider text-slate-900 flex items-center gap-2">
                     <Clock className="w-4 h-4 text-amber-500" /> Rolling Waiver Order
                   </h3>
@@ -603,7 +640,7 @@ export default function League({ activeLeagueId, initialTab, setActiveLeagueId }
                           <div className="flex items-center gap-3">
                             <span className={`w-6 h-6 rounded-lg flex items-center justify-center text-[10px] font-black ${
                               idx === 0 
-                                ? 'bg-amber-400 text-slate-900 shadow-xs' 
+                                ? 'bg-amber-400 text-slate-900 shadow-sm' 
                                 : 'bg-slate-200 text-slate-700'
                             }`}>
                               #{idx + 1}
@@ -611,7 +648,7 @@ export default function League({ activeLeagueId, initialTab, setActiveLeagueId }
                             <div>
                               <span className="text-xs font-black text-slate-900 block">{team.teamName}</span>
                               <span className="text-[9px] text-slate-500 font-medium block">
-                                {idx === 0 ? 'Highest Priority (#1 Waiver Claim)' : `${idx + 1}${idx === 1 ? 'nd' : idx === 2 ? 'rd' : 'th'} in Order`}
+                                {idx === 0 ? 'Highest Priority (#1 Waiver Claim)' : `${ordinal(idx + 1)} in Order`}
                               </span>
                             </div>
                           </div>
@@ -627,7 +664,7 @@ export default function League({ activeLeagueId, initialTab, setActiveLeagueId }
 
               {/* 2. MY ACTIVE PENDING WAIVER CLAIMS (lg:col-span-4) */}
               <div className="lg:col-span-4 bg-white border border-slate-200/80 rounded-2xl overflow-hidden shadow-sm">
-                <div className="px-6 py-4.5 border-b border-slate-200 bg-slate-50 flex justify-between items-center">
+                <div className="px-6 py-4 border-b border-slate-200 bg-slate-50 flex justify-between items-center">
                   <h3 className="text-xs font-black uppercase tracking-wider text-slate-900 flex items-center gap-2">
                     <Zap className="w-4 h-4 text-indigo-600" /> My Pending Claims
                   </h3>
@@ -652,7 +689,7 @@ export default function League({ activeLeagueId, initialTab, setActiveLeagueId }
                       const dropP = claim.dropPlayerId ? (playersMap[claim.dropPlayerId] || { name: claim.dropPlayerId }) : null;
 
                       return (
-                        <div key={claim.id} className="p-4 bg-slate-50 border border-slate-200 rounded-xl relative shadow-xs">
+                        <div key={claim.id} className="p-4 bg-slate-50 border border-slate-200 rounded-xl relative shadow-sm">
                           <div className="flex items-center justify-between">
                             <span className="text-[9px] font-black uppercase text-amber-700 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-lg">
                               WAIVER CLAIM
@@ -660,8 +697,13 @@ export default function League({ activeLeagueId, initialTab, setActiveLeagueId }
                             <button 
                               onClick={async () => {
                                 if (window.confirm(`Cancel waiver claim for ${addP.name}?`)) {
-                                  await cancelWaiverClaim(activeLeagueId, myTeam.id, currentUser.uid, claim.playerId);
-                                  fetchLeagueDetails();
+                                  try {
+                                    await cancelWaiverClaim(activeLeagueId, myTeam.id, currentUser.uid, claim.playerId);
+                                    fetchLeagueDetails();
+                                  } catch (err) {
+                                    console.error(err);
+                                    alert("Couldn't cancel. Try again.");
+                                  }
                                 }
                               }}
                               className="text-[9px] font-black uppercase text-rose-600 hover:text-rose-700 bg-rose-50 hover:bg-rose-100 px-2 py-0.5 rounded-lg border border-rose-200 transition-all cursor-pointer"
@@ -691,7 +733,7 @@ export default function League({ activeLeagueId, initialTab, setActiveLeagueId }
 
               {/* 3. TRADE CENTRAL HUB (lg:col-span-4) */}
               <div className="lg:col-span-4 bg-white border border-slate-200/80 rounded-2xl overflow-hidden shadow-sm">
-                <div className="px-6 py-4.5 border-b border-slate-200 bg-slate-50 flex justify-between items-center">
+                <div className="px-6 py-4 border-b border-slate-200 bg-slate-50 flex justify-between items-center">
                   <h3 className="text-xs font-black uppercase tracking-wider text-slate-900 flex items-center gap-2">
                     <ArrowRightLeft className="w-4 h-4 text-emerald-600" /> Trade Central
                   </h3>
@@ -714,7 +756,7 @@ export default function League({ activeLeagueId, initialTab, setActiveLeagueId }
                         const receivesNames = trade.receiverSends.map(id => playersMap[id]?.name || id).join(', ');
 
                         return (
-                          <div key={trade.id} className="p-4 bg-slate-50 border border-slate-200 rounded-xl mb-3 shadow-xs">
+                          <div key={trade.id} className="p-4 bg-slate-50 border border-slate-200 rounded-xl mb-3 shadow-sm">
                             <div className="flex items-center justify-between text-xs font-black text-slate-900 mb-2">
                               <span>Offer from {proposerTeam?.teamName || 'Rival Team'}</span>
                             </div>
@@ -726,12 +768,7 @@ export default function League({ activeLeagueId, initialTab, setActiveLeagueId }
                               <button 
                                 onClick={async () => {
                                   // Check if accepting causes net extra players on full roster
-                                  const rosterSettings = leagueData?.rosterSettings || { bench: 4, forwards: { starters: 6 }, defense: { starters: 4 }, goalies: { starters: 1 } };
-                                  const maxRosterSize = (rosterSettings.bench ?? 4) + (rosterSettings.forwards?.starters ?? 6) + (rosterSettings.defense?.starters ?? 4) + (rosterSettings.goalies?.starters ?? 1);
-                                  const netGain = trade.proposerSends.length - trade.receiverSends.length;
-                                  const currentRoster = (myTeam.players || []).length;
-                                  
-                                  if (netGain > 0 && (currentRoster + netGain) > maxRosterSize) {
+                                  if (requiredDropsFor(trade) > 0) {
                                     setAcceptTradeTarget(trade);
                                     setReceiverDrops([]);
                                   } else {
@@ -744,7 +781,7 @@ export default function League({ activeLeagueId, initialTab, setActiveLeagueId }
                                     }
                                   }
                                 }}
-                                className="flex-1 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-[9px] font-black uppercase text-white rounded-lg cursor-pointer shadow-xs"
+                                className="flex-1 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-[9px] font-black uppercase text-white rounded-lg cursor-pointer shadow-sm"
                               >
                                 Accept
                               </button>
@@ -792,7 +829,7 @@ export default function League({ activeLeagueId, initialTab, setActiveLeagueId }
                         const hasVetoed = (trade.vetoes || []).includes(currentUser.uid);
 
                         return (
-                          <div key={trade.id} className="p-4 bg-slate-50 border border-amber-200 rounded-xl mb-3 shadow-xs">
+                          <div key={trade.id} className="p-4 bg-slate-50 border border-amber-200 rounded-xl mb-3 shadow-sm">
                             <div className="flex items-center justify-between text-xs font-black text-slate-900 mb-1.5">
                               <span>{proposerTeam?.teamName || 'Team A'} ⇄ {receiverTeam?.teamName || 'Team B'}</span>
                               <span className="text-[9px] font-bold text-amber-700 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-lg">
@@ -859,7 +896,7 @@ export default function League({ activeLeagueId, initialTab, setActiveLeagueId }
                         const receivesNames = trade.receiverSends.map(id => playersMap[id]?.name || id).join(', ');
 
                         return (
-                          <div key={trade.id} className="p-4 bg-slate-50 border border-slate-200 rounded-xl mb-3 shadow-xs">
+                          <div key={trade.id} className="p-4 bg-slate-50 border border-slate-200 rounded-xl mb-3 shadow-sm">
                             <div className="flex items-center justify-between text-xs font-black text-slate-900 mb-2">
                               <span>Sent to {receiverTeam?.teamName || 'Rival Team'}</span>
                               <button 
@@ -902,7 +939,7 @@ export default function League({ activeLeagueId, initialTab, setActiveLeagueId }
             {myTeam && (
               <form onSubmit={handleUpdateTeamProfile} className="lg:col-span-7 bg-white border border-slate-200/80 p-6 rounded-2xl shadow-sm space-y-5">
                 <div className="flex items-center gap-3 border-b border-slate-200 pb-4">
-                  <div className="w-12 h-12 rounded-xl bg-indigo-50 border border-indigo-200 flex items-center justify-center text-lg font-black text-indigo-700 shadow-xs">
+                  <div className="w-12 h-12 rounded-xl bg-indigo-50 border border-indigo-200 flex items-center justify-center text-lg font-black text-indigo-700 shadow-sm">
                     {teamNameInput ? teamNameInput.slice(0, 2).toUpperCase() : 'TM'}
                   </div>
                   <div>
@@ -1032,9 +1069,9 @@ export default function League({ activeLeagueId, initialTab, setActiveLeagueId }
                       onChange={e => setPlayoffTeamsInput(e.target.value)}
                       className="w-full bg-gray-50 border border-gray-200 rounded-2xl px-4 py-3 text-xs text-gray-700 font-bold focus:outline-none focus:border-indigo-500 shadow-sm disabled:opacity-60"
                     >
-                      <option value={4}>4 Teams Playoff</option>
-                      <option value={6}>6 Teams Playoff</option>
-                      <option value={8}>8 Teams Playoff</option>
+                      {[4, 6, 8].filter(n => n <= (leagueData.maxTeams || 8)).map(n => (
+                        <option key={n} value={n}>{n} Teams Playoff</option>
+                      ))}
                     </select>
                   </div>
                 </div>
@@ -1132,7 +1169,7 @@ export default function League({ activeLeagueId, initialTab, setActiveLeagueId }
 
                 {/* Skater Scoring Settings Grid */}
                 <div className="border-t border-gray-100 pt-5">
-                  <h4 className="text-[10px] font-black uppercase text-indigo-600 bg-indigo-50 border border-indigo-100 px-3 py-1.5 rounded-lg inline-block mb-4 tracking-widest shadow-xs">⛸️ Skater Scoring Rules</h4>
+                  <h4 className="text-[10px] font-black uppercase text-indigo-600 bg-indigo-50 border border-indigo-100 px-3 py-1.5 rounded-lg inline-block mb-4 tracking-widest shadow-sm">⛸️ Skater Scoring Rules</h4>
                   <div className="grid grid-cols-2 sm:grid-cols-3 gap-4">
                     {[
                       { label: "Goals (G)", val: skaterGoals, set: setSkaterGoals },
@@ -1162,7 +1199,7 @@ export default function League({ activeLeagueId, initialTab, setActiveLeagueId }
 
                 {/* Goalie Scoring Settings Grid */}
                 <div className="border-t border-gray-100 pt-5">
-                  <h4 className="text-[10px] font-black uppercase text-purple-600 bg-purple-50 border border-purple-100 px-3 py-1.5 rounded-lg inline-block mb-4 tracking-widest shadow-xs">[Goalie] Goalie Scoring Rules</h4>
+                  <h4 className="text-[10px] font-black uppercase text-purple-600 bg-purple-50 border border-purple-100 px-3 py-1.5 rounded-lg inline-block mb-4 tracking-widest shadow-sm">Goalie scoring</h4>
                   <div className="grid grid-cols-2 sm:grid-cols-3 gap-4">
                     {[
                       { label: "Wins (W)", val: goalieWins, set: setGoalieWins },
@@ -1188,7 +1225,7 @@ export default function League({ activeLeagueId, initialTab, setActiveLeagueId }
 
                 {/* Trade Review & Veto Rules */}
                 <div className="border-t border-gray-100 pt-5 space-y-3">
-                  <h4 className="text-[10px] font-black uppercase text-indigo-600 bg-indigo-50 border border-indigo-100 px-3 py-1.5 rounded-lg inline-block mb-2 tracking-widest shadow-xs">
+                  <h4 className="text-[10px] font-black uppercase text-indigo-600 bg-indigo-50 border border-indigo-100 px-3 py-1.5 rounded-lg inline-block mb-2 tracking-widest shadow-sm">
                     🔄 Trade Review & Veto Rules
                   </h4>
                   
@@ -1263,7 +1300,7 @@ export default function League({ activeLeagueId, initialTab, setActiveLeagueId }
               </form>
 
               {/* Draft Event Scheduler */}
-              {isPending && (
+              {isPending && !isDraftUnderway && (
                 <div>
                   {!isDraftScheduled ? (
                     <form onSubmit={handleActivateLeague} className="bg-white border border-indigo-200 p-6 rounded-[32px] shadow-sm space-y-4">
@@ -1333,10 +1370,10 @@ export default function League({ activeLeagueId, initialTab, setActiveLeagueId }
                 </p>
 
                 <div className="space-y-2">
-                  {(leagueData.draftOrder || leagueData.members || []).map((uid, idx) => {
+                  {(leagueData.draftOrder || leagueMemberIds(leagueData)).map((uid, idx) => {
                     const team = teams.find(t => t.ownerId === uid);
                     return (
-                      <div key={uid} className="flex items-center justify-between bg-gray-50 border border-gray-150 p-3 rounded-2xl">
+                      <div key={uid} className="flex items-center justify-between bg-gray-50 border border-gray-200 p-3 rounded-2xl">
                         <div className="flex items-center gap-3 text-left">
                           <span className="w-6 h-6 rounded-lg bg-indigo-50 border border-indigo-100 flex items-center justify-center text-[10px] font-black text-indigo-600">
                             {idx + 1}
@@ -1365,7 +1402,7 @@ export default function League({ activeLeagueId, initialTab, setActiveLeagueId }
               </div>
 
               {/* Locked Draft Banner */}
-              {!isPending && (
+              {(!isPending || isDraftUnderway) && (
                 <div className="bg-emerald-50 border border-emerald-100 p-5 rounded-[32px] text-center shadow-sm space-y-2">
                   <div className="w-10 h-10 bg-white border border-emerald-200 rounded-xl flex items-center justify-center text-lg mx-auto text-emerald-600">
                     🔒
@@ -1445,7 +1482,7 @@ export default function League({ activeLeagueId, initialTab, setActiveLeagueId }
                   <h4 className="text-xs font-black uppercase tracking-wider text-gray-800">Recruitment In Progress</h4>
                   <p className="text-[10px] text-gray-400 font-semibold mt-2.5 max-w-[240px] mx-auto leading-relaxed">
                     Draft scheduling is locked until all spots are filled. Share the recruitment code above.
-                    (Currently {leagueData.members.length} of {leagueData.maxTeams} joined).
+                    (Currently {memberCount} of {leagueData.maxTeams} joined).
                   </p>
                 </div>
               )}
@@ -1663,6 +1700,8 @@ export default function League({ activeLeagueId, initialTab, setActiveLeagueId }
               </button>
               <button
                 onClick={async () => {
+                  if (acceptSubmitting) return;
+                  setAcceptSubmitting(true);
                   try {
                     await respondToTrade(activeLeagueId, acceptTradeTarget.id, currentUser.uid, 'accept', receiverDrops);
                     alert("Trade Accepted with designated drop players!");
@@ -1671,10 +1710,12 @@ export default function League({ activeLeagueId, initialTab, setActiveLeagueId }
                     fetchLeagueDetails();
                   } catch (err) {
                     alert(err.message);
+                  } finally {
+                    setAcceptSubmitting(false);
                   }
                 }}
-                disabled={tradeSubmitting}
-                className="px-5 py-2 bg-indigo-600 text-white text-xs font-black uppercase tracking-wider rounded-xl hover:bg-indigo-500 shadow-sm"
+                disabled={acceptSubmitting || receiverDrops.length < requiredDropsFor(acceptTradeTarget)}
+                className="px-5 py-2 bg-indigo-600 text-white text-xs font-black uppercase tracking-wider rounded-xl hover:bg-indigo-500 shadow-sm disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 Confirm Acceptance
               </button>

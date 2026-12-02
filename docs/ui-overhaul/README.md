@@ -76,26 +76,26 @@ Every package: follow the skill, paste its PR checklist, check at 375 px in the 
 
 Found during the audit. These give managers wrong information or break flows, whatever the styling.
 
-- [ ] **MU-01** Matchup shows **any other team** as your opponent when you have no matchup (bye, eliminated, pre-season). Confirmed in code.
+- [x] **MU-01** Matchup shows **any other team** as your opponent when you have no matchup (bye, eliminated, pre-season). Confirmed in code.
 - [x] **MU-02 / MU-03** "Proj Weekly" (`score × 1.15`) and "Win Probability" (a share of points) were invented numbers. **Removed** (CEO, 2026-12-01).
-- [ ] **MU-04** Week title uses `currentWeek`, not the week being viewed.
-- [ ] **MU-05** Result modal pairs last week's score with this week's opponent.
-- [ ] **MU-06** Waiting-for-teams card crashes on leagues with only legacy `userIds`.
-- [ ] **MU-34 / RO-13** Missing week map falls back to 2024 dates (CLAUDE.md: week boundaries are data — never default).
-- [ ] **MU-38** Live badge shows today's status on other days.
-- [ ] **PC-03** Player card's Trade button never appears (`owner.status` dropped on load).
-- [ ] **PL-01** Players "Last season" view shows 0 for everyone (looks up `player_id`; stored as `playerId`). Confirmed.
-- [ ] **PL-02** Each add/claim unmounts the whole Players screen mid-save (`transactionLoading` in effect deps). Confirmed.
-- [ ] **PL-03 / RO-12** "Pending" derived from missing `draftDate` can lock adds after a completed draft.
-- [ ] **RO-06** Roster blanks out on every live update (every few minutes during games).
-- [ ] **DR-06** Draft room load failure = endless "Connecting…" screen.
-- [ ] **SH-31 / LG-08** League load errors show "Get Started" / "League Not Found" instead of an error.
-- [ ] **LG-14** Accept-with-drops can be submitted twice (its disabled flag is never set). Confirmed.
-- [ ] **LG-15** Cancel-claim has no error handling.
-- [ ] **LG-26** Playoff-teams select offers 8 in a 4-team league.
-- [ ] **LG-05** LM Toolset shows the placeholder heading "[Goalie] Goalie Scoring Rules".
-- [ ] **SH-01, MU-26, LG-22, RO-05** Non-existent Tailwind classes (`p-6.5`, `py-4.5`, `text-gray-505`, `border-gray-150`): the sign-in card has no padding. Confirmed.
-- [ ] **DH-01 / DH-02** Data Hub team filter likely empties tables; week count always "Auto-Generated" (admin).
+- [x] **MU-04** Week title uses `currentWeek`, not the week being viewed.
+- [x] **MU-05** Result modal pairs last week's score with this week's opponent.
+- [x] **MU-06** Waiting-for-teams card crashes on leagues with only legacy `userIds`.
+- [x] **MU-34 / RO-13** Missing week map falls back to 2024 dates (CLAUDE.md: week boundaries are data — never default).
+- [x] **MU-38** Live badge shows today's status on other days.
+- [x] **PC-03** Player card's Trade button never appears (`owner.status` dropped on load).
+- [x] **PL-01** Players "Last season" view shows 0 for everyone (looks up `player_id`; stored as `playerId`). Confirmed.
+- [x] **PL-02** Each add/claim unmounts the whole Players screen mid-save (`transactionLoading` in effect deps). Confirmed.
+- [x] **PL-03 / RO-12** "Pending" derived from missing `draftDate` can lock adds after a completed draft.
+- [x] **RO-06** Roster blanks out on every live update (every few minutes during games).
+- [x] **DR-06** Draft room load failure = endless "Connecting…" screen.
+- [x] **SH-31 / LG-08** League load errors show "Get Started" / "League Not Found" instead of an error.
+- [x] **LG-14** Accept-with-drops can be submitted twice (its disabled flag is never set). Confirmed.
+- [x] **LG-15** Cancel-claim has no error handling.
+- [x] **LG-26** Playoff-teams select offers 8 in a 4-team league.
+- [x] **LG-05** LM Toolset shows the placeholder heading "[Goalie] Goalie Scoring Rules".
+- [x] **SH-01, MU-26, LG-22, RO-05** Non-existent Tailwind classes (`p-6.5`, `py-4.5`, `text-gray-505`, `border-gray-150`): the sign-in card has no padding. Confirmed.
+- [x] **DH-01 / DH-02** Data Hub team filter likely empties tables; week count always "Auto-Generated" (admin).
 - [ ] For tech-lead (not UI): League reads **all** `pwhl_players` each load (LG-07); Delete league leaves subcollections (LG-28); "Email all managers" toggle has no sender (LG-27); player card recomputes scoring by hand (PC-12).
 
 ### 1 · Foundation (S, one PR) — [#73](https://github.com/justinemerick79-collab/pwhl-fantasy-league-suite/issues/73)
