@@ -99,6 +99,21 @@ export async function deleteLeague(leagueId) {
   return callServer('deleteLeague', { leagueId });
 }
 
+/** League manager: 4–12 team slots, before the draft is scheduled (functions/leagueManager.js). */
+export async function setLeagueTeamCount(leagueId, maxTeams) {
+  return callServer('setLeagueTeamCount', { leagueId, maxTeams });
+}
+
+/** League manager: removes a team and its manager from the league, before the draft is scheduled. */
+export async function removeLeagueTeam(leagueId, teamId) {
+  return callServer('removeLeagueTeam', { leagueId, teamId });
+}
+
+/** League manager: 0 (no playoffs) or 2 … min(8, team slots), until the draft is done. */
+export async function setPlayoffTeams(leagueId, playoffTeams) {
+  return callServer('setPlayoffTeams', { leagueId, playoffTeams });
+}
+
 /**
  * Reassigns the ownership of a team to a new user securely via transaction.
  * 

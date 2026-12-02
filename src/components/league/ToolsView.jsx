@@ -1,5 +1,5 @@
-import { Lock, Shuffle } from 'lucide-react';
-import { Button } from '../ui/Button';
+import { Lock, Minus, Plus, Shuffle, UserMinus } from 'lucide-react';
+import { Button, IconButton } from '../ui/Button';
 import { TextField } from '../ui/Form';
 import { InlineError } from '../ui/States';
 import { TeamAvatar } from '../ui/TeamAvatar';
@@ -7,6 +7,8 @@ import { inputClass } from '../ui/styles';
 import { leagueMemberIds } from '../../services/leagueStatus.js';
 import { CARD, SECTION_TITLE, formatDateTime } from './leagueFormat';
 import InviteCard from './InviteCard';
+import PlayoffSettingsCard from './PlayoffSettingsCard';
+import { MAX_LEAGUE_TEAMS, MIN_LEAGUE_TEAMS } from '../../services/playoffBracket';
 
 // League → Tools (commissioner only). Ordered by stage (LG-02): while the league fills, the invite code
 // and teams come first; when full, the draft time; the rules form comes after. Display only: every
@@ -20,22 +22,67 @@ function CommissionerChip() {
   );
 }
 
-function TeamsCard({ teams, leagueData }) {
-  const open = Math.max(0, (leagueData.maxTeams || 0) - teams.length);
+const STEP_BUTTON = 'border border-[var(--border-primary)] bg-white disabled:opacity-40 disabled:cursor-default disabled:hover:bg-white';
+
+// Team slots (4–12) and removing a team: only before the draft is scheduled (functions/leagueManager.js).
+// `lockText` says why editing is off; null = editable.
+function TeamsCard({ teams, leagueData, lockText, saving, onChangeCount, onRemoveTeam }) {
+  const maxTeams = leagueData.maxTeams || 0;
+  const open = Math.max(0, maxTeams - teams.length);
+  const commissionerId = leagueData.commissionerId || leagueData.ownerId;
+  const editable = !lockText && Boolean(onChangeCount);
+  const minSlots = Math.max(MIN_LEAGUE_TEAMS, teams.length);
   return (
     <section className={CARD}>
       <div className="flex items-center justify-between gap-3 px-4 pt-4 pb-2">
         <h2 className={SECTION_TITLE}>Teams</h2>
-        <span className="text-sm tabular-nums text-slate-600">{teams.length} of {leagueData.maxTeams} teams</span>
+        <span className="text-sm tabular-nums text-slate-600">{teams.length} of {maxTeams} teams</span>
       </div>
+      <div className="flex items-center gap-3 px-4 pb-3">
+        <span className="flex-1 text-sm font-medium text-[var(--text-primary)]">Team slots</span>
+        <IconButton
+          label="Remove a team slot"
+          className={STEP_BUTTON}
+          disabled={!editable || saving || maxTeams <= minSlots}
+          onClick={() => onChangeCount(maxTeams - 1)}
+        >
+          <Minus className="w-4 h-4" aria-hidden="true" />
+        </IconButton>
+        <span className="w-6 text-center text-base font-semibold tabular-nums" aria-live="polite">{maxTeams}</span>
+        <IconButton
+          label="Add a team slot"
+          className={STEP_BUTTON}
+          disabled={!editable || saving || maxTeams >= MAX_LEAGUE_TEAMS}
+          onClick={() => onChangeCount(maxTeams + 1)}
+        >
+          <Plus className="w-4 h-4" aria-hidden="true" />
+        </IconButton>
+      </div>
+      <p className="px-4 pb-3 -mt-1 text-xs text-[var(--text-secondary)]">
+        {lockText || `${MIN_LEAGUE_TEAMS} to ${MAX_LEAGUE_TEAMS} teams.${teams.length > MIN_LEAGUE_TEAMS
+          ? ` Remove a team to go below ${teams.length}.` : ''}`}
+      </p>
       <ul>
-        {teams.map(team => (
-          <li key={team.id} className="flex items-center gap-3 min-h-[52px] px-4 border-t border-[var(--border-subtle)]">
-            <TeamAvatar name={team.teamName} logo={team.logo} size="sm" />
-            <span className="flex-1 min-w-0 truncate text-sm font-semibold text-[var(--text-primary)]">{team.teamName || 'Team'}</span>
-            {team.ownerId === leagueData.ownerId && <CommissionerChip />}
-          </li>
-        ))}
+        {teams.map(team => {
+          const isCommissioner = team.ownerId === commissionerId;
+          return (
+            <li key={team.id} className="flex items-center gap-3 min-h-[52px] px-4 border-t border-[var(--border-subtle)]">
+              <TeamAvatar name={team.teamName} logo={team.logo} size="sm" />
+              <span className="flex-1 min-w-0 truncate text-sm font-semibold text-[var(--text-primary)]">{team.teamName || 'Team'}</span>
+              {isCommissioner && <CommissionerChip />}
+              {editable && !isCommissioner && (
+                <IconButton
+                  label={`Remove ${team.teamName || 'team'}`}
+                  className="-mr-2 text-red-600 hover:bg-red-50 hover:text-red-700 disabled:opacity-40"
+                  disabled={saving}
+                  onClick={() => onRemoveTeam(team)}
+                >
+                  <UserMinus className="w-5 h-5" aria-hidden="true" />
+                </IconButton>
+              )}
+            </li>
+          );
+        })}
         {Array.from({ length: open }).map((_, i) => (
           <li key={`open-${i}`} className="flex items-center gap-3 min-h-[52px] px-4 border-t border-[var(--border-subtle)]">
             <span className="w-8 h-8 shrink-0 rounded-full border border-dashed border-slate-300" aria-hidden="true" />
@@ -173,13 +220,42 @@ export default function ToolsView({
   inviteCopied,
   onCopyInvite,
   onDeleteLeague,
+  teamsSaving,
+  onChangeTeamCount,
+  onRemoveTeam,
+  playoffSaving,
+  onSavePlayoffTeams,
   rulesForm,
 }) {
   const filling = isPending && !isFull;
   const canSchedule = isPending && !isDraftUnderway;
 
   const invite = <InviteCard key="invite" inviteCode={leagueData.inviteCode} copied={inviteCopied} onCopy={onCopyInvite} />;
-  const teamsCard = <TeamsCard key="teams" teams={teams} leagueData={leagueData} />;
+  // Teams can change until the draft is scheduled; playoffs until the draft is done (functions/leagueManager.js).
+  const teamsLockText = !isPending || isDraftUnderway ? 'Teams are locked once the draft starts.'
+    : isDraftScheduled ? 'Unschedule the draft to change teams.' : null;
+  const teamsCard = (
+    <TeamsCard
+      key="teams"
+      teams={teams}
+      leagueData={leagueData}
+      lockText={teamsLockText}
+      saving={teamsSaving}
+      onChangeCount={onChangeTeamCount}
+      onRemoveTeam={onRemoveTeam}
+    />
+  );
+  const savedPlayoffTeams = Math.min(leagueData.scheduleSettings?.playoffTeams ?? 4, 8);
+  const playoffsCard = (
+    <PlayoffSettingsCard
+      key={`playoffs-${savedPlayoffTeams}-${leagueData.maxTeams}`}
+      maxTeams={leagueData.maxTeams}
+      savedTeams={savedPlayoffTeams}
+      locked={!isPending}
+      saving={playoffSaving}
+      onSave={onSavePlayoffTeams}
+    />
+  );
   const draftTime = canSchedule && (isDraftScheduled
     ? <DraftScheduledCard key="draft" draftDate={leagueData.draftDate} onUnschedule={onUnschedule} />
     : (
@@ -232,6 +308,7 @@ export default function ToolsView({
         {later}
       </div>
       <div className="lg:col-span-7 flex flex-col gap-6">
+        {playoffsCard}
         {rulesForm}
         <section className={`${CARD} p-4`}>
           <button

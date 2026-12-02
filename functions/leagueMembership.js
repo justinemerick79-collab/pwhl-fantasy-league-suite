@@ -64,8 +64,8 @@ async function resolveCreateSeasonId(db, requested) {
  */
 async function createLeagueForUser(db, uid, data = {}) {
   const maxTeams = parseInt(data.maxTeams, 10);
-  if (!(maxTeams >= 4 && maxTeams <= 10)) {
-    throw new HttpsError("invalid-argument", "A league must have between 4 and 10 teams.");
+  if (!(maxTeams >= 4 && maxTeams <= 12)) {
+    throw new HttpsError("invalid-argument", "A league must have between 4 and 12 teams.");
   }
   const name = cleanName(data.name, "My PWHL League");
   const teamName = cleanName(data.teamName, "My Team");
@@ -145,7 +145,9 @@ async function joinLeagueForUser(db, uid, data = {}) {
     tx.update(leagueRef, {
       members: updatedMembers,
       userIds: updatedMembers,
-      waiverOrder: [...(league.waiverOrder || []), teamRef.id]
+      waiverOrder: [...(league.waiverOrder || []), teamRef.id],
+      // A draft order shuffled before the league filled must still list every member.
+      ...(Array.isArray(league.draftOrder) ? { draftOrder: [...league.draftOrder, uid] } : {}),
     });
     tx.set(teamRef, {
       ownerId: uid,

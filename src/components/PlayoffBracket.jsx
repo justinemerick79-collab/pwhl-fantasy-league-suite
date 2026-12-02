@@ -19,6 +19,7 @@ const roundLabel = (round, totalRounds) => {
 
 // Server reason codes (functions/playoffs.js) in short words.
 const NO_PLAYOFF_REASON = {
+  off: '',
   'fewer than 2 playoff teams': 'Not enough teams',
   'not enough playoff weeks': 'Not enough weeks',
 };
@@ -42,13 +43,15 @@ export default function PlayoffBracket({ leagueData, teams, rankedTeams, playoff
   const playoffs = leagueData?.playoffs;
   const playoffWeeks = leagueData?.schedule?.playoffWeeks || [];
   const nameOf = (id) => teams.find(t => t.id === id)?.teamName || 'Team';
-  const playoffTeams = Math.min(Number(leagueData?.scheduleSettings?.playoffTeams) || 0, teams.length);
+  const playoffTeams = Math.min(Number(leagueData?.scheduleSettings?.playoffTeams ?? 4) || 0, teams.length, 8);
   const mineRow = (id) => Boolean(myTeamId && id === myTeamId);
 
   let body;
   if (playoffs?.status === 'none') {
     const reason = NO_PLAYOFF_REASON[playoffs.reason];
     body = <p className="text-sm text-slate-500">No playoffs{reason ? ` · ${reason}` : ''}</p>;
+  } else if (!playoffs && playoffTeams === 0) {
+    body = <p className="text-sm text-slate-500">No playoffs</p>;
   } else if (!playoffs) {
     body = playoffWeeks.length === 0 ? (
       <p className="text-sm text-slate-500">Set after the draft</p>

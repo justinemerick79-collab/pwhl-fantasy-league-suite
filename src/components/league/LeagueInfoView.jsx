@@ -70,7 +70,7 @@ export default function LeagueInfoView({ leagueData }) {
         : leagueData.draftDate ? formatDateTime(leagueData.draftDate) : 'Not set' },
     { label: 'Draft type', value: 'Snake' },
     { label: 'Matchup length', value: plural(weeks, 'week', 'weeks') },
-    { label: 'Playoff teams', value: leagueData.scheduleSettings?.playoffTeams || 4 },
+    { label: 'Playoff teams', value: (leagueData.scheduleSettings?.playoffTeams ?? 4) === 0 ? 'No playoffs' : Math.min(leagueData.scheduleSettings?.playoffTeams ?? 4, 8) },
     { label: 'Waivers', value: '48 hours' },
     { label: 'Trade review', value: plural(Number(trade.tradeReviewHours ?? 48), 'hour', 'hours') },
     { label: 'Vetoes to block a trade', value: vetoes ? (trade.vetoThreshold ?? 3) : 'Off' },

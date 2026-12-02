@@ -11,6 +11,7 @@
  */
 const { Timestamp } = require("firebase-admin/firestore");
 const { resolveLeagueSeasonId } = require("./leagueSeason");
+const { roundCount, bracketSize } = require("./playoffs");
 
 const BYE = null;
 
@@ -43,10 +44,9 @@ function buildRoundRobin(teamIds) {
   return rounds;
 }
 
-/** Playoff rounds needed for a bracket of `playoffTeams` (byes fill a 6-team bracket). */
+/** Playoff rounds needed for a bracket of `playoffTeams` (byes fill a 6-team bracket; at most 3 rounds). */
 function playoffRoundCount(playoffTeams) {
-  const t = Math.max(0, Number(playoffTeams) || 0);
-  return t >= 2 ? Math.ceil(Math.log2(t)) : 0;
+  return roundCount(Math.max(0, Number(playoffTeams) || 0));
 }
 
 /**
@@ -72,7 +72,7 @@ function planSchedule({ teamIds, seasonWeeks, afterMs, scheduleSettings = {} }) 
     .filter(w => !w.isOffWeek && new Date(w.start).getTime() >= afterMs)
     .sort((a, b) => a.week - b.week);
 
-  const playoffTeams = Math.min(Number(scheduleSettings.playoffTeams) || 0, teamIds.length);
+  const playoffTeams = bracketSize(scheduleSettings.playoffTeams, teamIds.length);
   const playoffWeekCount = playoffRoundCount(playoffTeams) * Math.max(1, Number(scheduleSettings.playoffDuration) || 1);
   const regularCount = futureWeeks.length - playoffWeekCount;
 
