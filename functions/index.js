@@ -73,6 +73,26 @@ for (const [name, fn] of Object.entries({
 }
 
 /**
+ * Team logos (functions/teamLogos.js): import a logo from a web link (our own resized copy, never a hot link),
+ * and delete a team's previous logo file when it changes or the team is deleted.
+ */
+const teamLogos = require("./teamLogos");
+exports.importTeamLogo = onCall({ region: "us-central1", memory: "512MiB", timeoutSeconds: 30 }, async (request) => {
+  requireSignedIn(request);
+  return teamLogos.importTeamLogo(db, request.auth, request.data || {}, { isAdmin: (auth) => rosterActions.isAdminUid(db, auth) });
+});
+exports.onTeamLogoChanged = onDocumentWritten(
+  { document: "fantasy_leagues/{leagueId}/teams/{teamId}", region: "us-central1" },
+  async (event) => {
+    try {
+      await teamLogos.deleteReplacedLogo(event.data?.before?.data(), event.data?.after?.data());
+    } catch (err) {
+      console.error(`[Team logos] Could not delete the old logo of ${event.params.leagueId}/${event.params.teamId}:`, err);
+    }
+  }
+);
+
+/**
  * Throws unless the callable request comes from a signed-in admin.
  * Admin = the super-admin email, or users/{uid}.role === 'admin'.
  * Call it before any work, and outside any try/catch that rewraps errors,

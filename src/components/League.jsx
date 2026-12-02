@@ -66,10 +66,6 @@ function LeagueScreen({ activeLeagueId, initialTab, setActiveLeagueId }) {
   const [vetoThreshold, setVetoThreshold] = useState(3);
   const [notifyAcceptedTrades, setNotifyAcceptedTrades] = useState(true);
 
-  // My Team Settings states
-  const [teamNameInput, setTeamNameInput] = useState('');
-  const [teamAvatarInput, setTeamAvatarInput] = useState('🏒');
-  const [savingTeam, setSavingTeam] = useState(false);
 
   // Commissioner: league name (Get Started creates the league with a default name)
   const [leagueNameInput, setLeagueNameInput] = useState('');
@@ -218,12 +214,6 @@ function LeagueScreen({ activeLeagueId, initialTab, setActiveLeagueId }) {
       const loadedTeams = tSnap.docs.map(d => ({ id: d.id, ...d.data() }));
       setTeams(loadedTeams);
       
-      const userTeam = currentUser ? loadedTeams.find(t => t.ownerId === currentUser.uid) : null;
-      if (userTeam) {
-        setTeamNameInput(userTeam.teamName || '');
-        setTeamAvatarInput(userTeam.avatar || '🏒');
-      }
-
       // Fetch Waiver Claims & Trades
       const claimsSnap = await getDocs(collection(db, `fantasy_leagues/${activeLeagueId}/waiver_claims`));
       setWaiverClaims(claimsSnap.docs.map(d => ({ id: d.id, ...d.data() })));
@@ -257,7 +247,7 @@ function LeagueScreen({ activeLeagueId, initialTab, setActiveLeagueId }) {
     } finally {
       setLoading(false);
     }
-  }, [activeLeagueId, currentUser]);
+  }, [activeLeagueId]);
 
   useEffect(() => {
     fetchLeagueDetails();
@@ -441,27 +431,6 @@ function LeagueScreen({ activeLeagueId, initialTab, setActiveLeagueId }) {
       setLeagueNameStatus('Could not save the league name. Try again.');
     } finally {
       setSavingLeagueName(false);
-    }
-  };
-
-  // Handle Team profile updates
-  const handleUpdateTeamProfile = async (e) => {
-    e.preventDefault();
-    if (!myTeam || !teamNameInput.trim()) return;
-    setSavingTeam(true);
-    try {
-      const teamRef = doc(db, `fantasy_leagues/${activeLeagueId}/teams`, myTeam.id);
-      await updateDoc(teamRef, {
-        teamName: teamNameInput.trim(),
-        avatar: teamAvatarInput
-      });
-      toast("Team saved");
-      fetchLeagueDetails();
-    } catch (err) {
-      console.error(err);
-      toast("Couldn't save team. Try again.", { tone: 'error' });
-    } finally {
-      setSavingTeam(false);
     }
   };
 
@@ -718,14 +687,7 @@ function LeagueScreen({ activeLeagueId, initialTab, setActiveLeagueId }) {
       )}
 
       {initialTab === 'league_info' && (
-        <LeagueInfoView
-          leagueData={leagueData}
-          myTeam={myTeam}
-          teamNameInput={teamNameInput}
-          setTeamNameInput={setTeamNameInput}
-          savingTeam={savingTeam}
-          onSaveTeam={handleUpdateTeamProfile}
-        />
+        <LeagueInfoView leagueData={leagueData} />
       )}
 
       {initialTab === 'manager' && isCommish && (

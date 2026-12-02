@@ -31,7 +31,7 @@ function TeamsCard({ teams, leagueData }) {
       <ul>
         {teams.map(team => (
           <li key={team.id} className="flex items-center gap-3 min-h-[52px] px-4 border-t border-[var(--border-subtle)]">
-            <TeamAvatar name={team.teamName} size="sm" />
+            <TeamAvatar name={team.teamName} logo={team.logo} size="sm" />
             <span className="flex-1 min-w-0 truncate text-sm font-semibold text-[var(--text-primary)]">{team.teamName || 'Team'}</span>
             {team.ownerId === leagueData.ownerId && <CommissionerChip />}
           </li>

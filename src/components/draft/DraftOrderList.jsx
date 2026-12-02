@@ -6,6 +6,7 @@ import { StatusPill } from '../ui/StatusPill';
 export default function DraftOrderList({
   order,
   getTeamName,
+  getTeamLogo,
   currentUid,
   onClockUid,
   commissionerUid,
@@ -31,7 +32,7 @@ export default function DraftOrderList({
             <span className="w-6 shrink-0 text-right text-sm font-semibold tabular-nums text-[var(--text-secondary)]">
               {idx + 1}
             </span>
-            <TeamAvatar name={name} size="sm" mine={isMine} />
+            <TeamAvatar name={name} logo={getTeamLogo?.(uid)} size="sm" mine={isMine} />
             <span className="flex-1 min-w-0 flex flex-col">
               <span className="flex items-center gap-1.5 min-w-0">
                 <span className="truncate text-sm font-semibold text-[var(--text-primary)]">{name}</span>

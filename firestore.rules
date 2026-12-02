@@ -170,6 +170,26 @@ service cloud.firestore {
       return request.resource.data.diff(resource.data).affectedKeys();
     }
 
+    // Team name and logo, when changed (functions/teamLogos.js has the logo shapes). An image must be the writer's
+    // own upload in our bucket (team-logos/{uid}/…; storage.rules hold the size and type limits), so a browser can
+    // never point a logo at another site. Logos imported from a web link are written by the server.
+    function validTeamProfile() {
+      let d = request.resource.data;
+      let nameOk = !changedKeys().hasAny(['teamName'])
+        || (d.teamName is string && d.teamName.trim().size() > 0 && d.teamName.size() <= 30);
+      return nameOk && (!changedKeys().hasAny(['logo']) || validLogo(d.get('logo', null)));
+    }
+    function validLogo(logo) {
+      return logo == null
+        || (logo is map && logo.get('type', '') == 'preset' && logo.keys().hasOnly(['type', 'id', 'color'])
+            && logo.id is string && logo.id.size() <= 20 && logo.color is string && logo.color.size() <= 20)
+        || (logo is map && logo.get('type', '') == 'image' && logo.keys().hasOnly(['type', 'url', 'path', 'source'])
+            && logo.path is string && logo.path.matches('team-logos/' + request.auth.uid + '/[^/]+[.](webp|png|jpg)')
+            && logo.url is string && logo.url.size() <= 600
+            && logo.url.matches('(https://firebasestorage[.]googleapis[.]com|http://127[.]0[.]0[.]1:9199)/v0/b/[^/]+/o/team-logos%2F'
+                + request.auth.uid + '%2F[^?/]+[?]alt=media&token=[-a-z0-9]+'));
+    }
+
     match /fantasy_leagues/{leagueId} {
       allow get: if isAuthenticated() && (request.auth.uid in leagueMembers(resource.data) || isAdmin());
       // The app lists leagues with where('members', 'array-contains', uid).
@@ -187,10 +207,10 @@ service cloud.firestore {
       match /teams/{teamId} {
         allow read: if canReadLeague(leagueId);
         allow create: if isAuthenticated() && isAdmin();
-        allow update: if isAuthenticated() && (
+        allow update: if isAuthenticated() && validTeamProfile() && (
           canManageLeague(leagueId)
-          // The owner: name and avatar only. Rosters change on the server.
-          || (resource.data.ownerId == request.auth.uid && changedKeys().hasOnly(['teamName', 'avatar']))
+          // The owner: name, avatar and logo only. Rosters change on the server.
+          || (resource.data.ownerId == request.auth.uid && changedKeys().hasOnly(['teamName', 'avatar', 'logo']))
         );
         allow delete: if canManageLeague(leagueId);
 

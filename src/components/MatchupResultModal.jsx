@@ -12,7 +12,7 @@ function ScoreRow({ team, score, mine, lead, onInk }) {
     : 'text-[var(--text-primary)]';
   return (
     <div className="flex items-center gap-3 min-h-[44px]">
-      <TeamAvatar name={team?.teamName} mine={mine} size="sm" />
+      <TeamAvatar name={team?.teamName} logo={team?.logo} mine={mine} size="sm" />
       <span className={`flex-1 min-w-0 truncate text-sm font-semibold text-left ${onInk ? 'text-white' : 'text-[var(--text-primary)]'}`}>
         {team?.teamName || 'Team'}
       </span>
