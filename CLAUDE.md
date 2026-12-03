@@ -385,8 +385,8 @@ learn → project → write. There is **one engine, on the server**; the old bro
   columns) and the Draft room rank by value over replacement **in the manager's league**: its scoring, roster slots and
   team count. Replacement at a position = the best player beyond teams × (starters + bench shared in proportion to
   starters); 8 teams with the default roster → the 66th F, 45th D, 12th G. The engine's stored `vorpScore`/`overallRank`
-  (fixed sizes 37 F / 25 D / 7 G) are kept for the Data Hub only. Bots still draft by projected points (2026-11-28
-  decision; drafting by VORP is open with the CEO). Every stats view also shows PTS/G, so a projection and a past
+  (fixed sizes 37 F / 25 D / 7 G) are kept for the Data Hub only. Bots still draft by projected points, not VORP
+  (CEO, 2026-11-28, confirmed 2026-12-02). Every stats view also shows PTS/G, so a projection and a past
   season compare fairly when their games differ.
 
 ### Provider nesting is load-order-sensitive
