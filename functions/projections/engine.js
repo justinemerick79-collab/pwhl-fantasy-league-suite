@@ -19,7 +19,7 @@ const { rowId } = require("../external/parsers");
 const { posFamily } = require("../external/names");
 const { pickBand, SKATER_STATS, GOALIE_STATS } = require("./model");
 const { labelYear } = require("./inputs");
-const { goalieGames } = require("./playingTime");
+const { goalieGames, skaterGames } = require("./playingTime");
 
 const DEFAULTS = {
   DECAY: 0.65,
@@ -92,7 +92,9 @@ function projectSeason({ pool, lines, rows, links, model, target, options = {} }
   // Camp rosters are out once any player is on a preseason or regular roster. From then on, a drafted
   // player who is on no roster (did not report, retired, unsigned) is projected to play 0 games.
   const rostersOut = pool.some(p => p.universeSource === "roster" || p.universeSource === "preseason");
+
   const projections = [];
+  const skaters = []; // rate known; games come after the loop (the roster fill ranks players by rate)
   for (const p of pool) {
     if (rostersOut && p.universeSource === "draft") {
       const fam = p.position === "G" ? "G" : p.position === "D" ? "D" : "F";
@@ -165,20 +167,23 @@ function projectSeason({ pool, lines, rows, links, model, target, options = {} }
       const svPct = num / den;
       const egp = goalieGP.get(p.playerId)?.games ?? 0;
       const sa = perGame.shotsAgainst;
-      stats = {
-        gamesPlayed: Math.round(egp),
-        wins: r2(perGame.wins * multiplier * egp),
-        losses: r2((perGame.losses / multiplier) * egp),
-        overtimeLosses: r2(perGame.otl * egp),
-        shotsSaved: r2(sa * svPct * multiplier * egp),
-        goalsAgainst: r2((sa * (1 - svPct) / multiplier) * egp),
-        shutouts: r2(perGame.shutouts * multiplier * egp),
-        timeOnIce: Math.round(60 * 60 * egp),
+      const build = (games, rd = r2) => ({
+        gamesPlayed: Math.round(games),
+        wins: rd(perGame.wins * multiplier * games),
+        losses: rd((perGame.losses / multiplier) * games),
+        overtimeLosses: rd(perGame.otl * games),
+        shotsSaved: rd(sa * svPct * multiplier * games),
+        goalsAgainst: rd((sa * (1 - svPct) / multiplier) * games),
+        shutouts: rd(perGame.shutouts * multiplier * games),
+        timeOnIce: Math.round(60 * 60 * games),
         savePct: Math.round(svPct * 10000) / 10000,
-      };
+      });
       const m = SCORING.goalies;
-      fpp = stats.wins * m.wins + stats.overtimeLosses * m.otl + stats.goalsAgainst * m.ga + stats.shotsSaved * m.saves + stats.shutouts * m.shutouts;
-      projections.push(finish(p, fam, age, egp, stats, fpp, evidenceLog, isRookie, band, target));
+      const pts = (x) => x.wins * m.wins + x.overtimeLosses * m.otl + x.goalsAgainst * m.ga + x.shotsSaved * m.saves + x.shutouts * m.shutouts;
+      stats = build(egp);
+      fpp = pts(stats);
+      const perGameFpp = pts(build(1, (x) => x));
+      projections.push(finish(p, fam, age, egp, stats, fpp, evidenceLog, isRookie, band, target, perGameFpp));
       continue;
     }
 
@@ -213,30 +218,45 @@ function projectSeason({ pool, lines, rows, links, model, target, options = {} }
     const sum = (k) => own.reduce((t, l) => t + (l[k] || 0), 0);
     const ppGoalShare = sum("ppp") > 0 ? sum("ppg") / sum("ppp") : 0.4;
     const shGoalShare = sum("shp") > 0 ? sum("shg") / sum("shp") : 0.4;
-    const egp = C.GAMES_PER_TEAM;
-    const tot = (s) => r2(rate[s] * (s === "toi" ? 1 : multiplier) * egp);
-    stats = {
-      gamesPlayed: egp,
-      goals: tot("g"), assists: tot("a"), plusMinus: tot("plusMinus"),
-      powerPlayPoints: tot("ppp"), powerPlayGoals: r2(tot("ppp") * ppGoalShare), powerPlayAssists: r2(tot("ppp") * (1 - ppGoalShare)),
-      shortHandedPoints: tot("shp"), shortHandedGoals: r2(tot("shp") * shGoalShare), shortHandedAssists: r2(tot("shp") * (1 - shGoalShare)),
-      pim: tot("pim"), shotsOnGoal: tot("sog"), blockedShots: tot("blocks"), hits: tot("hits"),
-      timeOnIce: Math.round(rate.toi * egp),
+    const build = (games, rd = r2) => {
+      const tot = (s) => rd(rate[s] * (s === "toi" ? 1 : multiplier) * games);
+      return {
+        gamesPlayed: Math.round(games),
+        goals: tot("g"), assists: tot("a"), plusMinus: tot("plusMinus"),
+        powerPlayPoints: tot("ppp"), powerPlayGoals: r2(tot("ppp") * ppGoalShare), powerPlayAssists: r2(tot("ppp") * (1 - ppGoalShare)),
+        shortHandedPoints: tot("shp"), shortHandedGoals: r2(tot("shp") * shGoalShare), shortHandedAssists: r2(tot("shp") * (1 - shGoalShare)),
+        pim: tot("pim"), shotsOnGoal: tot("sog"), blockedShots: tot("blocks"), hits: tot("hits"),
+        timeOnIce: Math.round(rate.toi * games),
+      };
     };
     const m = SCORING.skaters;
-    fpp = stats.goals * m.goals + stats.assists * m.assists + stats.plusMinus * m.plusMinus + stats.powerPlayPoints * m.ppp
-      + stats.shortHandedPoints * m.shp + stats.shotsOnGoal * m.sog + stats.hits * m.hits + stats.blockedShots * m.blocks;
-    if (fam === "D") fpp += (stats.goals + stats.assists) * m.defensePoints;
-    projections.push(finish(p, fam, age, egp, stats, fpp, evidenceLog, isRookie, band, target));
+    const pts = (x) => x.goals * m.goals + x.assists * m.assists + x.plusMinus * m.plusMinus + x.powerPlayPoints * m.ppp
+      + x.shortHandedPoints * m.shp + x.shotsOnGoal * m.sog + x.hits * m.hits + x.blockedShots * m.blocks
+      + (fam === "D" ? (x.goals + x.assists) * m.defensePoints : 0);
+    skaters.push({ p, fam, age, build, pts, evidenceLog, isRookie, band, perGameFpp: pts(build(1, (x) => x)) });
+  }
+
+  // Skater games: availability from her history, then each team's roster capacity, best players first (playingTime.js).
+  const skaterGP = skaterGames({
+    skaters: skaters.map(s => ({
+      playerId: s.p.playerId, teamId: s.p.teamId, position: s.p.position, rookie: s.isRookie, band: s.band, priority: s.perGameFpp,
+    })),
+    lines, targetLabel: target.label, availability: model.skaterAvailability, teamGames: C.GAMES_PER_TEAM, rostersOut,
+    constants: options.skaterConstants,
+  });
+  for (const s of skaters) {
+    const egp = skaterGP.get(s.p.playerId)?.games ?? C.GAMES_PER_TEAM;
+    const stats = s.build(egp);
+    projections.push(finish(s.p, s.fam, s.age, egp, stats, s.pts(stats), s.evidenceLog, s.isRookie, s.band, target, s.perGameFpp));
   }
 
   return rankProjections(projections);
 }
 
-function finish(p, fam, age, egp, stats, fpp, evidence, isRookie, band, target) {
+function finish(p, fam, age, egp, stats, fpp, evidence, isRookie, band, target, perGameFpp = 0) {
   return {
     playerId: String(p.playerId), playerName: p.name, position: fam, seasonId: String(target.id), age,
-    expectedGamesPlayed: r2(egp), projected_season_stats: stats, projectedFPP: r2(fpp),
+    expectedGamesPlayed: r2(egp), projected_season_stats: stats, projectedFPP: r2(fpp), projectedFPPPerGame: r2(perGameFpp),
     evidence, rookie: isRookie, priorBand: isRookie ? band : "veteran",
   };
 }

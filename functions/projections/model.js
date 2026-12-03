@@ -9,7 +9,7 @@
 const { posFamily } = require("../external/names");
 const { rowId } = require("../external/parsers");
 const { nextLabel } = require("./inputs");
-const { learnGoalieDepth } = require("./playingTime");
+const { learnGoalieDepth, learnSkaterAvailability } = require("./playingTime");
 
 /** Skater stats each source can inform, and what PWHL stat each maps to. */
 const SOURCE_STATS = {
@@ -178,7 +178,11 @@ function learnModel({ lines, rows, links, targetLabel }) {
 
   const goalieDepth = learnGoalieDepth(lines, targetLabel);
   const statPriorGames = learnStatPriorGames(regular, targetLabel);
-  return { targetLabel, factors, svShift, priors, goalieDepth, statPriorGames, constants: { FACTOR_K, SV_K, PRIOR_K_GAMES, MIN_SRC_GP, MIN_PWHL_GP } };
+  const skaterAvailability = learnSkaterAvailability({
+    lines, targetLabel,
+    bandOf: (pid, label) => { const pick = pickOfPid.get(pid); return pick && pick.year <= Number(label.slice(0, 4)) ? pickBand(pick.pick) : "undrafted"; },
+  });
+  return { targetLabel, factors, svShift, priors, goalieDepth, statPriorGames, skaterAvailability, constants: { FACTOR_K, SV_K, PRIOR_K_GAMES, MIN_SRC_GP, MIN_PWHL_GP } };
 }
 
 /**

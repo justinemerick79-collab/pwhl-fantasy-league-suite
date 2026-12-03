@@ -1,5 +1,5 @@
 {
-  "note": "2026-12-02, PR 3: per-stat regression and ice-time prior",
+  "note": "2026-12-02, PR 4: skater games played",
   "seasons": {
     "5": {
       "roster": {
@@ -7,16 +7,16 @@
           "n": 125,
           "perGameMAE": 0.401,
           "perGameSpearman": 0.602,
-          "totalMAE": 12.315,
-          "totalRMSE": 15.46,
-          "totalSpearman": 0.579,
-          "top30ForwardBias": 0.038
+          "totalMAE": 11.817,
+          "totalRMSE": 15.231,
+          "totalSpearman": 0.597,
+          "top30ForwardBias": 0.037
         },
         "pool": {
           "n": 156,
-          "gpMAE": 7.558,
-          "totalMAE": 12.986,
-          "totalSpearman": 0.668
+          "gpMAE": 5.142,
+          "totalMAE": 10.499,
+          "totalSpearman": 0.747
         },
         "goalies": {
           "n": 24,
@@ -30,16 +30,16 @@
           "n": 125,
           "perGameMAE": 0.401,
           "perGameSpearman": 0.602,
-          "totalMAE": 12.315,
+          "totalMAE": 12.037,
           "totalRMSE": 15.46,
-          "totalSpearman": 0.579,
-          "top30ForwardBias": 0.038
+          "totalSpearman": 0.583,
+          "top30ForwardBias": 0.037
         },
         "pool": {
           "n": 156,
-          "gpMAE": 7.558,
-          "totalMAE": 12.986,
-          "totalSpearman": 0.668
+          "gpMAE": 5.746,
+          "totalMAE": 11.045,
+          "totalSpearman": 0.712
         },
         "goalies": {
           "n": 24,
@@ -55,16 +55,16 @@
           "n": 168,
           "perGameMAE": 0.339,
           "perGameSpearman": 0.645,
-          "totalMAE": 11.009,
-          "totalRMSE": 13.974,
-          "totalSpearman": 0.637,
+          "totalMAE": 9.811,
+          "totalRMSE": 13.177,
+          "totalSpearman": 0.686,
           "top30ForwardBias": -0.12
         },
         "pool": {
           "n": 212,
-          "gpMAE": 8.41,
-          "totalMAE": 12.778,
-          "totalSpearman": 0.646
+          "gpMAE": 5.066,
+          "totalMAE": 8.759,
+          "totalSpearman": 0.799
         },
         "goalies": {
           "n": 29,
@@ -78,16 +78,16 @@
           "n": 168,
           "perGameMAE": 0.339,
           "perGameSpearman": 0.645,
-          "totalMAE": 11.009,
-          "totalRMSE": 13.974,
-          "totalSpearman": 0.637,
+          "totalMAE": 9.761,
+          "totalRMSE": 13.095,
+          "totalSpearman": 0.698,
           "top30ForwardBias": -0.12
         },
         "pool": {
           "n": 212,
-          "gpMAE": 8.41,
-          "totalMAE": 12.778,
-          "totalSpearman": 0.646
+          "gpMAE": 5.981,
+          "totalMAE": 9.209,
+          "totalSpearman": 0.782
         },
         "goalies": {
           "n": 29,
