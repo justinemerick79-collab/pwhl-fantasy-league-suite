@@ -112,8 +112,9 @@ Current state when run against the emulator with the repo's own rules:
 | `test-news.js` | **passes** — saved feeds in `test-fixtures/news/`, no network; `--only firestore,auth` |
 | `test-public-home.js` | **passes** — what signed-out visitors may read (rules, REST, no token); `--only firestore,auth` |
 | `test-pwhl-schedule.js` | **passes** — pure logic, no emulator: `npx tsx test-pwhl-schedule.js` |
+| `test-league-value.js` | **passes** — pure logic, no emulator: `npx tsx test-league-value.js` |
 
-All twenty-seven pass. Tests that run the real sync must wait for the background `onGameSummaryWritten` writes to
+All twenty-eight pass. Tests that run the real sync must wait for the background `onGameSummaryWritten` writes to
 stop before cleanup (see `test-season-weeks.js`), or leftover players leak into later tests (`test-bot-draft.js`). `test-admin-callables.js` also needs the Functions emulator on port 5001, so start all three
 emulators — or run any of these via `firebase emulators:exec --only functions,firestore,auth "npx tsx <script>"`,
 which starts the emulators, sets both env vars, runs the script and shuts down.
@@ -380,6 +381,13 @@ learn → project → write. There is **one engine, on the server**; the old bro
   compares with `functions/projections/scoreboard-baseline.json` and exits 1 if any line is worse. A PR that improves
   the model updates the baseline with `--update-baseline --note "<what changed>"`.
 - The new collections are admin-read only in `firestore.rules`; managers see nothing new (CEO, 2026-11-28).
+- **League VORP** (`src/services/leagueValue.js`, CEO 2026-12-02): the Players screen (projections view: Rank and VORP
+  columns) and the Draft room rank by value over replacement **in the manager's league**: its scoring, roster slots and
+  team count. Replacement at a position = the best player beyond teams × (starters + bench shared in proportion to
+  starters); 8 teams with the default roster → the 66th F, 45th D, 12th G. The engine's stored `vorpScore`/`overallRank`
+  (fixed sizes 37 F / 25 D / 7 G) are kept for the Data Hub only. Bots still draft by projected points, not VORP
+  (CEO, 2026-11-28, confirmed 2026-12-02). Every stats view also shows PTS/G, so a projection and a past
+  season compare fairly when their games differ.
 
 ### Provider nesting is load-order-sensitive
 

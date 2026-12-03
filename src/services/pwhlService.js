@@ -560,7 +560,7 @@ export async function fetchDraftEligiblePlayers(draftSeasonId, selectedSeasonId)
           hits: Number(lastSeason.hits || 0),
           wins: Number(lastSeason.wins || 0),
           losses: Number(lastSeason.losses || lastSeason.loss || 0),
-          overtimeLosses: Number(lastSeason.ot_loss || lastSeason.overtime_losses || 0),
+          overtimeLosses: Number(lastSeason.ot_losses || lastSeason.ot_loss || lastSeason.overtime_losses || 0), // feed field: ot_losses
           goalsAgainst: Number(lastSeason.goals_against || 0),
           shotsSaved: Number(lastSeason.saves || 0),
           shutouts: Number(lastSeason.shutouts || 0),
