@@ -7,8 +7,8 @@
  *     conversion factor; weight = GP × RELIABILITY[source] × DECAY^lag.
  *   - A prior: rookies get their draft-pick band's rookie rate (undrafted band if none); veterans
  *     get the veteran average. Weight PRIOR_GAMES.
- * Projected rate = weighted mean per stat (a stat a source does not have is not informed by it),
- * then the age multiplier. Goalies blend save percentage by shots, and per-game W/L/OTL/SO/shots
+ * Projected rate = weighted mean per stat (a stat a source does not have is not informed by it); a veteran's goal
+ * rate then comes from shots × regressed shooting % (shootingAdjust). Goalies' rates get the age steps; skaters' do not. Goalies blend save percentage by shots, and per-game W/L/OTL/SO/shots
  * against from PWHL seasons and the prior.
  *
  * Output keeps the fields every reader uses (draftRanking.js, fetchDraftEligiblePlayers, DraftRoom,
@@ -30,6 +30,11 @@ const DEFAULTS = {
   OUTSIDE_LOOKBACK: 2,   // outside seasons used: the last N before the target
   GAMES_PER_TEAM: 30,
   TOI_PRIOR: 1.5,        // exponent of the ice-time scaling of a veteran's prior (0 = league average; backtest 2025-26)
+  SKATER_AGING: false,   // apply the age steps to skaters' rates (off: backtest 2026-12-02)
+  FILL_AGE: true,        // order the roster fill with the age steps: coaches give young players ice time
+  SH_WEIGHT: 1,          // share of the goal rate taken from shots × regressed shooting % (shootingAdjust; 0 = off)
+  SH_PRIOR_SHOTS: 150,   // shots of prior in the shooting percentage (backtest 2026-12-02)
+  SH_ROOKIES: false,     // rookies too (their shooting would come only from the prior: worse)
 };
 const SCORING = {
   skaters: { goals: 2, assists: 1, plusMinus: 0.5, ppp: 0.5, shp: 0.5, sog: 0.1, hits: 0.1, blocks: 0.5, defensePoints: 0.5 },
@@ -38,6 +43,10 @@ const SCORING = {
 const r2 = (x) => Math.round(x * 100) / 100;
 const TOI_SCALED = ["g", "a", "ppp", "sog"];
 
+/**
+ * Age at the target season's start, and the old aging steps (×1.05 under 24, ×0.97 from 29). Goalies' rates use the
+ * steps. Skaters' rates do not (backtest 2026-12-02: no age curve beat none); skaters use them only to order the roster fill.
+ */
 function ageMultiplier(birthdate, targetStart) {
   let age = null;
   const b = birthdate ? new Date(birthdate) : null;
@@ -110,7 +119,8 @@ function projectSeason({ pool, lines, rows, links, model, target, options = {} }
     const link = links.get(p.playerId) || {};
     const own = linesByPid.get(p.playerId) || [];
     const isRookie = !own.some(l => l.type === "regular");
-    const { age, multiplier } = ageMultiplier(p.birthdate, target.start);
+    const { age, multiplier: steps } = ageMultiplier(p.birthdate, target.start);
+    const multiplier = fam === "G" || C.SKATER_AGING ? steps : 1;
     const evidenceLog = [];
 
     // Prior
@@ -213,6 +223,7 @@ function projectSeason({ pool, lines, rows, links, model, target, options = {} }
     const priorGames = learned && !(isRookie && options.perStatPrior === "veterans")
       ? Object.fromEntries(SKATER_STATS.map(s => [s, learned[s] ?? C.PRIOR_GAMES])) : C.PRIOR_GAMES;
     const rate = blend(evidence, priorRates, SKATER_STATS, priorGames);
+    shootingAdjust(rate, own, priorRates, isRookie, C, lag);
 
     // power-play / short-handed goal–assist split from her PWHL seasons, else 40/60
     const sum = (k) => own.reduce((t, l) => t + (l[k] || 0), 0);
@@ -233,13 +244,15 @@ function projectSeason({ pool, lines, rows, links, model, target, options = {} }
     const pts = (x) => x.goals * m.goals + x.assists * m.assists + x.plusMinus * m.plusMinus + x.powerPlayPoints * m.ppp
       + x.shortHandedPoints * m.shp + x.shotsOnGoal * m.sog + x.hits * m.hits + x.blockedShots * m.blocks
       + (fam === "D" ? (x.goals + x.assists) * m.defensePoints : 0);
-    skaters.push({ p, fam, age, build, pts, evidenceLog, isRookie, band, perGameFpp: pts(build(1, (x) => x)) });
+    // Roster-fill order: coaches give young players ice time, so the old age steps still order the fill.
+    const fillAge = steps / multiplier;
+    skaters.push({ p, fam, age, build, pts, evidenceLog, isRookie, band, perGameFpp: pts(build(1, (x) => x)), fillAge });
   }
 
   // Skater games: availability from her history, then each team's roster capacity, best players first (playingTime.js).
   const skaterGP = skaterGames({
     skaters: skaters.map(s => ({
-      playerId: s.p.playerId, teamId: s.p.teamId, position: s.p.position, rookie: s.isRookie, band: s.band, priority: s.perGameFpp,
+      playerId: s.p.playerId, teamId: s.p.teamId, position: s.p.position, rookie: s.isRookie, band: s.band, priority: s.perGameFpp * (C.FILL_AGE ? s.fillAge : 1),
     })),
     lines, targetLabel: target.label, availability: model.skaterAvailability, teamGames: C.GAMES_PER_TEAM, rostersOut,
     constants: options.skaterConstants,
@@ -251,6 +264,25 @@ function projectSeason({ pool, lines, rows, links, model, target, options = {} }
   }
 
   return rankProjections(projections);
+}
+
+/**
+ * Shooting-percentage regression: goals = projected shots × her shooting percentage regressed toward her prior's
+ * (SH_PRIOR_SHOTS shots of prior). Shots are stable from season to season; goals per shot are mostly luck, so a
+ * player who scored on many of her shots is projected lower. The goal rate becomes SH_WEIGHT × this + the rest × the
+ * blended goal rate. Only PWHL seasons count (outside leagues' shot counts are not comparable).
+ */
+function shootingAdjust(rate, own, priorRates, isRookie, C, lag) {
+  if (!(C.SH_WEIGHT > 0) || !(rate.sog > 0) || !(priorRates.sog > 0)) return;
+  if (isRookie && !C.SH_ROOKIES) return;
+  const priorSh = (priorRates.g || 0) / priorRates.sog;
+  let num = priorSh * C.SH_PRIOR_SHOTS, den = C.SH_PRIOR_SHOTS;
+  for (const l of own) {
+    if (l.position === "G" || !(l.sog > 0)) continue;
+    const w = l.sog * Math.pow(C.DECAY, lag(l.label)) * (l.type === "playoff" ? C.PLAYOFF_WEIGHT : 1);
+    num += w * ((l.g || 0) / l.sog); den += w;
+  }
+  rate.g = C.SH_WEIGHT * rate.sog * (num / den) + (1 - C.SH_WEIGHT) * rate.g;
 }
 
 function finish(p, fam, age, egp, stats, fpp, evidence, isRookie, band, target, perGameFpp = 0) {

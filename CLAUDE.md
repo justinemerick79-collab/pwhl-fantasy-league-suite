@@ -363,7 +363,14 @@ learn → project → write. There is **one engine, on the server**; the old bro
   fewer than 40 season pairs. A veteran's prior is the veteran average scaled by (her ice time a game ÷ average)^1.5
   for goals, assists, PPP and shots (`TOI_PRIOR`): she regresses toward players with her role, not the league
   average. Both were chosen on the backtest; rescaling old seasons to the league's current rates (2023-24 recorded
-  fewer blocks and hits) was tried and made 2025-26 worse, so it is not used. Same output fields as before, plus
+  fewer blocks and hits) was tried and made 2025-26 worse, so it is not used.
+  **Phase 2 (2026-12-02):** a veteran's goal rate = projected shots × her PWHL shooting % regressed toward her prior's
+  with 150 shots of prior (`shootingAdjust`; rookies not, their shooting would be all prior). Skaters' rates get **no**
+  age multiplier (no age curve beat none on the backtest); goalies keep the steps (×1.05 under 24, ×0.97 from 29),
+  and the steps still order the skater roster fill (`FILL_AGE`: without them games-played error rose). Tried and not
+  used: a power-play role adjustment by team PP strength (no PP time in the feed; no line moved), an ice-time-scaled
+  prior shooting %, and fitted age curves. The CEO accepted one gate exception for this change: top-30 forward bias
+  +0.037 → +0.039 (2024-25) and −0.120 → −0.128 (2025-26). Same output fields as before, plus
   `evidence`, `rookie`, `priorBand`. Projection docs for players outside the season's pool are deleted on each run.
   A `draft`-source player (drafted, on no roster) projects to **0 games, 0.00 points** once any camp roster exists
   (`notOnRoster: true`); the run summary's `draftedNotOnRoster` says whether outside data shows her playing elsewhere

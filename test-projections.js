@@ -173,6 +173,28 @@ function partRegression() {
   check(few.weights === null, "with fewer than 40 season pairs the single prior weight is kept");
 }
 
+function partShooting(model) {
+  console.log("\nPART 2e — shooting-percentage regression");
+  // Two veterans with the same shots a game as the league: one scored on 37% of her shots (luck), one on 5%.
+  const extra = [
+    line("lucky", "2025-26", "F", 30, { g: 22, a: 12, sog: 60, hits: 25, blocks: 10, toi: 30 * 950 }),
+    line("lucky", "2023-24", "F", 24, { g: 8, a: 10, sog: 50, toi: 24 * 950 }),
+    line("cold", "2025-26", "F", 30, { g: 3, a: 12, sog: 60, hits: 25, blocks: 10, toi: 30 * 950 }),
+    line("cold", "2023-24", "F", 24, { g: 8, a: 10, sog: 50, toi: 24 * 950 }),
+  ];
+  const subjects = [
+    { playerId: "lucky", name: "Lucky", position: "F", birthdate: "1997-01-01", teamId: "1" },
+    { playerId: "cold", name: "Cold", position: "F", birthdate: "1997-01-01", teamId: "1" },
+  ];
+  const run = (constants) => {
+    const out = projectSeason({ pool: subjects, lines: [...lines, ...extra], rows, links, model, target, options: { constants } }).projections;
+    return Object.fromEntries(out.map(p => [p.playerId, p.projected_season_stats.goals / p.expectedGamesPlayed]));
+  };
+  const on = run({}), off = run({ SH_WEIGHT: 0 });
+  check(on.lucky < off.lucky && on.cold > off.cold, `a lucky shooter is projected lower (${off.lucky.toFixed(3)} → ${on.lucky.toFixed(3)} goals a game), a cold one higher (${off.cold.toFixed(3)} → ${on.cold.toFixed(3)})`);
+  check(on.lucky > on.cold, "her own shooting still counts: the lucky shooter stays ahead");
+}
+
 // ── Part 3: the callable path in the emulator ─────────────────────────────────────
 const S = "9931", PREV = "9930";
 const created = [];
@@ -209,6 +231,7 @@ try {
   partGoalies();
   partRegression();
   partSkaterGames();
+  partShooting(model);
   await part3();
 } catch (err) {
   console.error("❌ unexpected error:", err.stack || err);
