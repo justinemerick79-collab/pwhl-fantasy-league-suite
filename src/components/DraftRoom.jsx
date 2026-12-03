@@ -38,6 +38,7 @@ import {
   useIsWide,
 } from './draft/draftRules';
 import { projectedPoints } from '../services/scoring';
+import { leagueValues } from '../services/leagueValue.js';
 import { leagueMemberIds } from '../services/leagueStatus.js';
 
 // Players shown before "Show more", and picks shown before "Show all".
@@ -579,6 +580,14 @@ export default function DraftRoom({ activeLeagueId, setCurrentTab }) {
   };
   const leagueScoring = leagueData?.scoringSettings || defaultScoring;
 
+  // Rank by value over replacement in this league (services/leagueValue.js), not the projection docs' fixed-size
+  // rank. Plain computation, not a hook: this part of the component runs after early returns.
+  const leagueBoard = leagueValues(
+    allPlayers.filter(p => p.rankLine).map(p => ({ id: String(p.id), pos: p.pos, points: projectedPoints(p.rankLine, leagueScoring, p.pos) })),
+    leagueData,
+    leagueData?.maxTeams || leagueMemberIds(leagueData).length
+  );
+
   const processedPlayers = allPlayers.map(player => {
     const activeStats = player.stats?.[resolvedStatKey] || {};
     const pTeam = pwhlTeams[player.teamId] || {};
@@ -609,7 +618,8 @@ export default function DraftRoom({ activeLeagueId, setCurrentTab }) {
     }
     fpts = Math.round(fpts * 100) / 100;
 
-    return { ...player, activeStats, pTeam, fpts };
+    const value = leagueBoard.get(String(player.id));
+    return { ...player, activeStats, pTeam, fpts, leagueRank: value?.rank ?? 999, vorp: value?.vorp ?? null };
   });
 
   // Available players sorted and filtered
@@ -622,7 +632,7 @@ export default function DraftRoom({ activeLeagueId, setCurrentTab }) {
     .filter(p => p.name.toLowerCase().includes(searchQuery.toLowerCase()))
     .sort((a, b) => {
       if (statViewMode === 'projections') {
-        return (a.overallRank || 999) - (b.overallRank || 999);
+        return a.leagueRank - b.leagueRank;
       }
       return (b.fpts || 0) - (a.fpts || 0);
     });
@@ -882,7 +892,7 @@ export default function DraftRoom({ activeLeagueId, setCurrentTab }) {
         <ul className={isWide ? `${panel} divide-y divide-[var(--border-subtle)] overflow-hidden` : 'flex flex-col gap-2'}>
           {shownPlayers.map(player => {
             const missing = !player.stats?.[resolvedStatKey];
-            const rank = player.overallRank && player.overallRank !== 999 ? `Rank ${player.overallRank}` : undefined;
+            const rank = player.leagueRank !== 999 ? `Rank ${player.leagueRank}` : undefined;
             let action = null;
             if (isMyTurn) {
               const reason = draftBlockReason(player.pos, draftEligibility(player.pos, myRosterIds, allPlayers, leagueData?.rosterSettings));

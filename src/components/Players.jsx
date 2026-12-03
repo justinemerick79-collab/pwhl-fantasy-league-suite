@@ -24,6 +24,8 @@ import { useIsWide } from './draft/draftRules';
 import FilterSheet from './players/FilterSheet';
 import AddPlayerSheet from './players/AddPlayerSheet';
 import { columnsFor, keyStat, pts, seasonYears } from './players/playersFormat';
+import { leagueValues } from '../services/leagueValue.js';
+import { projectedPoints, rankLineFromProjection } from '../services/scoring.js';
 import { inputClass } from './ui/styles';
 
 // Players shown before "Show more" (PL-16).
@@ -150,6 +152,20 @@ export default function Players({ activeLeagueId, onProposeTrade }) {
       .sort((a, b) => new Date(b.start_date) - new Date(a.start_date))[0] || null;
   }, [seasons, currentSeasonDoc]);
 
+  // Each projection's value over replacement in this league: its scoring, roster slots and team count
+  // (services/leagueValue.js). The projection docs' own overallRank assumes one fixed league size.
+  const leagueBoard = useMemo(() => {
+    const entries = [];
+    for (const p of playersList || []) {
+      const id = String(p.player_id || p.id);
+      const pr = projectionById.get(id);
+      if (!pr) continue;
+      const pos = normalizePosition(p.position || p.pos);
+      entries.push({ id, pos, points: projectedPoints(rankLineFromProjection(pr.projected_season_stats), leagueData?.scoringSettings, pos) });
+    }
+    return leagueValues(entries, leagueData, leagueData?.maxTeams || teamsList.length);
+  }, [playersList, projectionById, leagueData, teamsList.length]);
+
   // `silent` refreshes in place (after an add or claim) without swapping the screen to the loading state.
   const fetchScoutingData = useCallback(async ({ silent = false } = {}) => {
     if (!activeLeagueId || !currentUser || !resolvedSeasonId) return;
@@ -217,7 +233,7 @@ export default function Players({ activeLeagueId, onProposeTrade }) {
               blockedShots: Number(data.shots_blocked_by_player || 0),
               hits: Number(data.hits || 0),
               wins: Number(data.wins || 0),
-              overtimeLosses: Number(data.ot_loss || data.overtime_losses || 0),
+              overtimeLosses: Number(data.ot_losses || data.ot_loss || data.overtime_losses || 0), // the feed field is ot_losses
               goalsAgainst: Number(data.goals_against || 0),
               shotsSaved: Number(data.saves || 0),
               shutouts: Number(data.shutouts || 0),
@@ -481,7 +497,10 @@ export default function Players({ activeLeagueId, onProposeTrade }) {
       blk_so,
       hits,
       points: calculatedPoints,
-      overallRank: projection?.overallRank ?? 999, // 999 = unranked: last when sorted by rank, shown as "—"
+      ppg: gp ? Math.round((calculatedPoints / gp) * 100) / 100 : 0,
+      // League rank by VORP; 999 = unranked: last when sorted by rank, shown as "—"
+      overallRank: leagueBoard.get(String(player.player_id || player.id))?.rank ?? 999,
+      vorp: leagueBoard.get(String(player.player_id || player.id))?.vorp ?? null,
       isUndroppable,
       isOnWaivers
     };

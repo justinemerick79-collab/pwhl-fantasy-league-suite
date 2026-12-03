@@ -67,17 +67,24 @@ const MIXED_COLUMNS = [
   { key: 'gp', label: 'GP', title: 'Games played' },
 ];
 
-const RANK_COLUMN = { key: 'overallRank', label: 'Rank', title: 'Projected rank', format: (v) => rank(v) };
+const RANK_COLUMN = { key: 'overallRank', label: 'Rank', title: 'Rank by value over replacement in this league', format: (v) => rank(v) };
 const POINTS_COLUMN = { key: 'points', label: 'PTS', title: 'Points', format: (v) => pts(v) };
+// Points a game: compares a projection with a past season fairly when the games differ.
+const PER_GAME_COLUMN = { key: 'ppg', label: 'PTS/G', title: 'Points a game', format: (v) => (Number(v) || 0).toFixed(2).replace('-', MINUS) };
+const VORP_COLUMN = {
+  key: 'vorp', label: 'VORP', title: 'Points above the best player nobody in this league would roster',
+  format: (v) => (v == null ? '—' : signed(Number(v).toFixed(1))),
+};
 
 /**
  * StatTable columns for a position filter (PL-13): skaters (all, F, D) get skater stats, goalies get goalie
- * stats, a mixed list gets GP + PTS only. Projections add the rank column, the default sort there.
+ * stats, a mixed list gets GP + PTS/G + PTS only. Projections add the league rank (the default sort there) and VORP.
  */
 export function columnsFor(filterPosition, statViewMode) {
   let base = MIXED_COLUMNS;
   if (filterPosition === 'G') base = GOALIE_COLUMNS;
   else if (filterPosition === 'F' || filterPosition === 'D' || filterPosition === 'skaters') base = SKATER_COLUMNS;
   const lead = statViewMode === 'projections' ? [RANK_COLUMN] : [];
-  return [...lead, ...base, POINTS_COLUMN];
+  const tail = statViewMode === 'projections' ? [VORP_COLUMN] : [];
+  return [...lead, ...base, PER_GAME_COLUMN, POINTS_COLUMN, ...tail];
 }
