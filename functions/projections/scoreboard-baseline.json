@@ -1,0 +1,101 @@
+{
+  "note": "2026-12-02, before Phase 1 (engine as of PR #110)",
+  "seasons": {
+    "5": {
+      "roster": {
+        "skaters": {
+          "n": 125,
+          "perGameMAE": 0.408,
+          "perGameSpearman": 0.588,
+          "totalMAE": 12.485,
+          "totalRMSE": 15.514,
+          "totalSpearman": 0.563,
+          "top30ForwardBias": -0.039
+        },
+        "pool": {
+          "n": 156,
+          "gpMAE": 7.558,
+          "totalMAE": 13.472,
+          "totalSpearman": 0.651
+        },
+        "goalies": {
+          "n": 24,
+          "gpMAE": 5.473,
+          "totalMAE": 15.582,
+          "totalSpearman": 0.602
+        }
+      },
+      "camp": {
+        "skaters": {
+          "n": 125,
+          "perGameMAE": 0.408,
+          "perGameSpearman": 0.588,
+          "totalMAE": 12.485,
+          "totalRMSE": 15.514,
+          "totalSpearman": 0.563,
+          "top30ForwardBias": -0.039
+        },
+        "pool": {
+          "n": 156,
+          "gpMAE": 7.558,
+          "totalMAE": 13.472,
+          "totalSpearman": 0.651
+        },
+        "goalies": {
+          "n": 24,
+          "gpMAE": 5.913,
+          "totalMAE": 16.898,
+          "totalSpearman": 0.559
+        }
+      }
+    },
+    "8": {
+      "roster": {
+        "skaters": {
+          "n": 168,
+          "perGameMAE": 0.348,
+          "perGameSpearman": 0.62,
+          "totalMAE": 11.287,
+          "totalRMSE": 14.292,
+          "totalSpearman": 0.611,
+          "top30ForwardBias": -0.132
+        },
+        "pool": {
+          "n": 212,
+          "gpMAE": 8.41,
+          "totalMAE": 13.292,
+          "totalSpearman": 0.617
+        },
+        "goalies": {
+          "n": 29,
+          "gpMAE": 5.598,
+          "totalMAE": 23.473,
+          "totalSpearman": 0.64
+        }
+      },
+      "camp": {
+        "skaters": {
+          "n": 168,
+          "perGameMAE": 0.348,
+          "perGameSpearman": 0.62,
+          "totalMAE": 11.287,
+          "totalRMSE": 14.292,
+          "totalSpearman": 0.611,
+          "top30ForwardBias": -0.132
+        },
+        "pool": {
+          "n": 212,
+          "gpMAE": 8.41,
+          "totalMAE": 13.292,
+          "totalSpearman": 0.617
+        },
+        "goalies": {
+          "n": 29,
+          "gpMAE": 6.116,
+          "totalMAE": 24.772,
+          "totalSpearman": 0.537
+        }
+      }
+    }
+  }
+}
