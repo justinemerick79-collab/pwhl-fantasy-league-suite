@@ -352,9 +352,15 @@ learn → project → write. There is **one engine, on the server**; the old bro
 - **Seasons the feed does not list** (e.g. "2027 Playoffs", written by the old browser sync) are removed by the sync
   with their projections, unless games, players or a fantasy league use them (`dataSync.js#removeSeasonsNotInFeed`).
 - The Admin Console's projections dropdown starts on the active season.
-- **Backtest**: `firebase emulators:exec --only functions,firestore,auth "npx tsx scripts/backtestProjections.js --load
-  --season 8 --show 11"` loads the live feeds into the emulator, projects 2025-26 from earlier data only and compares
-  with what happened (PWHL-only baseline vs full model).
+- **Backtest scoreboard** (CEO, 2026-12-02): every model change must leave no line of the scoreboard worse.
+  `firebase emulators:exec --only functions,firestore,auth "npx tsx scripts/backtestProjections.js --load --save
+  scratch/backtest --seasons 5,8,11"` loads the live feeds once and saves each season's inputs; after that
+  `npx tsx scripts/backtestProjections.js --from scratch/backtest` runs in seconds with no emulator. It projects 2024-25
+  and 2025-26 from earlier data only and scores them (`functions/projections/scoreboard.js`): skater per-game and
+  season-total MAE/RMSE/Spearman, top-30 forward bias, games-played error for the whole pool, goalie games and totals —
+  for the final-roster pool and for a **camp** pool (players on their preseason teams, as before the opener). It
+  compares with `functions/projections/scoreboard-baseline.json` and exits 1 if any line is worse. A PR that improves
+  the model updates the baseline with `--update-baseline --note "<what changed>"`.
 - The new collections are admin-read only in `firestore.rules`; managers see nothing new (CEO, 2026-11-28).
 
 ### Provider nesting is load-order-sensitive

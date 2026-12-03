@@ -17,13 +17,17 @@ async function commitInChunks(db, ops) {
   }
 }
 
-/** Load, link, learn and project, without writing. */
-async function computeProjections(db, seasonId, options = {}) {
-  const inputs = await loadProjectionInputs(db, seasonId);
+/** Link, learn and project from loaded inputs (no Firestore): the backtest replays saved inputs this way. */
+function projectFromInputs(inputs, options = {}) {
   const { links, report } = linkPlayers({ bios: inputs.bios, rows: inputs.rows, drafts: inputs.drafts, overrides: inputs.overrides });
   const model = learnModel({ lines: inputs.lines, rows: inputs.rows, links, targetLabel: inputs.target.label });
-  const result = projectSeason({ pool: inputs.pool, lines: inputs.lines, rows: inputs.rows, links, model, target: inputs.target, options });
+  const result = projectSeason({ pool: options.pool || inputs.pool, lines: inputs.lines, rows: inputs.rows, links, model, target: inputs.target, options });
   return { inputs, links, report, model, ...result };
+}
+
+/** Load, link, learn and project, without writing. */
+async function computeProjections(db, seasonId, options = {}) {
+  return projectFromInputs(await loadProjectionInputs(db, seasonId), options);
 }
 
 /**
@@ -71,4 +75,4 @@ async function runProjections(db, seasonId, { log = console.log, options = {} } 
   return { success: true, processedCount: projections.length, baselines, linked, unmatchedDraftees, draftedNotOnRoster, ambiguous: summary.ambiguous, ambiguousCount: report.ambiguous.length, removedStale: stale.length };
 }
 
-module.exports = { runProjections, computeProjections };
+module.exports = { runProjections, computeProjections, projectFromInputs };
