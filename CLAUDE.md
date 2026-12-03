@@ -349,6 +349,12 @@ learn → project → write. There is **one engine, on the server**; the old bro
   (DECAY^lag over the last 3 seasons) and get half their rank's share and half their proportional share, so a tandem
   splits starts and goalies with no PWHL games split evenly. A goalie with no PWHL team plays 0 games. Before
   2026-12-02 every camp goalie counted as 6 games, so starters lost starts (Frankel 15.6 of 30).
+  Skaters (`skaterGames`): availability = her share of team games in recent seasons, regressed (K = 1 season)
+  toward the learned share for veterans or for rookies by draft band (`model.skaterAvailability`). Each PWHL team
+  dresses the learned number of forwards and defenders a game (about 12.4 F and 6.2 D); when a camp holds more,
+  games go 75 % best-first (by projected points a game) and 25 % as an even cut. No team once rosters are out →
+  0 games. Before 2026-12-02 every skater, camp invitees too, got all 30 games. Projections also store
+  `projectedFPPPerGame` (the rate alone), so a player projected to few games still has a per-game value.
 - **Engine** (`functions/projections/engine.js`): per stat, a weighted mean of PWHL seasons (GP × 0.65^lag), outside
   seasons (GP × reliability × 0.65^lag; last two only) and the prior. The prior's weight is **per stat**
   (`model.statPriorGames`, Marcel-style): K = mean GP × (1 − r) / r from the season-to-season correlation r of each

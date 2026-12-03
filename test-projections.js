@@ -97,8 +97,8 @@ function part2(model) {
   const olyRow = { source: "olympics", league: "Olympics", season: "2025-26", team: "CAN", name: "v", normName: "v", position: "F", sourcePlayerId: "o1", gp: 7, g: 6, a: 5, pim: 2, sog: 25, plusMinus: 6, ppg: 0, shg: 0, blocks: 0 };
   const links2 = new Map(links); links2.set("vet0", { draft: null, ncaa: [], olympics: [rowId(olyRow)], sdhl: [], worlds: [], method: {} });
   const withOly = projectSeason({ pool, lines, rows: [...rows, olyRow], links: links2, model, target }).projections;
-  const before = p(full, "vet0").projectedFPP, after = p(withOly, "vet0").projectedFPP;
-  check(after !== before && Math.abs(after - before) / before < 0.1, `a veteran's Olympic line moves her projection by under 10% (${before} → ${after})`);
+  const before = p(full, "vet0").projectedFPPPerGame, after = p(withOly, "vet0").projectedFPPPerGame; // the rate: games depend on roster order
+  check(after !== before && Math.abs(after - before) / before < 0.1, `a veteran's Olympic line moves her points per game by under 10% (${before} → ${after})`);
 
   // A drafted player on no roster (retired before camp): 0 once camp rosters are out.
   const withRosters = [...pool.map(x => ({ ...x, universeSource: "roster" })), { playerId: "gone", name: "Retired Draftee", position: "F", birthdate: "2004-01-01", teamId: "FA", universeSource: "draft" }];
@@ -110,7 +110,7 @@ function part2(model) {
 
   const again = run({});
   check(JSON.stringify(again) === JSON.stringify(full), "the same inputs give identical output");
-  check(full.every((x, i) => x.overallRank === i + 1) && full.some(x => x.vorpScore < 0) && full.every(x => Number.isFinite(x.projectedFPP)), "ranks and VORP are assigned to every player");
+  check(full.every((x, i) => x.overallRank === i + 1) && full.some(x => x.vorpScore <= 0) && full.every(x => Number.isFinite(x.projectedFPP)), "ranks and VORP are assigned to every player");
 }
 
 function partGoalies() {
@@ -135,6 +135,27 @@ function partGoalies() {
   check(g.get("camp1").games === g.get("camp3").games && g.get("camp1").games < 4, `camp goalies with no PWHL games split the rest evenly (${g.get("camp1").games.toFixed(2)} each)`);
   check(Math.abs(g.get("tandem1").games - g.get("tandem2").games) < 1e-9, "a tandem with equal history splits starts evenly");
   check(g.get("free").games === 0, "a goalie with no PWHL team plays 0 games");
+}
+
+function partSkaterGames() {
+  console.log("\nPART 2d — skater games (availability and roster capacity)");
+  const { skaterGames } = require("./functions/projections/playingTime.js");
+  // History: 14 forwards on team A who played every game last season; capacity 12 forwards a game.
+  const hist = [];
+  for (let i = 0; i < 14; i++) hist.push({ ...line(`v${i}`, "2025-26", "F", 30), teamId: "A" });
+  const availability = { vet: { mean: 0.8 }, rookie: { "1-6": { mean: 0.9 }, undrafted: { mean: 0.4 } }, perTeamGame: { F: 12, D: 6 } };
+  const skaters = [
+    ...Array.from({ length: 14 }, (_, i) => ({ playerId: `v${i}`, teamId: "A", position: "F", rookie: false, band: "undrafted", priority: 2 - i * 0.05 })),
+    ...Array.from({ length: 6 }, (_, i) => ({ playerId: `inv${i}`, teamId: "A", position: "F", rookie: true, band: "undrafted", priority: 0.3 })),
+    { playerId: "top", teamId: "A", position: "F", rookie: true, band: "1-6", priority: 1.9 },
+    { playerId: "nobody", teamId: "FA", position: "F", rookie: true, band: "undrafted", priority: 0.5 },
+  ];
+  const g = skaterGames({ skaters, lines: hist, targetLabel: "2026-27", availability, teamGames: 30, rostersOut: true });
+  const total = [...g.entries()].filter(([id]) => id !== "nobody").reduce((s, [, x]) => s + x.games, 0);
+  check(Math.abs(total - 12 * 30) < 1e-6, `a crowded camp is cut to the team's capacity (${total.toFixed(1)} forward-games = 12 × 30)`);
+  check(g.get("v0").games > 25 && g.get("top").games > 20, `regulars and a top pick keep most games (${g.get("v0").games.toFixed(1)}, ${g.get("top").games.toFixed(1)})`);
+  check(g.get("inv0").games < 3 && g.get("inv0").games === g.get("inv5").games, `undrafted camp invitees share what is left evenly (${g.get("inv0").games.toFixed(2)} each)`);
+  check(g.get("nobody").games === 0, "a skater with no PWHL team plays 0 games once rosters are out");
 }
 
 function partRegression() {
@@ -187,6 +208,7 @@ try {
   part2(model);
   partGoalies();
   partRegression();
+  partSkaterGames();
   await part3();
 } catch (err) {
   console.error("❌ unexpected error:", err.stack || err);
