@@ -19,6 +19,7 @@ const { rowId } = require("../external/parsers");
 const { posFamily } = require("../external/names");
 const { pickBand, SKATER_STATS, GOALIE_STATS } = require("./model");
 const { labelYear } = require("./inputs");
+const { goalieGames } = require("./playingTime");
 
 const DEFAULTS = {
   DECAY: 0.65,
@@ -77,17 +78,12 @@ function projectSeason({ pool, lines, rows, links, model, target, options = {} }
     if (!linesByPid.has(l.playerId)) linesByPid.set(l.playerId, []);
     linesByPid.get(l.playerId).push(l);
   }
-  const lastRegularLabel = [...new Set(lines.filter(l => l.type === "regular" && l.label < target.label).map(l => l.label))].sort().pop();
 
-  // Goalie games share per PWHL team (as before): weight = max(last regular season GP, 6).
-  const goalieWeight = new Map(), teamWeight = new Map();
-  for (const p of pool) {
-    if (p.position !== "G" || p.universeSource === "draft") continue;
-    const last = (linesByPid.get(p.playerId) || []).find(l => l.type === "regular" && l.label === lastRegularLabel);
-    const w = Math.max(last?.gp || 0, 6);
-    goalieWeight.set(p.playerId, w);
-    teamWeight.set(p.teamId, (teamWeight.get(p.teamId) || 0) + w);
-  }
+  // Goalie games: a depth chart per PWHL team (playingTime.js).
+  const goalieGP = goalieGames({
+    goalies: pool.filter(p => p.position === "G" && p.universeSource !== "draft"),
+    lines, targetLabel: target.label, depth: model.goalieDepth, teamGames: C.GAMES_PER_TEAM, constants: options.goalieConstants,
+  });
 
   // Camp rosters are out once any player is on a preseason or regular roster. From then on, a drafted
   // player who is on no roster (did not report, retired, unsigned) is projected to play 0 games.
@@ -151,8 +147,7 @@ function projectSeason({ pool, lines, rows, links, model, target, options = {} }
         evidenceLog.push({ source: r.source, season: r.season, gp: r.gp, weight: r2(w) });
       }
       const svPct = num / den;
-      const tw = teamWeight.get(p.teamId) || 6;
-      const egp = Math.min(C.GAMES_PER_TEAM, C.GAMES_PER_TEAM * ((goalieWeight.get(p.playerId) || 6) / tw));
+      const egp = goalieGP.get(p.playerId)?.games ?? 0;
       const sa = perGame.shotsAgainst;
       stats = {
         gamesPlayed: Math.round(egp),

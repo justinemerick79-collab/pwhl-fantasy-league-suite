@@ -113,6 +113,30 @@ function part2(model) {
   check(full.every((x, i) => x.overallRank === i + 1) && full.some(x => x.vorpScore < 0) && full.every(x => Number.isFinite(x.projectedFPP)), "ranks and VORP are assigned to every player");
 }
 
+function partGoalies() {
+  console.log("\nPART 2b — goalie games (depth chart)");
+  const { goalieGames, learnGoalieDepth } = require("./functions/projections/playingTime.js");
+  const gl = (pid, label, team, gp) => line(pid, label, "G", gp, { teamId: team });
+  // History, two seasons of 30 games: team A, starter 24 and backup 6; team B, a 15/15 tandem.
+  const hist = [];
+  for (const label of ["2024-25", "2025-26"]) {
+    hist.push(gl("starter", label, "A", 24), gl("backup", label, "A", 6));
+    hist.push(gl("tandem1", label, "B", 15), gl("tandem2", label, "B", 15));
+    hist.push({ ...line(`f_${label}`, label, "F", 30), teamId: "A" }, { ...line(`f2_${label}`, label, "F", 30), teamId: "B" });
+  }
+  const depth = learnGoalieDepth(hist, "2026-27");
+  check(depth.n === 4 && depth.shares[0] > depth.shares[1], `depth shares learned from 4 team-seasons: ${depth.shares.join(", ")}`);
+  const goalies = [
+    { playerId: "starter", teamId: "A" }, { playerId: "camp1", teamId: "A" }, { playerId: "camp2", teamId: "A" }, { playerId: "camp3", teamId: "A" },
+    { playerId: "tandem1", teamId: "B" }, { playerId: "tandem2", teamId: "B" }, { playerId: "free", teamId: "FA" },
+  ];
+  const g = goalieGames({ goalies, lines: hist, targetLabel: "2026-27", depth, teamGames: 30 });
+  check(g.get("starter").games > 20, `a starter with camp goalies behind her (her backup left) keeps her starts (${g.get("starter").games.toFixed(1)} of 30)`);
+  check(g.get("camp1").games === g.get("camp3").games && g.get("camp1").games < 4, `camp goalies with no PWHL games split the rest evenly (${g.get("camp1").games.toFixed(2)} each)`);
+  check(Math.abs(g.get("tandem1").games - g.get("tandem2").games) < 1e-9, "a tandem with equal history splits starts evenly");
+  check(g.get("free").games === 0, "a goalie with no PWHL team plays 0 games");
+}
+
 // ── Part 3: the callable path in the emulator ─────────────────────────────────────
 const S = "9931", PREV = "9930";
 const created = [];
@@ -146,6 +170,7 @@ async function part3() {
 try {
   const model = part1();
   part2(model);
+  partGoalies();
   await part3();
 } catch (err) {
   console.error("❌ unexpected error:", err.stack || err);

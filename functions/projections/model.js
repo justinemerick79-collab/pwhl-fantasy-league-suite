@@ -9,6 +9,7 @@
 const { posFamily } = require("../external/names");
 const { rowId } = require("../external/parsers");
 const { nextLabel } = require("./inputs");
+const { learnGoalieDepth } = require("./playingTime");
 
 /** Skater stats each source can inform, and what PWHL stat each maps to. */
 const SOURCE_STATS = {
@@ -175,7 +176,8 @@ function learnModel({ lines, rows, links, targetLabel }) {
     }
   }
 
-  return { targetLabel, factors, svShift, priors, constants: { FACTOR_K, SV_K, PRIOR_K_GAMES, MIN_SRC_GP, MIN_PWHL_GP } };
+  const goalieDepth = learnGoalieDepth(lines, targetLabel);
+  return { targetLabel, factors, svShift, priors, goalieDepth, constants: { FACTOR_K, SV_K, PRIOR_K_GAMES, MIN_SRC_GP, MIN_PWHL_GP } };
 }
 
 module.exports = { learnModel, pickBand, pairLabel, SOURCE_STATS, SKATER_STATS, GOALIE_STATS, PICK_BANDS, regularByPlayer };
