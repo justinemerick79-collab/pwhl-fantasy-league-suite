@@ -77,7 +77,8 @@ function scoreSeason({ projections, lines, label, priorLabel }) {
     return {
       p, fam: fam(p.position), a, gp,
       projGp: p.expectedGamesPlayed || 0, projTot: p.projectedFPP || 0,
-      projRate: p.expectedGamesPlayed ? p.projectedFPP / p.expectedGamesPlayed : 0,
+      // The rate, apart from games (a player projected to 0 games still has a per-game projection).
+      projRate: p.projectedFPPPerGame ?? (p.expectedGamesPlayed ? p.projectedFPP / p.expectedGamesPlayed : 0),
       actTot: a ? linePoints(a) : 0, actRate: gp ? linePoints(a) / gp : 0,
     };
   });
@@ -134,9 +135,13 @@ function pairedPreseason(seasons, target) {
     .sort((a, b) => (a.start < b.start ? 1 : -1))[0] || null;
 }
 
-/** Lower is better, except the Spearman lines (higher) and the bias (closer to 0). */
-function isWorse(key, before, now, tol = 0.0005) {
+/**
+ * Lower is better, except the Spearman lines (higher) and the bias (closer to 0). Changes within 0.25 % (at least
+ * 0.0005) are rounding, not a change: a rate taken from rounded season totals differs in the third decimal.
+ */
+function isWorse(key, before, now, minTol = 0.0005) {
   if (before === null || now === null || before === undefined) return false;
+  const tol = Math.max(minTol, Math.abs(before) * 0.0025);
   if (/Spearman/.test(key)) return now < before - tol;
   if (/Bias/.test(key)) return Math.abs(now) > Math.abs(before) + tol;
   return now > before + tol;

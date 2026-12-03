@@ -29,12 +29,14 @@ const DEFAULTS = {
   PLAYOFF_WEIGHT: 0.5,
   OUTSIDE_LOOKBACK: 2,   // outside seasons used: the last N before the target
   GAMES_PER_TEAM: 30,
+  TOI_PRIOR: 1.5,        // exponent of the ice-time scaling of a veteran's prior (0 = league average; backtest 2025-26)
 };
 const SCORING = {
   skaters: { goals: 2, assists: 1, plusMinus: 0.5, ppp: 0.5, shp: 0.5, sog: 0.1, hits: 0.1, blocks: 0.5, defensePoints: 0.5 },
   goalies: { wins: 4, otl: 1, ga: -2, saves: 0.2, shutouts: 3 },
 };
 const r2 = (x) => Math.round(x * 100) / 100;
+const TOI_SCALED = ["g", "a", "ppp", "sog"];
 
 function ageMultiplier(birthdate, targetStart) {
   let age = null;
@@ -49,10 +51,12 @@ function ageMultiplier(birthdate, targetStart) {
   return { age, multiplier: a < 24 ? 1.05 : a >= 29 ? 0.97 : 1.0 };
 }
 
+/** priorWeight: games of prior, one number or one per stat. */
 function blend(evidence, prior, stats, priorWeight) {
   const out = {};
   for (const s of stats) {
-    let num = prior ? (prior[s] || 0) * priorWeight : 0, den = prior ? priorWeight : 0;
+    const pw = typeof priorWeight === "number" ? priorWeight : priorWeight[s];
+    let num = prior ? (prior[s] || 0) * pw : 0, den = prior ? pw : 0;
     for (const e of evidence) if (s in e.rates) { num += e.weight * e.rates[s]; den += e.weight; }
     out[s] = den ? num / den : 0;
   }
@@ -110,7 +114,19 @@ function projectSeason({ pool, lines, rows, links, model, target, options = {} }
     // Prior
     const band = useDraft && link.draft ? pickBand(link.draft.pick) : "undrafted";
     const prior = isRookie ? model.priors.rookie[fam]?.[band] : model.priors.veteran[fam];
-    const priorRates = prior?.rates || {};
+    let priorRates = prior?.rates || {};
+    // A veteran regresses toward players with her ice time, not toward the league average: the prior's scoring
+    // rates are scaled by (her ice time a game ÷ the veteran average)^TOI_PRIOR. Ice time is the most stable
+    // skater stat (r 0.82–0.87 year to year), so it says what role she will have.
+    if (!isRookie && fam !== "G" && C.TOI_PRIOR && priorRates.toi > 0) {
+      let tw = 0, tt = 0;
+      for (const l of own) if (l.type === "regular" && l.toi > 0) { const w = l.gp * Math.pow(C.DECAY, lag(l.label)); tw += w; tt += w * (l.toi / l.gp); }
+      if (tw > 0) {
+        const ratio = Math.min(1.6, Math.max(0.5, tt / tw / priorRates.toi));
+        priorRates = { ...priorRates };
+        for (const s of TOI_SCALED) priorRates[s] = (priorRates[s] || 0) * Math.pow(ratio, C.TOI_PRIOR);
+      }
+    }
 
     // Outside rows usable for this target
     const outside = [];
@@ -187,7 +203,11 @@ function projectSeason({ pool, lines, rows, links, model, target, options = {} }
       evidence.push({ weight: w, rates });
       evidenceLog.push({ source: r.source, season: r.season, gp: r.gp, weight: r2(w) });
     }
-    const rate = blend(evidence, priorRates, SKATER_STATS, C.PRIOR_GAMES);
+    // Games of prior per stat (model.statPriorGames, by stat stability); else one PRIOR_GAMES for all.
+    const learned = options.perStatPrior !== false ? model.statPriorGames?.weights : null;
+    const priorGames = learned && !(isRookie && options.perStatPrior === "veterans")
+      ? Object.fromEntries(SKATER_STATS.map(s => [s, learned[s] ?? C.PRIOR_GAMES])) : C.PRIOR_GAMES;
+    const rate = blend(evidence, priorRates, SKATER_STATS, priorGames);
 
     // power-play / short-handed goal–assist split from her PWHL seasons, else 40/60
     const sum = (k) => own.reduce((t, l) => t + (l[k] || 0), 0);

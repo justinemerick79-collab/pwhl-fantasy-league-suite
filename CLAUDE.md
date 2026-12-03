@@ -350,7 +350,13 @@ learn → project → write. There is **one engine, on the server**; the old bro
   splits starts and goalies with no PWHL games split evenly. A goalie with no PWHL team plays 0 games. Before
   2026-12-02 every camp goalie counted as 6 games, so starters lost starts (Frankel 15.6 of 30).
 - **Engine** (`functions/projections/engine.js`): per stat, a weighted mean of PWHL seasons (GP × 0.65^lag), outside
-  seasons (GP × reliability × 0.65^lag; last two only) and the prior (8 games). Same output fields as before, plus
+  seasons (GP × reliability × 0.65^lag; last two only) and the prior. The prior's weight is **per stat**
+  (`model.statPriorGames`, Marcel-style): K = mean GP × (1 − r) / r from the season-to-season correlation r of each
+  stat (shots and blocks ~6 games, goals ~16, plus/minus ~90), clamped 4–150; 8 games for every stat while there are
+  fewer than 40 season pairs. A veteran's prior is the veteran average scaled by (her ice time a game ÷ average)^1.5
+  for goals, assists, PPP and shots (`TOI_PRIOR`): she regresses toward players with her role, not the league
+  average. Both were chosen on the backtest; rescaling old seasons to the league's current rates (2023-24 recorded
+  fewer blocks and hits) was tried and made 2025-26 worse, so it is not used. Same output fields as before, plus
   `evidence`, `rookie`, `priorBand`. Projection docs for players outside the season's pool are deleted on each run.
   A `draft`-source player (drafted, on no roster) projects to **0 games, 0.00 points** once any camp roster exists
   (`notOnRoster: true`); the run summary's `draftedNotOnRoster` says whether outside data shows her playing elsewhere

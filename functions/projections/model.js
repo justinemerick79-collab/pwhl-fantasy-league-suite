@@ -177,7 +177,41 @@ function learnModel({ lines, rows, links, targetLabel }) {
   }
 
   const goalieDepth = learnGoalieDepth(lines, targetLabel);
-  return { targetLabel, factors, svShift, priors, goalieDepth, constants: { FACTOR_K, SV_K, PRIOR_K_GAMES, MIN_SRC_GP, MIN_PWHL_GP } };
+  const statPriorGames = learnStatPriorGames(regular, targetLabel);
+  return { targetLabel, factors, svShift, priors, goalieDepth, statPriorGames, constants: { FACTOR_K, SV_K, PRIOR_K_GAMES, MIN_SRC_GP, MIN_PWHL_GP } };
 }
 
-module.exports = { learnModel, pickBand, pairLabel, SOURCE_STATS, SKATER_STATS, GOALIE_STATS, PICK_BANDS, regularByPlayer };
+/**
+ * How much to regress each skater stat (Marcel-style, by stat stability). For every pair of consecutive regular
+ * seasons with 15+ games in both, the correlation r of a stat's per-game rate from one season to the next gives
+ * the games of prior that halve a season's signal: K = mean games × (1 − r) / r (the standard reliability formula).
+ * Shots are stable (small K); plus/minus is mostly noise (large K). With fewer than MIN_PAIRS pairs every stat
+ * keeps the engine's single PRIOR_GAMES.
+ */
+const STAT_K_BOUNDS = [4, 150];
+const STAT_K_MIN_PAIRS = 40;
+function learnStatPriorGames(regular, targetLabel) {
+  const pairs = [];
+  for (const [, byLabel] of regular) {
+    for (const [label, l] of byLabel) {
+      const next = byLabel.get(nextLabel(label));
+      if (!next || next.label >= targetLabel || l.position === "G" || next.position === "G" || l.gp < 15 || next.gp < 15) continue;
+      pairs.push([l, next]);
+    }
+  }
+  if (pairs.length < STAT_K_MIN_PAIRS) return { pairs: pairs.length, weights: null };
+  const meanGp = pairs.reduce((t, [l]) => t + l.gp, 0) / pairs.length;
+  const weights = {}, r = {};
+  for (const s of SKATER_STATS) {
+    const xs = pairs.map(([l]) => (l[s] || 0) / l.gp), ys = pairs.map(([, n]) => (n[s] || 0) / n.gp);
+    const mx = xs.reduce((t, x) => t + x, 0) / xs.length, my = ys.reduce((t, y) => t + y, 0) / ys.length;
+    let num = 0, dx = 0, dy = 0;
+    xs.forEach((x, i) => { num += (x - mx) * (ys[i] - my); dx += (x - mx) ** 2; dy += (ys[i] - my) ** 2; });
+    const corr = dx && dy ? num / Math.sqrt(dx * dy) : 0;
+    r[s] = round4(corr);
+    weights[s] = Math.round(corr > 0 ? clamp(meanGp * (1 - corr) / corr, ...STAT_K_BOUNDS) : STAT_K_BOUNDS[1]);
+  }
+  return { pairs: pairs.length, meanGp: round4(meanGp), r, weights };
+}
+
+module.exports = { learnModel, learnStatPriorGames, pickBand, pairLabel, SOURCE_STATS, SKATER_STATS, GOALIE_STATS, PICK_BANDS, regularByPlayer };
