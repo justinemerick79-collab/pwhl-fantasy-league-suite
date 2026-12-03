@@ -1,5 +1,5 @@
 {
-  "note": "2026-12-02, before Phase 1 (engine as of PR #110)",
+  "note": "2026-12-02, PR 2: goalie depth chart",
   "seasons": {
     "5": {
       "roster": {
@@ -20,9 +20,9 @@
         },
         "goalies": {
           "n": 24,
-          "gpMAE": 5.473,
-          "totalMAE": 15.582,
-          "totalSpearman": 0.602
+          "gpMAE": 3.653,
+          "totalMAE": 14.604,
+          "totalSpearman": 0.632
         }
       },
       "camp": {
@@ -43,9 +43,9 @@
         },
         "goalies": {
           "n": 24,
-          "gpMAE": 5.913,
-          "totalMAE": 16.898,
-          "totalSpearman": 0.559
+          "gpMAE": 3.698,
+          "totalMAE": 14.506,
+          "totalSpearman": 0.662
         }
       }
     },
@@ -68,9 +68,9 @@
         },
         "goalies": {
           "n": 29,
-          "gpMAE": 5.598,
-          "totalMAE": 23.473,
-          "totalSpearman": 0.64
+          "gpMAE": 3.171,
+          "totalMAE": 17.303,
+          "totalSpearman": 0.717
         }
       },
       "camp": {
@@ -91,9 +91,9 @@
         },
         "goalies": {
           "n": 29,
-          "gpMAE": 6.116,
-          "totalMAE": 24.772,
-          "totalSpearman": 0.537
+          "gpMAE": 3.251,
+          "totalMAE": 17.599,
+          "totalSpearman": 0.71
         }
       }
     }

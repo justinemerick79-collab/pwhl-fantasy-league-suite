@@ -343,6 +343,12 @@ learn → project → write. There is **one engine, on the server**; the old bro
   source rate over players seen in both (college/SDHL → next PWHL season; Olympics → same season), shrunk toward a prior
   (K = 8 pairs). Rookie priors by draft-pick band (1–6, 7–12, 13–24, 25+, undrafted) from the 2024-25 on rookie
   classes (2023-24 is excluded: its "rookies" were established pros). Stored in `pwhl_projection_models/{S}`.
+- **Playing time** (`functions/projections/playingTime.js`) is projected apart from the rate (season total = rate ×
+  games). Goalies: a depth chart per PWHL team — the average share of team games by depth rank is learned from past
+  seasons (`model.goalieDepth`, about 73 / 29 / 3 %); each team's goalies are ordered by recent share of team games
+  (DECAY^lag over the last 3 seasons) and get half their rank's share and half their proportional share, so a tandem
+  splits starts and goalies with no PWHL games split evenly. A goalie with no PWHL team plays 0 games. Before
+  2026-12-02 every camp goalie counted as 6 games, so starters lost starts (Frankel 15.6 of 30).
 - **Engine** (`functions/projections/engine.js`): per stat, a weighted mean of PWHL seasons (GP × 0.65^lag), outside
   seasons (GP × reliability × 0.65^lag; last two only) and the prior (8 games). Same output fields as before, plus
   `evidence`, `rookie`, `priorBand`. Projection docs for players outside the season's pool are deleted on each run.
