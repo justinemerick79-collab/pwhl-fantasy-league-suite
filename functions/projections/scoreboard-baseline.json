@@ -1,22 +1,22 @@
 {
-  "note": "2026-12-02, PR 4: skater games played",
+  "note": "2026-12-02, Phase 2: shooting-% regression; no age steps on skater rates. CEO accepted top-30 forward bias +0.037->+0.039 (2024-25) and -0.120->-0.128 (2025-26)",
   "seasons": {
     "5": {
       "roster": {
         "skaters": {
           "n": 125,
-          "perGameMAE": 0.401,
-          "perGameSpearman": 0.602,
-          "totalMAE": 11.817,
-          "totalRMSE": 15.231,
-          "totalSpearman": 0.597,
-          "top30ForwardBias": 0.037
+          "perGameMAE": 0.387,
+          "perGameSpearman": 0.622,
+          "totalMAE": 11.331,
+          "totalRMSE": 14.882,
+          "totalSpearman": 0.615,
+          "top30ForwardBias": 0.039
         },
         "pool": {
           "n": 156,
-          "gpMAE": 5.142,
-          "totalMAE": 10.499,
-          "totalSpearman": 0.747
+          "gpMAE": 4.94,
+          "totalMAE": 10.103,
+          "totalSpearman": 0.763
         },
         "goalies": {
           "n": 24,
@@ -28,18 +28,18 @@
       "camp": {
         "skaters": {
           "n": 125,
-          "perGameMAE": 0.401,
-          "perGameSpearman": 0.602,
-          "totalMAE": 12.037,
-          "totalRMSE": 15.46,
-          "totalSpearman": 0.583,
-          "top30ForwardBias": 0.037
+          "perGameMAE": 0.387,
+          "perGameSpearman": 0.622,
+          "totalMAE": 11.592,
+          "totalRMSE": 15.06,
+          "totalSpearman": 0.602,
+          "top30ForwardBias": 0.039
         },
         "pool": {
           "n": 156,
           "gpMAE": 5.746,
-          "totalMAE": 11.045,
-          "totalSpearman": 0.712
+          "totalMAE": 10.681,
+          "totalSpearman": 0.729
         },
         "goalies": {
           "n": 24,
@@ -53,18 +53,18 @@
       "roster": {
         "skaters": {
           "n": 168,
-          "perGameMAE": 0.339,
-          "perGameSpearman": 0.645,
-          "totalMAE": 9.811,
-          "totalRMSE": 13.177,
-          "totalSpearman": 0.686,
-          "top30ForwardBias": -0.12
+          "perGameMAE": 0.334,
+          "perGameSpearman": 0.671,
+          "totalMAE": 9.596,
+          "totalRMSE": 12.993,
+          "totalSpearman": 0.706,
+          "top30ForwardBias": -0.128
         },
         "pool": {
           "n": 212,
           "gpMAE": 5.066,
-          "totalMAE": 8.759,
-          "totalSpearman": 0.799
+          "totalMAE": 8.57,
+          "totalSpearman": 0.812
         },
         "goalies": {
           "n": 29,
@@ -76,18 +76,18 @@
       "camp": {
         "skaters": {
           "n": 168,
-          "perGameMAE": 0.339,
-          "perGameSpearman": 0.645,
-          "totalMAE": 9.761,
-          "totalRMSE": 13.095,
-          "totalSpearman": 0.698,
-          "top30ForwardBias": -0.12
+          "perGameMAE": 0.334,
+          "perGameSpearman": 0.671,
+          "totalMAE": 9.52,
+          "totalRMSE": 12.895,
+          "totalSpearman": 0.718,
+          "top30ForwardBias": -0.128
         },
         "pool": {
           "n": 212,
           "gpMAE": 5.981,
-          "totalMAE": 9.209,
-          "totalSpearman": 0.782
+          "totalMAE": 8.992,
+          "totalSpearman": 0.797
         },
         "goalies": {
           "n": 29,
