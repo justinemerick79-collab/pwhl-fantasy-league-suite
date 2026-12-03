@@ -137,6 +137,21 @@ function partGoalies() {
   check(g.get("free").games === 0, "a goalie with no PWHL team plays 0 games");
 }
 
+function partRegression() {
+  console.log("\nPART 2c — regression by stat stability");
+  const { learnStatPriorGames, regularByPlayer } = require("./functions/projections/model.js");
+  // 50 players, two seasons of 30 games: shots repeat exactly (stable), plus/minus is reshuffled (noise).
+  const ls = [];
+  for (let i = 0; i < 50; i++) {
+    ls.push(line(`p${i}`, "2024-25", "F", 30, { sog: 30 + i * 2, plusMinus: (i * 7) % 11 - 5, g: 3 + (i % 9), toi: 30 * 900 }));
+    ls.push(line(`p${i}`, "2025-26", "F", 30, { sog: 31 + i * 2, plusMinus: (i * 5) % 13 - 6, g: 3 + ((i + 2) % 9), toi: 30 * 900 }));
+  }
+  const k = learnStatPriorGames(regularByPlayer(ls, "2026-27"), "2026-27");
+  check(k.pairs === 50 && k.weights.sog === 4 && k.weights.plusMinus === 150, `stable shots get the least prior (${k.weights.sog} games), noisy plus/minus the most (${k.weights.plusMinus})`);
+  const few = learnStatPriorGames(regularByPlayer(ls.slice(0, 20), "2026-27"), "2026-27");
+  check(few.weights === null, "with fewer than 40 season pairs the single prior weight is kept");
+}
+
 // ── Part 3: the callable path in the emulator ─────────────────────────────────────
 const S = "9931", PREV = "9930";
 const created = [];
@@ -171,6 +186,7 @@ try {
   const model = part1();
   part2(model);
   partGoalies();
+  partRegression();
   await part3();
 } catch (err) {
   console.error("❌ unexpected error:", err.stack || err);
