@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
-import { Lock, Shield, SlidersHorizontal } from 'lucide-react';
+import { ArrowLeftRight, Lock, Plus, Shield, SlidersHorizontal } from 'lucide-react';
 import { db } from '../firebase.js';
 import { doc, getDoc, collection, query, where, getDocs } from 'firebase/firestore';
 import { useAuth } from '../contexts/AuthContext';
@@ -13,10 +13,11 @@ import { submitAddDrop, submitWaiverClaim } from '../services/leagueService.js';
 import { normalizePosition } from '../services/pwhlService.js';
 import PwhlTeamLabel from './PwhlTeamLabel';
 import { isLeaguePreDraft } from '../services/leagueStatus.js';
-import { Button } from './ui/Button';
+import { Button, IconButton } from './ui/Button';
 import { SearchField, SegmentedControl } from './ui/Form';
 import { PlayerRow } from './ui/PlayerRow';
 import { PositionChip } from './ui/PositionChip';
+import { PlayerHeadshot } from './ui/PlayerHeadshot';
 import { StatusPill } from './ui/StatusPill';
 import { StatTable } from './ui/StatTable';
 import { EmptyState, ErrorState, SkeletonRows } from './ui/States';
@@ -607,20 +608,31 @@ export default function Players({ activeLeagueId, onProposeTrade }) {
   };
 
   // Free agent → Add, on waivers → Claim, another manager's player → Trade. None before the draft.
+  // "+" left of the headshot once the league has drafted (CEO, 2026-12-03): Add a free agent, Claim one on waivers.
+  // Rows without it keep the same space so the headshots line up.
+  const renderAcquire = (player) => {
+    if (!canAct) return undefined;
+    if (!canAcquire(player)) return <span className="block w-11 h-11" aria-hidden="true" />;
+    const verb = player.isOnWaivers ? 'Claim' : 'Add';
+    return (
+      <IconButton
+        label={`${verb} ${player.name}`}
+        onClick={() => openAddSheet(player)}
+        className="text-[var(--brand-primary-hover)] hover:text-[var(--brand-primary-hover)] hover:bg-[var(--brand-primary-tint)]"
+      >
+        <Plus className="w-5 h-5" strokeWidth={2.5} aria-hidden="true" />
+      </IconButton>
+    );
+  };
+
+  // Trade: an icon button (with its label for screen readers and as a tooltip), so the name keeps its room next to
+  // the "+" column and the headshot on a 375 px phone.
   const renderAction = (player) => {
-    if (canAcquire(player)) {
-      const verb = player.isOnWaivers ? 'Claim' : 'Add';
-      return (
-        <Button variant="secondary" onClick={() => openAddSheet(player)} aria-label={`${verb} ${player.name}`}>
-          {verb}
-        </Button>
-      );
-    }
     if (canTrade(player)) {
       return (
-        <Button variant="secondary" onClick={() => onProposeTrade(player)} aria-label={`Trade for ${player.name}`}>
-          Trade
-        </Button>
+        <IconButton label={`Trade for ${player.name}`} onClick={() => onProposeTrade(player)}>
+          <ArrowLeftRight className="w-5 h-5" aria-hidden="true" />
+        </IconButton>
       );
     }
     return null;
@@ -695,13 +707,14 @@ export default function Players({ activeLeagueId, onProposeTrade }) {
 
   const renderName = (player) => (
     <span className="flex items-center gap-2 min-w-0">
-      <PositionChip pos={player.pos} />
+      <PlayerHeadshot src={player.player_image || ''} name={player.name} />
       <span className="flex flex-col min-w-0">
         <span className="flex items-center gap-1.5 min-w-0">
           <span className="truncate text-sm font-semibold text-[var(--text-primary)]">{player.name}</span>
           {cantDropBadge(player)}
         </span>
         <span className="flex items-center gap-1.5 min-w-0 text-xs text-[var(--text-secondary)]">
+          <PositionChip pos={player.pos} size="sm" />
           <PwhlTeamLabel code={player.teamCode} logo={player.teamLogo || undefined} />
           {renderAvailability(player)}
         </span>
@@ -767,6 +780,7 @@ export default function Players({ activeLeagueId, onProposeTrade }) {
           renderName={renderName}
           nameSortKey="name"
           onRowClick={(player) => setSelectedCardPlayer(player)}
+          renderLead={canAct ? renderAcquire : undefined}
           renderAction={renderAction}
           highlightRow={(player) => player.owner.status === 'mine'}
         />
@@ -777,6 +791,8 @@ export default function Players({ activeLeagueId, onProposeTrade }) {
               <PlayerRow
                 pos={player.pos}
                 name={player.name}
+                image={player.player_image || ''}
+                lead={renderAcquire(player)}
                 team={player.teamCode}
                 teamLogo={player.teamLogo || undefined}
                 badges={cantDropBadge(player)}

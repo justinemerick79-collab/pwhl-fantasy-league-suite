@@ -50,6 +50,7 @@ export default function LineupSlotRow({
       <PlayerRow
         pos={player.pos || pos}
         name={player.name}
+        image={player.player_image || ''}
         team={player.team}
         teamLogo={player.teamLogo}
         meta={meta}

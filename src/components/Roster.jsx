@@ -375,7 +375,7 @@ export default function Roster({ activeLeagueId }) {
           const pos = slotPos[id] || normalizePosition(older.position) || 'F';
           map[id] = {
             id, name: older.name || `${older.first_name || ''} ${older.last_name || ''}`.trim() || `Player ${id}`,
-            pos, jersey_number: older.tp_jersey_number || '', teamId: '', teamCode: 'FA', team: 'FA',
+            pos, jersey_number: older.tp_jersey_number || '', player_image: older.player_image || '', teamId: '', teamCode: 'FA', team: 'FA',
             rating: pos === 'G' ? 85 : pos === 'D' ? 82 : 84,
             gameText: '', statLine: '', points: pointsMap[id] || 0.0, raw: older,
           };

@@ -725,6 +725,13 @@ is no router. Valid tabs: `home` (the base URL `/`), `matchup`, `roster`, `playe
 `shell/navigation.js#LEAGUE_TABS`, which all render `League` with a different `initialTab`. Styling is **Tailwind via CDN `<script>` in `index.html`** — there is no Tailwind build step,
 so no custom config or `@apply`.
 
+### Player headshots
+
+Players and Roster rows show the feed's `player_image` (`https://assets.leaguestat.com/pwhl/240x240/<id>.jpg`, stored
+on `pwhl_players` by the sync) through `ui/PlayerHeadshot.jsx`: https only, lazy, initials when missing or broken
+(CEO, 2026-12-03). `PlayerRow` takes `image` ('' = initials) and `lead`, an action left of the headshot — on Players
+the "+" (Add / Claim) once the league has drafted; `StatTable` has the same as `renderLead`.
+
 ### Team logos
 
 Plan: CEO, 2026-12-01. The manager edits the team name and logo from **Roster → pencil** (`roster/EditTeamSheet.jsx`).

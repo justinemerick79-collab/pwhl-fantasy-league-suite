@@ -1,10 +1,14 @@
 import { Lock } from 'lucide-react';
 import PwhlTeamLabel from '../PwhlTeamLabel';
 import { PositionChip } from './PositionChip';
+import { PlayerHeadshot } from './PlayerHeadshot';
 
 // The one player row (fantasy-patterns.md → "Player row"). Used in Roster, Players, Draft room, Matchup,
 // trade and waiver lists. Tap the row → player card (`onOpen`); the `action` sits in its own cell, never
 // inside the row button, so the two targets do not overlap. Callers format `value` (1 decimal for points).
+// `image` (the feed's `player_image`; '' for none) adds the headshot before the name; the position chip then moves to
+// the second line. `lead` is a second action, left of the headshot (Players: "+" to add; Roster: the slot pill), also
+// its own target. `hidePos` drops the chip when `lead` already says the position.
 
 const DENSITY = {
   compact: { row: 'min-h-[44px]', open: 'py-1.5 gap-2', name: 'text-sm', wrap: '' },
@@ -29,6 +33,9 @@ export function PlayerRow({
   mine = false,
   locked = false,
   lockReason,
+  image,
+  lead,
+  hidePos = false,
   className = '',
 }) {
   const d = DENSITY[density] || DENSITY.default;
@@ -50,17 +57,23 @@ export function PlayerRow({
     </span>
   );
 
+  const withImage = image !== undefined;
+  const chipInName = !hidePos && !withImage;
+  const chipInMeta = !hidePos && withImage && !compact;
+
   const body = (
     <>
-      <PositionChip pos={pos} />
+      {chipInName && <PositionChip pos={pos} />}
+      {withImage && <PlayerHeadshot src={image} name={name} size={compact ? 'sm' : 'md'} />}
       <span className="flex-1 min-w-0 flex flex-col">
         <span className="flex items-center gap-1.5 min-w-0">
           <span className={`truncate font-semibold text-[var(--text-primary)] ${d.name}`}>{name}</span>
           {badges}
           {compact && lockedTag}
         </span>
-        {!compact && (team || meta || locked) && (
+        {!compact && (team || meta || locked || chipInMeta) && (
           <span className="flex items-center gap-1.5 min-w-0 text-xs text-[var(--text-secondary)]">
+            {chipInMeta && <PositionChip pos={pos} size="sm" />}
             {team !== undefined && <PwhlTeamLabel code={team} logo={teamLogo} />}
             {meta && <span className="truncate">{meta}</span>}
             {lockedTag}
@@ -77,13 +90,14 @@ export function PlayerRow({
     </>
   );
 
-  const openClass = `flex-1 min-w-0 min-h-[44px] flex items-center text-left px-3 ${d.open} ${d.wrap}`;
+  const openClass = `flex-1 min-w-0 min-h-[44px] flex items-center text-left ${lead ? 'pl-1 pr-3' : 'px-3'} ${d.open} ${d.wrap}`;
 
   return (
     <div
       aria-current={selected || undefined}
       className={`flex items-center ${d.row} ${bg} ${className}`}
     >
+      {lead && <div className="shrink-0 pl-1 flex items-center">{lead}</div>}
       {onOpen ? (
         <button
           type="button"
