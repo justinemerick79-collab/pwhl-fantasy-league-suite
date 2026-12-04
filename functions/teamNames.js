@@ -6,7 +6,8 @@
  *  - reportName: a member reports another team's name, or the league's name (not their own). name_reports, one doc
  *    per name, admin read only — the same shape as logo_reports.
  *  - resolveNameReport (admin): reset to a default name, or keep.
- *  - rescanNames (admin, once): names saved before the filter; refused ones get a default name.
+ *  - rescanNames (admin, once): names saved before the filter; a preview first, then refused ones get a default name
+ *    and the old name is kept in name_resets.
  */
 const crypto = require("node:crypto");
 const { HttpsError } = require("firebase-functions/v2/https");
@@ -129,28 +130,42 @@ async function resolveNameReport(db, auth, data) {
 }
 
 /** Admin, once after the filter ships: every league and team name; refused ones get a default name. */
-async function rescanNames(db) {
-  const summary = { leagues: 0, teams: 0, leaguesReset: 0, teamsReset: 0, reset: [] };
+/**
+ * Names saved before the filter. `preview: true` lists what would change and writes nothing; without it each refused
+ * name gets a default name, and the old name is kept in name_resets (admin read) so a wrong reset can be undone by hand.
+ * Returns { leagues, teams, leaguesReset, teamsReset, reset: [{ leagueId, teamId?, kind, oldName, newName }], preview }.
+ */
+async function rescanNames(db, { preview = false } = {}) {
+  const summary = { leagues: 0, teams: 0, leaguesReset: 0, teamsReset: 0, reset: [], preview: Boolean(preview) };
+  const resetOne = async (ref, field, item) => {
+    summary.reset.push(item);
+    if (preview) return;
+    const log = db.collection("name_resets").doc();
+    const batch = db.batch();
+    batch.update(ref, { [field]: item.newName });
+    batch.set(log, { ...item, teamId: item.teamId || null, source: "rescan", at: new Date() });
+    await batch.commit();
+  };
   const leagues = await db.collection("fantasy_leagues").get();
   for (const l of leagues.docs) {
     summary.leagues++;
-    if (l.data().name && nameProblem(l.data().name)) {
-      await l.ref.update({ name: DEFAULT_LEAGUE_NAME });
+    const leagueName = l.data().name;
+    if (leagueName && nameProblem(leagueName)) {
       summary.leaguesReset++;
-      summary.reset.push({ leagueId: l.id, kind: "league" });
+      await resetOne(l.ref, "name", { leagueId: l.id, kind: "league", oldName: leagueName, newName: DEFAULT_LEAGUE_NAME });
     }
     const teams = await l.ref.collection("teams").get();
     const ids = teams.docs.map(d => d.id).sort();
     for (const t of teams.docs) {
       summary.teams++;
-      if (t.data().teamName && nameProblem(t.data().teamName)) {
-        await t.ref.update({ teamName: `Team ${ids.indexOf(t.id) + 1}` });
+      const teamName = t.data().teamName;
+      if (teamName && nameProblem(teamName)) {
         summary.teamsReset++;
-        summary.reset.push({ leagueId: l.id, teamId: t.id, kind: "team" });
+        await resetOne(t.ref, "teamName", { leagueId: l.id, teamId: t.id, kind: "team", oldName: teamName, newName: `Team ${ids.indexOf(t.id) + 1}` });
       }
     }
   }
-  console.log(`[Names] Rescan: ${JSON.stringify({ ...summary, reset: summary.reset.length })}`);
+  console.log(`[Names] Rescan${preview ? " preview" : ""}: ${JSON.stringify({ ...summary, reset: summary.reset.length })}`);
   return summary;
 }
 

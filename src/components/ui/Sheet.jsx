@@ -101,7 +101,7 @@ export function Sheet({ open, onClose, title, ariaLabel, children, footer, size 
 export function ConfirmSheet({ open, title, body, confirmLabel = 'Confirm', cancelLabel = 'Cancel', tone = 'default', onConfirm, onCancel }) {
   return (
     <Sheet open={open} onClose={onCancel} title={title} hideClose>
-      {body && <p className="text-sm text-[var(--text-secondary)] -mt-1">{body}</p>}
+      {body && <p className="text-sm text-[var(--text-secondary)] -mt-1 whitespace-pre-line">{body}</p>}
       <div className="mt-5 flex flex-col-reverse md:flex-row md:justify-end gap-2">
         <Button variant="secondary" onClick={onCancel} className="w-full md:w-auto">{cancelLabel}</Button>
         <Button variant={tone === 'danger' ? 'danger' : 'primary'} onClick={onConfirm} className="w-full md:w-auto">

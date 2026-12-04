@@ -276,15 +276,34 @@ export default function AdminPanel() {
     }
   };
 
-  // Team and league names (functions/teamNames.js#rescanNames): the name filter over every saved name, once.
+  // Team and league names (functions/teamNames.js#rescanNames): a preview first, then the reset after a confirm.
+  // The server keeps each old name in name_resets, so a wrong reset can be undone by hand.
   const handleCheckNames = async () => {
     setIsCheckingNames(true);
     try {
-      const res = await httpsCallable(functions, 'rescanNames', { timeout: 300000 })();
-      const { leagues = 0, teams = 0, leaguesReset = 0, teamsReset = 0, reset = [] } = res.data || {};
+      const rescan = httpsCallable(functions, 'rescanNames', { timeout: 300000 });
+      const found = (await rescan({ preview: true })).data || {};
+      const list = (found.reset || []).map(r => `${r.kind === 'league' ? 'League' : 'Team'} "${r.oldName}" → "${r.newName}"`);
+      const head = `Names: ${found.leagues || 0} leagues, ${found.teams || 0} teams checked.`;
+      if (!list.length) {
+        setLogoLog(`${head} No names to reset.`);
+        return;
+      }
+      setLogoLog([`${head} To reset:`, ...list].join('\n'));
+      const ok = await confirm({
+        title: `Reset ${list.length} ${list.length === 1 ? 'name' : 'names'}?`,
+        body: [...list.slice(0, 6), list.length > 6 ? `…and ${list.length - 6} more (see the log)` : '', 'Old names are saved.'].filter(Boolean).join('\n'),
+        confirmLabel: 'Reset',
+        tone: 'danger',
+      });
+      if (!ok) {
+        setLogoLog([`${head} Not reset:`, ...list].join('\n'));
+        return;
+      }
+      const done = (await rescan({})).data || {};
       setLogoLog([
-        `Names: ${leagues} leagues, ${teams} teams checked. Reset: ${leaguesReset} league, ${teamsReset} team names.`,
-        ...reset.map(r => `Reset: league ${r.leagueId}${r.teamId ? `, team ${r.teamId}` : ' (league name)'}`),
+        `${head} Reset ${done.leaguesReset || 0} league, ${done.teamsReset || 0} team names.`,
+        ...(done.reset || []).map(r => `${r.kind === 'league' ? 'League' : 'Team'} "${r.oldName}" → "${r.newName}"`),
       ].join('\n'));
     } catch (err) {
       setLogoLog(`Error: ${err.message}`);

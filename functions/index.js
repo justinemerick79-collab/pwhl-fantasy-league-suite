@@ -143,7 +143,7 @@ exports.resolveNameReport = onCall({ region: "us-central1" }, async (request) =>
 });
 exports.rescanNames = onCall({ region: "us-central1", timeoutSeconds: 300 }, async (request) => {
   await requireAdmin(request, "check team and league names");
-  return teamNames.rescanNames(db);
+  return teamNames.rescanNames(db, { preview: request.data?.preview === true });
 });
 exports.onTeamLogoChanged = onDocumentWritten(
   { document: "fantasy_leagues/{leagueId}/teams/{teamId}", region: "us-central1" },

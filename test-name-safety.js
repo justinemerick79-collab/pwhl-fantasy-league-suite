@@ -138,10 +138,21 @@ try {
   console.log("\n5. ONE-TIME NAME CHECK (rescanNames)");
   await leagueRef.collection("teams").doc("tC").update({ teamName: "Fag Five" }); // saved before the filter (admin write)
   await adb.doc(`fantasy_leagues/${fineMade.leagueId}`).update({ name: "Tabarnak League" });
+  const peek = await names.rescanNames(adb, { preview: true });
+  check(peek.preview && peek.teamsReset >= 1 && peek.leaguesReset >= 1 && await teamName("tC") === "Fag Five"
+    && (await adb.doc(`fantasy_leagues/${fineMade.leagueId}`).get()).data().name === "Tabarnak League"
+    && (await adb.collection("name_resets").get()).empty,
+    "the preview lists the names and changes nothing");
+  check(peek.reset.some(r => r.teamId === "tC" && r.oldName === "Fag Five" && r.newName === "Team 3"), "the preview shows the old and the new name");
   const scan = await names.rescanNames(adb);
   check(scan.teamsReset >= 1 && scan.leaguesReset >= 1 && await teamName("tC") === "Team 3"
     && (await adb.doc(`fantasy_leagues/${fineMade.leagueId}`).get()).data().name === "My PWHL League",
     `refused names get the default (${scan.teamsReset} team, ${scan.leaguesReset} league reset of ${scan.teams} teams, ${scan.leagues} leagues)`);
+  const saved = (await adb.collection("name_resets").get()).docs.map(d => d.data());
+  check(saved.some(r => r.teamId === "tC" && r.oldName === "Fag Five" && r.newName === "Team 3")
+    && saved.some(r => r.kind === "league" && r.oldName === "Tabarnak League"), "each reset keeps the old name in name_resets");
+  await signInAs("B");
+  await denied("a manager reads name_resets", () => getDocs(collection(db, "name_resets")));
   const again = await names.rescanNames(adb);
   check(again.teamsReset === 0 && again.leaguesReset === 0, "a second run changes nothing");
 
@@ -177,7 +188,7 @@ try {
   await allowed("offers older than 24 hours do not count", () => offer("tB", "pa1"));
 } finally {
   for (const id of [LEAGUE, ...createdLeagues]) await adb.recursiveDelete(adb.doc(`fantasy_leagues/${id}`)).catch(() => {});
-  for (const d of (await adb.collection("name_reports").get()).docs) await d.ref.delete();
+  for (const c of ["name_reports", "name_resets"]) for (const d of (await adb.collection(c).get()).docs) await d.ref.delete();
   await adb.doc("app_settings/active_season").delete().catch(() => {});
   await adb.doc("pwhl_seasons/991").delete().catch(() => {});
 }

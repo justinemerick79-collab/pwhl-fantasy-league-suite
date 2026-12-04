@@ -853,7 +853,9 @@ CEO, 2026-12-04. Apple App Review 1.2 (filter, report, block) for the parts of t
 - **Report** (League info → "Report or hide", `league/ReportSheet.jsx`): a team's name, its logo, or the league's name
   (not your own). `name_reports` (one doc per name, like `logo_reports`); Admin console → Name reports → Reset (default
   name "Team N" = place among the league's teams by id, or "My PWHL League") or Keep. "Check names"
-  (`rescanNames`, admin) resets names saved before the filter; run it once after the first deploy.
+  (`rescanNames`, admin) resets names saved before the filter; run it once after the first deploy. It runs a
+  **preview** first (`{ preview: true }`, writes nothing), shows old → new names in the log, and resets only after a
+  confirm. Each reset keeps the old name in `name_resets` (admin read, server write), to undo a wrong reset by hand.
 - **Hide** a team for yourself: `fantasy_leagues/{id}/hidden_teams/{uid}` `{ teamIds, updatedAt }` (own doc, members,
   ≤ 20). `hooks/useHiddenTeams.js#useMaskedTeams` shows a hidden team as "Team N" with initials on League, Matchup,
   Draft room, Players and the Home card. Ids, owners and rosters are unchanged — mask for display only, never write a
