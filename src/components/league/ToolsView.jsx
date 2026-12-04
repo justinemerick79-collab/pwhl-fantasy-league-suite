@@ -22,11 +22,32 @@ function CommissionerChip() {
   );
 }
 
+// A team's logo and name; tapping it opens the team's roster tray (TeamRosterSheet) when `onOpenTeam` is given.
+function TeamButton({ team, onOpenTeam, showAvatar = true }) {
+  const content = (
+    <>
+      {showAvatar && <TeamAvatar name={team.teamName} logo={team.logo} size="sm" />}
+      <span className="flex-1 min-w-0 truncate text-sm font-semibold text-[var(--text-primary)]">{team.teamName || 'Team'}</span>
+    </>
+  );
+  if (!onOpenTeam) return content;
+  return (
+    <button
+      type="button"
+      onClick={() => onOpenTeam(team)}
+      aria-label={`${team.teamName || 'Team'} roster`}
+      className="flex-1 min-w-0 min-h-[44px] flex items-center gap-3 text-left cursor-pointer rounded-lg hover:bg-[var(--bg-surface-alt)]"
+    >
+      {content}
+    </button>
+  );
+}
+
 const STEP_BUTTON = 'border border-[var(--border-primary)] bg-white disabled:opacity-40 disabled:cursor-default disabled:hover:bg-white';
 
 // Team slots (4–12) and removing a team: only before the draft is scheduled (functions/leagueManager.js).
 // `lockText` says why editing is off; null = editable.
-function TeamsCard({ teams, leagueData, lockText, saving, onChangeCount, onRemoveTeam }) {
+function TeamsCard({ teams, leagueData, lockText, saving, onChangeCount, onRemoveTeam, onOpenTeam }) {
   const maxTeams = leagueData.maxTeams || 0;
   const open = Math.max(0, maxTeams - teams.length);
   const commissionerId = leagueData.commissionerId || leagueData.ownerId;
@@ -65,8 +86,7 @@ function TeamsCard({ teams, leagueData, lockText, saving, onChangeCount, onRemov
           const isCommissioner = team.ownerId === commissionerId;
           return (
             <li key={team.id} className="flex items-center gap-3 min-h-[52px] px-4 border-t border-[var(--border-subtle)]">
-              <TeamAvatar name={team.teamName} logo={team.logo} size="sm" />
-              <span className="flex-1 min-w-0 truncate text-sm font-semibold text-[var(--text-primary)]">{team.teamName || 'Team'}</span>
+              <TeamButton team={team} onOpenTeam={onOpenTeam} />
               {isCommissioner && <CommissionerChip />}
               {editable && !isCommissioner && (
                 <IconButton
@@ -129,7 +149,7 @@ function DraftScheduledCard({ draftDate, onUnschedule }) {
   );
 }
 
-function DraftOrderCard({ leagueData, teams, isDraftScheduled, randomizing, onRandomize }) {
+function DraftOrderCard({ leagueData, teams, isDraftScheduled, randomizing, onRandomize, onOpenTeam }) {
   const order = leagueData.draftOrder || leagueMemberIds(leagueData);
   return (
     <section className={CARD}>
@@ -147,9 +167,11 @@ function DraftOrderCard({ leagueData, teams, isDraftScheduled, randomizing, onRa
           return (
             <li key={uid} className="flex items-center gap-3 min-h-[44px] px-4 border-t border-[var(--border-subtle)]">
               <span className="w-6 shrink-0 text-right text-sm font-semibold tabular-nums text-slate-500">{idx + 1}</span>
-              <span className={`flex-1 min-w-0 truncate text-sm ${team ? 'font-semibold text-[var(--text-primary)]' : 'text-slate-500'}`}>
-                {team ? team.teamName : 'Open slot'}
-              </span>
+              {team ? (
+                <TeamButton team={team} onOpenTeam={onOpenTeam} showAvatar={false} />
+              ) : (
+                <span className="flex-1 min-w-0 truncate text-sm text-slate-500">Open slot</span>
+              )}
               {uid === leagueData.ownerId && <CommissionerChip />}
             </li>
           );
@@ -224,6 +246,7 @@ export default function ToolsView({
   playoffSaving,
   onSavePlayoffTeams,
   rulesForm,
+  onOpenTeam,
 }) {
   const filling = isPending && !isFull;
   const canSchedule = isPending && !isDraftUnderway;
@@ -241,6 +264,7 @@ export default function ToolsView({
       saving={teamsSaving}
       onChangeCount={onChangeTeamCount}
       onRemoveTeam={onRemoveTeam}
+      onOpenTeam={onOpenTeam}
     />
   );
   const savedPlayoffTeams = Math.min(leagueData.scheduleSettings?.playoffTeams ?? 4, 8);
@@ -278,6 +302,7 @@ export default function ToolsView({
       isDraftScheduled={isDraftScheduled || isDraftUnderway}
       randomizing={randomizing}
       onRandomize={onRandomize}
+      onOpenTeam={onOpenTeam}
     />
   ) : null;
   const leagueName = (

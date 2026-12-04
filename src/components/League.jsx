@@ -24,6 +24,7 @@ import ActivityView from './league/ActivityView';
 import DraftRecapView from './league/DraftRecapView';
 import ToolsView from './league/ToolsView';
 import TeamsView from './league/TeamsView';
+import TeamRosterSheet from './shared/TeamRosterSheet';
 import CelebrationCard from './matchup/CelebrationCard';
 import RulesForm from './league/RulesForm';
 import { GOALIE_SCORING, SKATER_SCORING } from './league/leagueFormat';
@@ -62,6 +63,7 @@ function LeagueScreen({ activeLeagueId, initialTab, setActiveLeagueId }) {
   const [playersMap, setPlayersMap] = useState({});
   const [showProposeModal, setShowProposeModal] = useState(false);
   const [tradePartnerId, setTradePartnerId] = useState('');
+  const [rosterTeamId, setRosterTeamId] = useState(null); // another team's roster tray (TeamRosterSheet)
   const [tradeSends, setTradeSends] = useState([]);
   const [tradeReceives, setTradeReceives] = useState([]);
   const [tradeSubmitting, setTradeSubmitting] = useState(false);
@@ -704,6 +706,7 @@ function LeagueScreen({ activeLeagueId, initialTab, setActiveLeagueId }) {
             rankedTeams={rankedTeams}
             myTeamId={myTeam?.id}
             playoffTeams={Math.min(leagueData.scheduleSettings?.playoffTeams ?? 4, 8)}
+            onOpenTeam={t => setRosterTeamId(t.id)}
             className="lg:col-span-7"
           />
           <PlayoffBracket leagueData={leagueData} teams={teams} rankedTeams={rankedTeams} playoffMatchups={playoffMatchups} myTeamId={myTeam?.id} />
@@ -748,6 +751,7 @@ function LeagueScreen({ activeLeagueId, initialTab, setActiveLeagueId }) {
           myUid={currentUser?.uid}
           inviteCopied={inviteCopied}
           onCopyInvite={handleCopyInvite}
+          onOpenTeam={t => setRosterTeamId(t.id)}
         />
       )}
 
@@ -787,8 +791,18 @@ function LeagueScreen({ activeLeagueId, initialTab, setActiveLeagueId }) {
           playoffSaving={playoffSaving}
           onSavePlayoffTeams={handleSavePlayoffTeams}
           rulesForm={rulesForm}
+          onOpenTeam={t => setRosterTeamId(t.id)}
         />
       )}
+
+      <TeamRosterSheet
+        leagueId={activeLeagueId}
+        league={leagueData}
+        team={teams.find(t => t.id === rosterTeamId) || null}
+        myTeam={myTeam}
+        onClose={() => setRosterTeamId(null)}
+        onTradeSent={fetchLeagueDetails}
+      />
 
       <TradeBuilder
         open={showProposeModal && !!myTeam}

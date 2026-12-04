@@ -9,7 +9,14 @@ export function playerInfo(playersMap, id) {
     name: p?.name || `Player ${id}`,
     pos: p?.pos ? normalizePosition(p.pos) : '',
     teamCode: p?.teamCode || '',
+    image: p?.image || '',
   };
+}
+
+/** Most players a team may hold: bench + every starter slot (league.rosterSettings, defaults 4 + 6 F + 4 D + 1 G). */
+export function maxRosterSize(leagueData) {
+  const r = leagueData?.rosterSettings || {};
+  return (r.bench ?? 4) + (r.forwards?.starters ?? 6) + (r.defense?.starters ?? 4) + (r.goalies?.starters ?? 1);
 }
 
 /** Firestore Timestamp, Date, ISO string or millis → Date (null when missing or invalid). */

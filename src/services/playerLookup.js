@@ -9,7 +9,7 @@ import { collection, doc, getDoc, getDocs, query, where } from 'firebase/firesto
  * (the newest season wins), the same rule as `functions/rosterActions.js#resolvePosition`. Ids found nowhere
  * are left out — `playerInfo()` then shows "Player {id}".
  *
- * Returns { [id]: { id, name, pos, teamCode } }. `teamCode` maps the doc's PWHL team id through `pwhl_teams`;
+ * Returns { [id]: { id, name, pos, teamCode, image } }. `teamCode` maps the doc's PWHL team id through `pwhl_teams`;
  * a player with no team gets 'FA' (shown as the dashed chip by PwhlTeamLabel).
  */
 export async function loadPlayersById(seasonId, playerIds) {
@@ -53,6 +53,7 @@ export async function loadPlayersById(seasonId, playerIds) {
       id,
       name: p.name || `${p.first_name || ''} ${p.last_name || ''}`.trim(),
       pos: p.position || 'F',
+      image: typeof p.player_image === 'string' ? p.player_image : '',
       teamCode: p.team_code || (teamId != null ? teamCodeById[String(teamId)] : '') || 'FA'
     };
   });
