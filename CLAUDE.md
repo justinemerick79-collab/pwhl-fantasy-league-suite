@@ -500,7 +500,10 @@ admin). They are shown in LM Tools (`league/ToolsView.jsx` Teams card, `PlayoffS
   players (`functions/activityLog.js`: add/drop in `submitAddDrop`, waiver awards and processed trades in
   `transactions.js`). Draft picks are not logged there; Draft recap reads `draft/state`. A new roster-changing path must
   log too.
-- Roster pre-draft is an empty state; in preseason it opens on week 1's first game day.
+- Roster before and during the draft (CEO, 2026-12-03): the Starters and Bench slot tables with every slot blank (slot
+  label, dashed placeholder, no player, nothing to tap) under one note, "Your roster opens after the draft", with the draft
+  time (or "Draft in progress"). Picks do not show there until the draft completes. In preseason it opens on week 1's
+  first game day.
 - App keeps a live listener on the active league doc, so stage changes (draft completes) reach the shell at once.
   `DraftBanner` shows "You're up in the draft" on other tabs while a draft runs.
 - **Home** (`/`, `home/Home.jsx`; CEO, 2026-12-02): the landing page for **everyone**. Signed out it is the only screen:
