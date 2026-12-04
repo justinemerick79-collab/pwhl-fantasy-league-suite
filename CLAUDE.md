@@ -813,6 +813,13 @@ League info no longer has a My team form. The logo is one field on the team doc:
   once over every stored image logo. Run it **once after the first deploy of the check** — logos saved before
   2026-12-04 never had one. Refused → logo `null`, file deleted, `logo_rejections` (`source: 'rescan'`). A logo whose
   check fails is left and counted "not checked"; run again. A second run changes nothing.
+- **Reports** (issue #127; Apple App Review 1.2 needs a way to report): League info → "Report a team logo" (shown when
+  another team has an image logo; `league/ReportLogoSheet.jsx`) → `reportTeamLogo` (members only; not your own team;
+  icons and initials can't be reported). One `logo_reports` doc per logo file, `reporters` uids + `reportCount`, a
+  member counts once; a new reporter opens a kept report again. Admin console → Logo reports
+  (`admin/LogoReportsCard.jsx`, open reports, live) → `resolveLogoReport` (admin): **Reset** sets the logo to `null` only
+  if the team still shows the reported file, **Keep** closes it. `logo_reports` is admin read, server write.
+  Blocking an abusive user (also Apple 1.2) is not built yet.
 - **Attempt limit**: 10 logo attempts (uploads and links together) per user per hour, in `logo_attempts/{uid}`,
   counted before the fetch and the check.
 - **Cleanup**: `onTeamLogoChanged` deletes the old file when the logo changes or the team is deleted. This
@@ -821,7 +828,7 @@ League info no longer has a My team form. The logo is one field on the team doc:
   - `storage.rules`: signed-in users may read `team-logos/`; **nobody writes from the browser** (since 2026-12-04;
     before, a manager uploaded straight to their own folder, so no check could run before the league saw the image).
   - `firestore.rules#validLogo`: the browser may set only `null` or a preset. An `image` logo is set by the server.
-    A team name must be 1–30 characters. `logo_rejections` is admin read; `logo_attempts` has no rule (server only).
+    A team name must be 1–30 characters. `logo_rejections` and `logo_reports` are admin read; `logo_attempts` has no rule (server only).
   - The commissioner and admins can still change any team, for example to reset an offensive logo.
 - **Display**: `ui/TeamAvatar` takes `logo` on every screen; an image that fails to load shows initials. A new
   screen with a team avatar must pass `logo`.

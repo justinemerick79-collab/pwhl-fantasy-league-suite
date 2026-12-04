@@ -101,3 +101,20 @@ export async function importTeamLogoFromUrl(leagueId, teamId, url) {
   const res = await call({ leagueId, teamId, url });
   return res.data.logo;
 }
+
+/** Report another team's logo for review (functions/teamLogos.js#reportTeamLogo). Returns { alreadyReported }. */
+export async function reportTeamLogo(leagueId, teamId) {
+  const res = await httpsCallable(functions, 'reportTeamLogo')({ leagueId, teamId });
+  return res.data || {};
+}
+
+/** Admin: close a logo report — 'reset' (logo → initials) or 'keep'. Returns { status, logoChanged }. */
+export async function resolveLogoReport(reportId, action) {
+  const res = await httpsCallable(functions, 'resolveLogoReport')({ reportId, action });
+  return res.data || {};
+}
+
+/** Teams whose logo a manager may report: another team's uploaded or linked logo (not icons or initials). */
+export function reportableTeams(teams = [], myUid) {
+  return teams.filter(t => t.logo?.type === 'image' && t.logo.url && t.ownerId !== myUid);
+}

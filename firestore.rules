@@ -331,5 +331,11 @@ service cloud.firestore {
       allow read: if isAuthenticated() && isAdmin();
       allow write: if false;
     }
+    // Logos that league members reported (functions/teamLogos.js#reportTeamLogo): one doc per logo, with the
+    // reporters' uids. Admins only; written only by the server.
+    match /logo_reports/{id} {
+      allow read: if isAuthenticated() && isAdmin();
+      allow write: if false;
+    }
   }
 }

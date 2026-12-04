@@ -13,6 +13,7 @@ import { ErrorState, Skeleton } from './ui/States';
 import AdminCard from './admin/AdminCard';
 import SeasonSelect from './admin/SeasonSelect';
 import UsersList from './admin/UsersList';
+import LogoReportsCard from './admin/LogoReportsCard';
 
 // The owner account's role cannot be changed here. AuthContext does not expose an owner flag yet (AD-10).
 const OWNER_EMAIL = 'justinemerick79@gmail.com';
@@ -396,6 +397,8 @@ export default function AdminPanel() {
               {isCheckingLogos ? 'Checking…' : 'Check team logos'}
             </Button>
           </AdminCard>
+
+          <LogoReportsCard />
 
           <AdminCard title="Active season" hint="Used by all leagues.">
             <div className="flex flex-col sm:flex-row sm:items-end gap-3">

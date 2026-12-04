@@ -349,6 +349,71 @@ async function rescanTeamLogos(db, { checkSafety } = {}) {
   return summary;
 }
 
+/** One report doc per logo file: the same logo reported by many members is one entry with a count. */
+function logoReportId(leagueId, teamId, path) {
+  return `${leagueId}_${teamId}_${crypto.createHash("sha1").update(String(path)).digest("hex").slice(0, 12)}`;
+}
+
+/**
+ * Callable: a league member reports another team's image logo (issue #127; Apple App Review 1.2). Writes or adds to
+ * logo_reports/{id} (admin read only). A member counts once per logo; a repeat returns { alreadyReported: true }.
+ * A new report on a logo an admin kept opens it again.
+ * @param {{ leagueId: string, teamId: string }} data
+ */
+async function reportTeamLogo(db, auth, data, { loadLeagueForMember }) {
+  const { ref: leagueRef, league } = await loadLeagueForMember(db, auth, data.leagueId);
+  if (!data.teamId) throw fail("invalid-argument", "Team is required.");
+  const teamSnap = await leagueRef.collection("teams").doc(String(data.teamId)).get();
+  if (!teamSnap.exists) throw fail("not-found", "Team not found.");
+  const team = teamSnap.data();
+  if (team.ownerId === auth.uid) throw fail("failed-precondition", "You can't report your own logo.");
+  const logo = team.logo;
+  if (logo?.type !== "image" || !logo.path) throw fail("failed-precondition", "This team has no logo to report.");
+
+  const reportRef = db.collection("logo_reports").doc(logoReportId(leagueRef.id, teamSnap.id, logo.path));
+  return db.runTransaction(async (tx) => {
+    const snap = await tx.get(reportRef);
+    const reporters = snap.exists ? snap.data().reporters || [] : [];
+    if (reporters.includes(auth.uid)) return { alreadyReported: true };
+    const now = new Date();
+    tx.set(reportRef, {
+      leagueId: leagueRef.id, leagueName: league.name || "", teamId: teamSnap.id, teamName: team.teamName || "",
+      ownerId: team.ownerId || null, logoUrl: logo.url || "", logoPath: logo.path,
+      reporters: [...reporters, auth.uid], reportCount: reporters.length + 1,
+      firstReportedAt: snap.exists ? snap.data().firstReportedAt : now, lastReportedAt: now,
+      status: "open",
+    });
+    return { alreadyReported: false };
+  });
+}
+
+/**
+ * Admin: close a logo report. action "reset" sets the team's logo to initials (only if it still shows the reported
+ * file; onTeamLogoChanged then deletes the file); "keep" leaves it. Returns { status, logoChanged }.
+ * @param {{ reportId: string, action: "reset" | "keep" }} data
+ */
+async function resolveLogoReport(db, auth, data) {
+  if (!["reset", "keep"].includes(data.action)) throw fail("invalid-argument", "Choose reset or keep.");
+  if (!data.reportId) throw fail("invalid-argument", "Report is required.");
+  const reportRef = db.collection("logo_reports").doc(String(data.reportId));
+  return db.runTransaction(async (tx) => {
+    const snap = await tx.get(reportRef);
+    if (!snap.exists) throw fail("not-found", "Report not found.");
+    const report = snap.data();
+    const teamRef = db.collection("fantasy_leagues").doc(report.leagueId).collection("teams").doc(report.teamId);
+    const teamSnap = await tx.get(teamRef);
+    const stillShown = teamSnap.exists && teamSnap.data().logo?.path === report.logoPath;
+    let logoChanged = false;
+    if (data.action === "reset" && stillShown) {
+      tx.update(teamRef, { logo: null });
+      logoChanged = true;
+    }
+    const status = data.action === "reset" ? "reset" : "kept";
+    tx.update(reportRef, { status, resolvedBy: auth.uid, resolvedAt: new Date(), logoStillShown: stillShown });
+    return { status, logoChanged };
+  });
+}
+
 /** Trigger body: delete the previous logo file when a team's image changes or the team is deleted. */
 async function deleteReplacedLogo(before, after) {
   const oldPath = before?.logo?.type === "image" ? before.logo.path : null;
@@ -359,6 +424,6 @@ async function deleteReplacedLogo(before, after) {
 }
 
 module.exports = {
-  importTeamLogo, uploadTeamLogo, rescanTeamLogos, deleteReplacedLogo, checkImageSafety, isPrivateAddress, assertPublicHttpsUrl,
+  importTeamLogo, uploadTeamLogo, rescanTeamLogos, reportTeamLogo, resolveLogoReport, deleteReplacedLogo, checkImageSafety, isPrivateAddress, assertPublicHttpsUrl,
   MAX_STORED_BYTES, LOGO_PX, MAX_ATTEMPTS_PER_HOUR, BLOCK_AT,
 };

@@ -113,6 +113,15 @@ exports.rescanTeamLogos = onCall({ region: "us-central1", memory: "512MiB", time
   await requireAdmin(request, "check team logos");
   return teamLogos.rescanTeamLogos(db);
 });
+/** A league member reports another team's logo; admins review reports (Admin console → Logo reports; issue #127). */
+exports.reportTeamLogo = onCall({ region: "us-central1" }, async (request) => {
+  requireSignedIn(request);
+  return teamLogos.reportTeamLogo(db, request.auth, request.data || {}, { loadLeagueForMember: rosterActions.loadLeagueForMember });
+});
+exports.resolveLogoReport = onCall({ region: "us-central1" }, async (request) => {
+  await requireAdmin(request, "review logo reports");
+  return teamLogos.resolveLogoReport(db, request.auth, request.data || {});
+});
 exports.onTeamLogoChanged = onDocumentWritten(
   { document: "fantasy_leagues/{leagueId}/teams/{teamId}", region: "us-central1" },
   async (event) => {

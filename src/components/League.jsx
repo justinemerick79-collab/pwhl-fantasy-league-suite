@@ -749,7 +749,7 @@ function LeagueScreen({ activeLeagueId, initialTab, setActiveLeagueId }) {
       )}
 
       {initialTab === 'league_info' && (
-        <LeagueInfoView leagueData={leagueData} />
+        <LeagueInfoView leagueData={leagueData} leagueId={activeLeagueId} teams={teams} myUid={currentUser?.uid} />
       )}
 
       {initialTab === 'manager' && isCommish && (

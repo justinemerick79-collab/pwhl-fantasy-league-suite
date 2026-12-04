@@ -7,7 +7,8 @@
  * uploadTeamLogo (server re-encode, saved on the team); the trigger deleting the replaced file; the image safety check
  * (SafeSearch answers stubbed — no network): refusals store nothing and log no image, racy limit, fail closed, timeout;
  * the per-user attempt limit; importing a logo from a web link (stubbed fetch) and the link guard; the one-time
- * rescan of stored logos (refused → initials, missing file, check down, second run).
+ * rescan of stored logos (refused → initials, missing file, check down, second run); reporting a logo and the admin's
+ * keep / reset.
  */
 import { createRequire } from "node:module";
 import { connectAuthEmulator, createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut } from "firebase/auth";
@@ -34,6 +35,7 @@ const { getFirestore } = fnRequire("firebase-admin/firestore");
 const { getStorage } = fnRequire("firebase-admin/storage");
 const sharp = fnRequire("sharp");
 const teamLogos = fnRequire("./teamLogos.js");
+const { loadLeagueForMember } = fnRequire("./rosterActions.js");
 const BUCKET = "pwhl-fantasy-mobile-26.firebasestorage.app";
 initializeApp({ projectId: "pwhl-fantasy-mobile-26", storageBucket: BUCKET });
 const adb = getFirestore();
@@ -141,8 +143,8 @@ try {
   await rejects("an image rated VERY_LIKELY racy", () => teamLogos.uploadTeamLogo(adb, { uid: uids.B }, { leagueId: LEAGUE, teamId: "tB", image: small.toString("base64") }, { checkSafety: vision({ racy: "VERY_LIKELY" }) }), /can't use this image/);
   check(await filesNow() === before, "a refused image leaves no file in the bucket");
   check((await leagueRef.collection("teams").doc("tB").get()).data().logo?.type === "preset", "a refused image does not change the team's logo");
-  const rej = await adb.collection("logo_rejections").where("teamId", "==", "tB").where("source", "==", "upload").limit(1).get();
-  const r = rej.docs[0]?.data() || {};
+  const rej = await adb.collection("logo_rejections").where("teamId", "==", "tB").where("source", "==", "upload").get();
+  const r = rej.docs.map(d => d.data()).find(x => x.blocked?.includes("adult")) || {};
   check(await refusals() === 3 && r.uid === uids.B && r.blocked?.includes("adult") && /^[0-9a-f]{64}$/.test(r.sha256 || "")
     && !JSON.stringify(r).includes("http") && !Object.keys(r).some(k => /image|url|path/i.test(k)),
     "each refusal is logged with who, why and a hash, and no image or URL");
@@ -238,12 +240,54 @@ try {
     "a second run changes nothing and checks the one it missed");
   for (const id of ["tGood", "tBad", "tOdd", "tGone"]) await leagueRef.collection("teams").doc(id).delete();
 
+  console.log("\n4c. REPORT A LOGO (reportTeamLogo, resolveLogoReport; issue #127)");
+  await signInAs("M"); await signInAs("C"); await signInAs("B");
+  await leagueRef.update({ members: [uids.A, uids.B, uids.M] }); // C is not a member
+  const tRPath = await oldLogo("tR", uids.B, goodImg);
+  await leagueRef.collection("teams").doc("tP").set({ teamName: "Preset", ownerId: uids.M, players: [], logo: { type: "preset", id: "zap", color: "red" } });
+  const report = (key, teamId) => teamLogos.reportTeamLogo(adb, { uid: uids[key] }, { leagueId: LEAGUE, teamId }, { loadLeagueForMember });
+  const reportDocs = async () => (await adb.collection("logo_reports").where("teamId", "==", "tR").get()).docs;
+  const r1 = await report("A", "tR");
+  let [rDoc] = await reportDocs();
+  check(r1.alreadyReported === false && rDoc?.data().reportCount === 1 && rDoc.data().status === "open"
+    && rDoc.data().logoPath === tRPath && rDoc.data().teamName === "tR" && rDoc.data().leagueName === "Logo League",
+    "a member reports another team's logo → one open report with team, league and logo");
+  const r2 = await report("A", "tR");
+  check(r2.alreadyReported === true && (await reportDocs()).length === 1 && (await reportDocs())[0].data().reportCount === 1, "the same member again → still one report from that member");
+  await report("M", "tR");
+  check((await reportDocs())[0].data().reportCount === 2, "a second member → the same report, count 2");
+  await rejects("the owner reports their own logo", () => report("B", "tR"), /your own logo/);
+  await rejects("a built-in icon", () => report("A", "tP"), /no logo to report/);
+  await rejects("a non-member reports", () => report("C", "tR"), /not a member/);
+  await denied("a manager reads logo_reports", () => getDocs(collection(db, "logo_reports")));
+  const reportId = (await reportDocs())[0].id;
+  await rejects("an unknown action", () => teamLogos.resolveLogoReport(adb, { uid: uids.A }, { reportId, action: "delete" }), /reset or keep/);
+  const kept = await teamLogos.resolveLogoReport(adb, { uid: uids.A }, { reportId, action: "keep" });
+  check(kept.status === "kept" && (await reportDocs())[0].data().status === "kept" && (await logoOf("tR"))?.path === tRPath, "Keep closes the report and leaves the logo");
+  await leagueRef.update({ members: [uids.A, uids.B, uids.M, uids.C] });
+  await report("C", "tR");
+  check((await reportDocs())[0].data().status === "open" && (await reportDocs())[0].data().reportCount === 3, "a new member's report opens a kept report again");
+  const reset = await teamLogos.resolveLogoReport(adb, { uid: uids.A }, { reportId, action: "reset" });
+  check(reset.logoChanged === true && (await logoOf("tR")) === null && (await reportDocs())[0].data().status === "reset", "Reset sets the logo to initials and closes the report");
+  check(await waitFor(async () => !(await bucket.file(tRPath).exists())[0]), "the reset logo's file is deleted (trigger)");
+  const tR2Path = await oldLogo("tR2", uids.B, oddImg);
+  await report("A", "tR2");
+  await leagueRef.collection("teams").doc("tR2").update({ logo: { type: "preset", id: "star", color: "gold" } });
+  const stale = (await adb.collection("logo_reports").where("teamId", "==", "tR2").get()).docs[0];
+  const staleRes = await teamLogos.resolveLogoReport(adb, { uid: uids.A }, { reportId: stale.id, action: "reset" });
+  check(staleRes.logoChanged === false && (await logoOf("tR2"))?.type === "preset", "Reset after the team changed its logo leaves the new logo");
+  check(await waitFor(async () => !(await bucket.file(tR2Path).exists())[0]), "(the replaced file was deleted by the trigger)");
+  for (const id of ["tR", "tR2", "tP"]) await leagueRef.collection("teams").doc(id).delete();
+  await signInAs("B");
+
   console.log("\n5. DELETING THE TEAM REMOVES ITS LOGO FILE");
   await leagueRef.collection("teams").doc("tB").delete();
   check(await waitFor(async () => !(await bucket.file(saved.path).exists())[0]), "the trigger deletes the logo of a deleted team");
 } finally {
   await adb.recursiveDelete(leagueRef).catch(() => {});
-  for (const d of (await adb.collection("logo_rejections").where("leagueId", "==", LEAGUE).get()).docs) await d.ref.delete();
+  for (const c of ["logo_rejections", "logo_reports"]) {
+    for (const d of (await adb.collection(c).where("leagueId", "==", LEAGUE).get()).docs) await d.ref.delete();
+  }
   for (const uid of Object.values(uids)) await adb.doc(`logo_attempts/${uid}`).delete().catch(() => {});
   await bucket.deleteFiles({ prefix: "team-logos/" }).catch(() => {});
 }
