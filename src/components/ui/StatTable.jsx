@@ -8,6 +8,7 @@ import { ChevronDown, ChevronUp } from 'lucide-react';
 //
 // columns: [{ key, label, align = 'right', sortable = true, format?: (value, row) => node, title? }]
 // The name column is separate: `renderName(row)`, headed `nameLabel`, sorted by `nameSortKey` (omit = not sortable).
+// `renderLead(row)` puts an action in the name cell, left of the name button (Players: "+" to add); never opens the row.
 
 function ariaSort(active, dir) {
   if (!active) return 'none';
@@ -43,6 +44,7 @@ export function StatTable({
   nameSortKey,
   onRowClick,
   renderAction,
+  renderLead,
   actionLabel = 'Actions',
   highlightRow,
   stickyName = true,
@@ -115,16 +117,21 @@ export function StatTable({
                 onClick={onRowClick ? () => onRowClick(row) : undefined}
                 className={`group border-b border-[var(--border-subtle)] last:border-b-0 ${onRowClick ? 'cursor-pointer' : ''}`}
               >
-                <th scope="row" className={`${sticky} z-10 px-3 py-1.5 text-left font-normal ${cellBg}`}>
-                  {onRowClick ? (
-                    <button
-                      type="button"
-                      onClick={(e) => { e.stopPropagation(); onRowClick(row); }}
-                      className="w-full min-h-[44px] flex items-center text-left cursor-pointer rounded-md"
-                    >
-                      {renderName(row)}
-                    </button>
-                  ) : renderName(row)}
+                <th scope="row" className={`${sticky} z-10 ${renderLead ? 'pl-1 pr-3' : 'px-3'} py-1.5 text-left font-normal ${cellBg}`}>
+                  <div className="flex items-center gap-1">
+                    {renderLead && (
+                      <span className="shrink-0" onClick={(e) => e.stopPropagation()}>{renderLead(row)}</span>
+                    )}
+                    {onRowClick ? (
+                      <button
+                        type="button"
+                        onClick={(e) => { e.stopPropagation(); onRowClick(row); }}
+                        className="flex-1 min-w-0 min-h-[44px] flex items-center text-left cursor-pointer rounded-md"
+                      >
+                        {renderName(row)}
+                      </button>
+                    ) : renderName(row)}
+                  </div>
                 </th>
                 {columns.map(col => {
                   const value = row[col.key];

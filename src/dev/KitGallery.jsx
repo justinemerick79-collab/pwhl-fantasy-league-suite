@@ -128,6 +128,13 @@ export default function KitGallery() {
             <PlayerRow pos="D" name="Claire Thompson" team="VAN" meta="vs SEA Sat" value="—"
               action={<Button variant="primary">Add</Button>} />
           </div>
+          <p className="text-xs text-[var(--text-secondary)]">With headshot and a lead action (Players)</p>
+          <div className="rounded-xl border border-[var(--border-primary)] bg-white divide-y divide-[var(--border-subtle)] overflow-hidden">
+            <PlayerRow pos="F" name="Sarah Fillier" image="" team="NY" meta="Free agent" value="12.5" onOpen={() => {}}
+              lead={<IconButton label="Add Sarah Fillier" onClick={() => toast('Add')}><Plus className="w-5 h-5" aria-hidden="true" /></IconButton>} />
+            <PlayerRow pos="D" name="Renata Fast" image="https://invalid.example/none.jpg" team="TOR" meta="Rivals" value="3.5" onOpen={() => {}}
+              lead={<span className="block w-11 h-11" aria-hidden="true" />} />
+          </div>
           <p className="text-xs text-[var(--text-secondary)]">Compact</p>
           <div className="rounded-xl border border-[var(--border-primary)] bg-white divide-y divide-[var(--border-subtle)] overflow-hidden">
             <PlayerRow density="compact" pos="F" name="Hilary Knight" team="SEA" value="42.5" onOpen={() => {}} />
