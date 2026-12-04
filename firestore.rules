@@ -179,14 +179,12 @@ service cloud.firestore {
       return request.resource.data.diff(resource.data).affectedKeys();
     }
 
-    // Team name and logo, when changed (functions/teamLogos.js has the logo shapes). An image must be the writer's
-    // own upload in our bucket (team-logos/{uid}/…; storage.rules hold the size and type limits), so a browser can
-    // never point a logo at another site. Logos imported from a web link are written by the server.
+    // Team profile changes from the browser: the logo only (functions/teamLogos.js has the shapes). The team name is
+    // saved only by the server, after the name filter (setTeamName, functions/teamNames.js; issue #130).
     function validTeamProfile() {
       let d = request.resource.data;
-      let nameOk = !changedKeys().hasAny(['teamName'])
-        || (d.teamName is string && d.teamName.trim().size() > 0 && d.teamName.size() <= 30);
-      return nameOk && (!changedKeys().hasAny(['logo']) || validLogo(d.get('logo', null)));
+      return !changedKeys().hasAny(['teamName'])
+        && (!changedKeys().hasAny(['logo']) || validLogo(d.get('logo', null)));
     }
     // The browser may remove the logo or pick a built-in icon. An uploaded or linked image is set only by the server,
     // after the image safety check (functions/teamLogos.js; CEO, 2026-12-04).
@@ -212,10 +210,10 @@ service cloud.firestore {
       allow create: if isAuthenticated() && isAdmin();
       allow update: if isAuthenticated() && (
         isAdmin()
-        // Commissioner: settings, name, draft date and order, team owner changes.
-        // Not the invite code, the season or the creation time.
+        // Commissioner: settings, draft date and order, team owner changes. Not the invite code, the season, the
+        // creation time, or the name (setLeagueName runs the name filter; issue #130).
         || (request.auth.uid == resource.data.get('commissionerId', resource.data.get('ownerId', null))
-            && !changedKeys().hasAny(['inviteCode', 'season_id', 'createdAt'])
+            && !changedKeys().hasAny(['inviteCode', 'season_id', 'createdAt', 'name'])
             && validLeagueLimits())
       );
       allow delete: if canManageLeague(leagueId);
@@ -272,6 +270,15 @@ service cloud.firestore {
         allow delete: if false;
       }
       // Draft queue: private to its manager. The server removes drafted players (functions/draftRoom.js).
+      // Teams a member chose to hide on their own screens (issue #130): their name shows as "Team N" and their
+      // logo as initials, for this member only. Own doc only; members only; fixed keys.
+      match /hidden_teams/{uid} {
+        allow read: if isAuthenticated() && (request.auth.uid == uid || isAdmin());
+        allow create, update: if isAuthenticated() && request.auth.uid == uid && isLeagueMember(leagueId)
+          && request.resource.data.keys().hasOnly(['teamIds', 'updatedAt'])
+          && request.resource.data.teamIds is list && request.resource.data.teamIds.size() <= 20;
+        allow delete: if false;
+      }
       match /draft_queues/{uid} {
         allow read: if isAuthenticated() && (request.auth.uid == uid || isAdmin());
         allow create, update: if isAuthenticated() && request.auth.uid == uid && isLeagueMember(leagueId)
@@ -334,6 +341,11 @@ service cloud.firestore {
     // Logos that league members reported (functions/teamLogos.js#reportTeamLogo): one doc per logo, with the
     // reporters' uids. Admins only; written only by the server.
     match /logo_reports/{id} {
+      allow read: if isAuthenticated() && isAdmin();
+      allow write: if false;
+    }
+    // Team and league names that members reported (functions/teamNames.js#reportName). Admins only; server writes.
+    match /name_reports/{id} {
       allow read: if isAuthenticated() && isAdmin();
       allow write: if false;
     }

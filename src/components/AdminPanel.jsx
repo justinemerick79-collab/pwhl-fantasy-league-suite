@@ -14,6 +14,7 @@ import AdminCard from './admin/AdminCard';
 import SeasonSelect from './admin/SeasonSelect';
 import UsersList from './admin/UsersList';
 import LogoReportsCard from './admin/LogoReportsCard';
+import NameReportsCard from './admin/NameReportsCard';
 
 // The owner account's role cannot be changed here. AuthContext does not expose an owner flag yet (AD-10).
 const OWNER_EMAIL = 'justinemerick79@gmail.com';
@@ -38,6 +39,7 @@ export default function AdminPanel() {
   const [isRefreshingNews, setIsRefreshingNews] = useState(false);
   const [logoLog, setLogoLog] = useState('');
   const [isCheckingLogos, setIsCheckingLogos] = useState(false);
+  const [isCheckingNames, setIsCheckingNames] = useState(false);
   
   const [seasons, setSeasons] = useState([]);
   const [syncTargetSeason, setSyncTargetSeason] = useState('all');
@@ -274,6 +276,23 @@ export default function AdminPanel() {
     }
   };
 
+  // Team and league names (functions/teamNames.js#rescanNames): the name filter over every saved name, once.
+  const handleCheckNames = async () => {
+    setIsCheckingNames(true);
+    try {
+      const res = await httpsCallable(functions, 'rescanNames', { timeout: 300000 })();
+      const { leagues = 0, teams = 0, leaguesReset = 0, teamsReset = 0, reset = [] } = res.data || {};
+      setLogoLog([
+        `Names: ${leagues} leagues, ${teams} teams checked. Reset: ${leaguesReset} league, ${teamsReset} team names.`,
+        ...reset.map(r => `Reset: league ${r.leagueId}${r.teamId ? `, team ${r.teamId}` : ' (league name)'}`),
+      ].join('\n'));
+    } catch (err) {
+      setLogoLog(`Error: ${err.message}`);
+    } finally {
+      setIsCheckingNames(false);
+    }
+  };
+
   const handleExternalSync = async () => {
     setIsProcessing(true);
     setProjectionsLog('Syncing outside-league stats (NCAA, SDHL, Olympics)... about 3 minutes.');
@@ -387,18 +406,25 @@ export default function AdminPanel() {
           </AdminCard>
 
           <AdminCard
-            title="Team logos"
-            hint="Checks every uploaded or linked logo with the image safety check. A refused logo is reset to initials."
+            title="Team names and logos"
+            hint="Checks every saved name and logo. A refused one gets a default name or initials."
             log={logoLog}
             logPlaceholder="No runs yet"
             logTone={logoLog.startsWith('Error') || logoLog.includes('not be checked') ? 'danger' : 'neutral'}
           >
-            <Button onClick={handleCheckLogos} loading={isCheckingLogos} className="self-start">
-              {isCheckingLogos ? 'Checking…' : 'Check team logos'}
-            </Button>
+            <div className="flex flex-wrap gap-2">
+              <Button onClick={handleCheckLogos} loading={isCheckingLogos} disabled={isCheckingNames}>
+                {isCheckingLogos ? 'Checking…' : 'Check logos'}
+              </Button>
+              <Button onClick={handleCheckNames} loading={isCheckingNames} disabled={isCheckingLogos}>
+                {isCheckingNames ? 'Checking…' : 'Check names'}
+              </Button>
+            </div>
           </AdminCard>
 
           <LogoReportsCard />
+
+          <NameReportsCard />
 
           <AdminCard title="Active season" hint="Used by all leagues.">
             <div className="flex flex-col sm:flex-row sm:items-end gap-3">

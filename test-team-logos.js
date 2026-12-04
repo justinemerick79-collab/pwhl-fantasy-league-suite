@@ -99,11 +99,9 @@ try {
   const teamB = doc(db, `fantasy_leagues/${LEAGUE}/teams`, "tB");
   const teamA = doc(db, `fantasy_leagues/${LEAGUE}/teams`, "tA");
 
-  console.log("\n1. TEAM NAME AND BUILT-IN LOGO (firestore.rules)");
+  console.log("\n1. BUILT-IN LOGO (firestore.rules)");
   await signInAs("B");
-  await allowed("owner renames own team", () => updateDoc(teamB, { teamName: "Team Bravo" }));
-  await denied("owner sets a 31-character name", () => updateDoc(teamB, { teamName: "x".repeat(31) }));
-  await denied("owner sets a blank name", () => updateDoc(teamB, { teamName: "   " }));
+  await denied("owner renames own team directly (names go through setTeamName)", () => updateDoc(teamB, { teamName: "Team Bravo" }));
   await allowed("owner picks a built-in icon", () => updateDoc(teamB, { logo: { type: "preset", id: "flame", color: "red" } }));
   await denied("owner adds extra fields to a preset", () => updateDoc(teamB, { logo: { type: "preset", id: "flame", color: "red", x: 1 } }));
   await denied("owner points the logo at another site", () => updateDoc(teamB, { logo: { type: "image", url: "https://evil.example/x.png", path: `team-logos/${uids.B}/x.webp`, source: "upload" } }));

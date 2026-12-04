@@ -46,6 +46,8 @@ const ADMIN_ONLY = [
   "runNewsSync",
   "rescanTeamLogos",
   "resolveLogoReport",
+  "resolveNameReport",
+  "rescanNames",
 ];
 const TEST_EMAIL = "admin_callables_temp@example.com";
 const TEST_PASSWORD = "TempPassword123!";

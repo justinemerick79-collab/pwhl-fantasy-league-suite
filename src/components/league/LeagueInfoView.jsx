@@ -1,13 +1,12 @@
 import { useState } from 'react';
 import { Flag } from 'lucide-react';
 import { isLeagueInSeason } from '../../services/leagueStatus';
-import ReportLogoSheet from './ReportLogoSheet';
-import { reportableTeams } from '../../services/teamLogo';
+import ReportSheet from './ReportSheet';
 import { CARD, SECTION_TITLE, GOALIE_SCORING, SKATER_SCORING, formatDateTime, formatRuleValue } from './leagueFormat';
 
 // League → League info, for every manager: the league's basic settings, roster settings and scoring (read-only;
 // the commissioner edits them in LM Tools). Team name and logo are edited from Roster (roster/EditTeamSheet.jsx).
-// "Report a team logo" (ReportLogoSheet) shows when another team has an uploaded or linked logo.
+// "Report or hide" (ReportSheet): report a team or league name or a logo, or hide a team on your own screens.
 
 function ScoringList({ title, fields, values }) {
   return (
@@ -65,7 +64,8 @@ const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
 export default function LeagueInfoView({ leagueData, leagueId, teams = [], myUid }) {
   const [reporting, setReporting] = useState(false);
-  const canReport = Boolean(leagueId) && reportableTeams(teams, myUid).length > 0;
+  const isCommissioner = Boolean(myUid) && (leagueData.commissionerId || leagueData.ownerId) === myUid;
+  const canReport = Boolean(leagueId && myUid) && (teams.some(t => t.ownerId !== myUid) || !isCommissioner);
   const weeks = Number(leagueData.scheduleSettings?.matchupDuration || 1);
   const trade = leagueData.tradeSettings || {};
   const vetoes = trade.enableVetoes !== false;
@@ -109,13 +109,22 @@ export default function LeagueInfoView({ leagueData, leagueId, teams = [], myUid
             className="self-start inline-flex items-center gap-2 min-h-[44px] px-1 text-sm font-medium text-slate-600 hover:text-[var(--text-primary)] cursor-pointer"
           >
             <Flag className="w-4 h-4" aria-hidden="true" />
-            Report a team logo
+            Report or hide
           </button>
         )}
       </div>
 
       <ScoringTable scoringSettings={leagueData.scoringSettings} className="lg:col-span-7" />
-      {reporting && <ReportLogoSheet leagueId={leagueId} teams={teams} myUid={myUid} onClose={() => setReporting(false)} />}
+      {reporting && (
+        <ReportSheet
+          leagueId={leagueId}
+          leagueName={leagueData.name}
+          isCommissioner={isCommissioner}
+          teams={teams}
+          myUid={myUid}
+          onClose={() => setReporting(false)}
+        />
+      )}
     </div>
   );
 }

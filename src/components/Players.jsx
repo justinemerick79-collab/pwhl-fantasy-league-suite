@@ -3,6 +3,7 @@ import { ArrowLeftRight, Lock, Plus, Shield, SlidersHorizontal } from 'lucide-re
 import { db } from '../firebase.js';
 import { doc, getDoc, collection, query, where, getDocs } from 'firebase/firestore';
 import { useAuth } from '../contexts/AuthContext';
+import { useMaskedTeams } from '../hooks/useHiddenTeams';
 import { useTimeTravel } from '../contexts/TimeTravelContext';
 import { useData } from '../contexts/DataContext';
 import { useToast } from '../contexts/FeedbackContext';
@@ -93,7 +94,8 @@ export default function Players({ activeLeagueId, onProposeTrade }) {
   // Active database loader states
   const [loading, setLoading] = useState(true);
   const [loadingLeague, setLoadingLeague] = useState(true);
-  const [teamsList, setTeamsList] = useState([]);
+  const [loadedTeamsList, setTeamsList] = useState([]);
+  const teamsList = useMaskedTeams(activeLeagueId, loadedTeamsList); // teams this member hid show as "Team N"
   const [myTeam, setMyTeam] = useState(null);
   const [leagueData, setLeagueData] = useState(null);
   const [transactionLoading, setTransactionLoading] = useState(false);

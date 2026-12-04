@@ -12,6 +12,7 @@ import {
   updateDoc
 } from 'firebase/firestore';
 import { useAuth } from '../contexts/AuthContext';
+import { useMaskedTeams } from '../hooks/useHiddenTeams';
 import { useTimeTravel } from '../contexts/TimeTravelContext';
 import { useData } from '../contexts/DataContext';
 import { useConfirm, useToast } from '../contexts/FeedbackContext';
@@ -59,7 +60,8 @@ export default function DraftRoom({ activeLeagueId, setCurrentTab }) {
   const isWide = useIsWide();
 
   const [leagueData, setLeagueData] = useState(null);
-  const [teams, setTeams] = useState([]);
+  const [loadedTeams, setTeams] = useState([]);
+  const teams = useMaskedTeams(activeLeagueId, loadedTeams); // teams this member hid show as "Team N"
   const [draftState, setDraftState] = useState(null);
   const [loading, setLoading] = useState(true);
   // A failed league/draft read stops the loading screen and shows a retry (DR-06).

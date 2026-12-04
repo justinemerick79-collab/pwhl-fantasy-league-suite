@@ -404,6 +404,9 @@ async function cancelWaiverClaim(db, auth, data) {
 // Accepted trades are processed by functions/transactions.js (scheduled, and
 // onTradeWritten for 'accepted_immediate'), which re-checks rosters at that time.
 
+// Trade offers one team may send to the same team in 24 hours (issue #130; CEO to confirm the number).
+const MAX_TRADE_OFFERS_PER_DAY = 5;
+
 async function submitTradeProposal(db, auth, data) {
   const proposerSends = asIdList(data.proposerSends, "Players sent");
   const receiverSends = asIdList(data.receiverSends, "Players received");
@@ -428,6 +431,15 @@ async function submitTradeProposal(db, auth, data) {
   ];
   if (missing.length) throw fail("failed-precondition", `These players are not on the right roster: ${missing.join(", ")}.`);
 
+  // Offer limit (issue #130): MAX_TRADE_OFFERS_PER_DAY to the same team in 24 real hours, so offers cannot be used to
+  // pester a manager. Real clock, not the league's simulated date. One equality query (no composite index).
+  const since = Date.now() - 24 * 3600 * 1000;
+  const sent = await leagueRef.collection("trades").where("proposerTeamId", "==", proposerSnap.id).get();
+  const recent = sent.docs.filter(d => d.data().receiverTeamId === receiverSnap.id && (d.data().createdAt?.toMillis?.() || 0) > since).length;
+  if (recent >= MAX_TRADE_OFFERS_PER_DAY) {
+    throw fail("resource-exhausted", `You can send ${MAX_TRADE_OFFERS_PER_DAY} trade offers to a team each day. Try again tomorrow.`);
+  }
+
   const tradeRef = leagueRef.collection("trades").doc();
   await tradeRef.set({
     tradeId: tradeRef.id,
@@ -439,7 +451,8 @@ async function submitTradeProposal(db, auth, data) {
     receiverDrops,
     status: "pending",
     vetoes: [],
-    proposalDate: Timestamp.fromDate(now)
+    proposalDate: Timestamp.fromDate(now),
+    createdAt: Timestamp.now(),
   });
   return { tradeId: tradeRef.id };
 }
@@ -575,4 +588,5 @@ module.exports = {
   resolvePosition,
   leagueNow,
   loadLeagueForMember,
+  MAX_TRADE_OFFERS_PER_DAY,
 };

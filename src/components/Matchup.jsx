@@ -3,6 +3,7 @@ import { Trophy, Moon } from 'lucide-react';
 import { db } from '../firebase.js';
 import { doc, collection, getDocs, query, where, updateDoc, onSnapshot } from 'firebase/firestore';
 import { useAuth } from '../contexts/AuthContext';
+import { useMaskedTeams } from '../hooks/useHiddenTeams';
 import { useTimeTravel } from '../contexts/TimeTravelContext';
 import { useData } from '../contexts/DataContext';
 import { useToast } from '../contexts/FeedbackContext';
@@ -105,7 +106,8 @@ export default function Matchup({ activeLeagueId, setCurrentTab }) {
     } = activeSeasonData;
 
   const seasonDataLoading = loadingStates[seasonId] === true;
-  const [teams, setTeams] = useState([]);
+  const [loadedTeams, setTeams] = useState([]);
+  const teams = useMaskedTeams(activeLeagueId, loadedTeams); // teams this member hid show as "Team N"
   const [loading, setLoading] = useState(true);
   // Stamp of the matchup slice currently held in state. Compared against
   // matchupDataKey below to derive "refreshing" during render, rather than

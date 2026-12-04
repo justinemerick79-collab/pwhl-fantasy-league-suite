@@ -122,6 +122,29 @@ exports.resolveLogoReport = onCall({ region: "us-central1" }, async (request) =>
   await requireAdmin(request, "review logo reports");
   return teamLogos.resolveLogoReport(db, request.auth, request.data || {});
 });
+/** Team and league names (functions/teamNames.js, issue #130): saved only through the name filter. */
+const teamNames = require("./teamNames");
+const isAdminCheck = (auth) => rosterActions.isAdminUid(db, auth);
+exports.setTeamName = onCall({ region: "us-central1" }, async (request) => {
+  requireSignedIn(request);
+  return teamNames.setTeamName(db, request.auth, request.data || {}, { isAdmin: isAdminCheck });
+});
+exports.setLeagueName = onCall({ region: "us-central1" }, async (request) => {
+  requireSignedIn(request);
+  return teamNames.setLeagueName(db, request.auth, request.data || {}, { isAdmin: isAdminCheck });
+});
+exports.reportName = onCall({ region: "us-central1" }, async (request) => {
+  requireSignedIn(request);
+  return teamNames.reportName(db, request.auth, request.data || {}, { loadLeagueForMember: rosterActions.loadLeagueForMember });
+});
+exports.resolveNameReport = onCall({ region: "us-central1" }, async (request) => {
+  await requireAdmin(request, "review name reports");
+  return teamNames.resolveNameReport(db, request.auth, request.data || {});
+});
+exports.rescanNames = onCall({ region: "us-central1", timeoutSeconds: 300 }, async (request) => {
+  await requireAdmin(request, "check team and league names");
+  return teamNames.rescanNames(db);
+});
 exports.onTeamLogoChanged = onDocumentWritten(
   { document: "fantasy_leagues/{leagueId}/teams/{teamId}", region: "us-central1" },
   async (event) => {
