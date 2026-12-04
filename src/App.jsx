@@ -436,9 +436,11 @@ function App() {
 
   // After a create or join on the Get Started screen: open the new league on
   // Matchup, which shows the invite code while the league fills.
-  const handleLeagueReady = useCallback((leagueId, leagueName) => {
+  // Join opens the league's first tab; create opens LM Tools ('manager'), where the new commissioner
+  // sets the league up (CEO, 2026-12-04).
+  const handleLeagueReady = useCallback((leagueId, leagueName, tab = 'matchup') => {
     setShowGetStarted(false);
-    setCurrentTab('matchup');
+    setCurrentTab(tab);
     handleSetActiveLeague(leagueId, leagueName);
   }, [handleSetActiveLeague]);
 

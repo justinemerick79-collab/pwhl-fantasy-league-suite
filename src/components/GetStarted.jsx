@@ -80,7 +80,7 @@ export default function GetStarted({ onLeagueReady, onBack }) {
       const name = defaultLeagueName(currentUser);
       const { leagueId } = await createLeague(name, teamCount, currentUser.uid, randomTeamName());
       track('league_create', { league_id: leagueId, max_teams: teamCount });
-      onLeagueReady(leagueId, name);
+      onLeagueReady(leagueId, name, 'manager'); // LM Tools: the commissioner sets the league up next
     } catch (err) {
       console.error(err);
       setCreateError("Couldn't create. Try again.");
