@@ -19,6 +19,8 @@ export default function OnTheClockBanner({
   secondsLeft,
   autoPickOn,
   onToggleAutoPick,
+  lobbyClock = null, // before pick 1: a Countdown to the draft time (lobby)
+  lobbyTime = null,  // and the time it starts, "Sat, Dec 6 · 7:00 PM"
 }) {
   const warn = started && isMyTurn && secondsLeft <= 10;
   const clock = formatCountdown(secondsLeft * 1000);
@@ -32,12 +34,14 @@ export default function OnTheClockBanner({
       <div className="flex items-center justify-between gap-3">
         <div className="min-w-0">
           <h1 className="font-sports text-xl font-bold leading-tight truncate">
-            {!started ? 'Draft not started' : isMyTurn ? "You're up" : `${teamName} is picking`}
+            {!started ? (lobbyClock ? 'Draft starts in' : 'Draft starting') : isMyTurn ? "You're up" : `${teamName} is picking`}
           </h1>
           {started && (
             <p className="text-sm text-white/70 tabular-nums">Rd {round} · Pick {pickNumber}</p>
           )}
+          {!started && lobbyTime && <p className="text-sm text-white/70">{lobbyTime}</p>}
         </div>
+        {!started && lobbyClock && <div className="shrink-0">{lobbyClock}</div>}
         {started && (
           <span
             className={`shrink-0 font-sports font-black text-4xl leading-none tabular-nums transition-colors ${timerTone(secondsLeft, isMyTurn)}`}
@@ -60,14 +64,16 @@ export default function OnTheClockBanner({
         {warn ? 'Auto-pick in 10 seconds' : ''}
       </div>
 
-      <div className="mt-1 border-t border-white/10">
+      {/* The auto-draft flag lives on the draft document, which exists from pick 1. */}
+      {started && <div className="mt-1 border-t border-white/10">
         <Switch
           checked={autoPickOn}
           onChange={onToggleAutoPick}
           label="Auto-pick"
           className="!text-white"
         />
-      </div>
+      </div>}
+      {!started && <div className="pb-2" />}
     </section>
   );
 }

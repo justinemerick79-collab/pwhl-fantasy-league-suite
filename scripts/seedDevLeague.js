@@ -16,6 +16,8 @@
  *   filling         — league created, 2 of 4 teams joined (invite + joined list).
  *   unscheduled     — league full, no draft time (commissioner sets it on the Draft tab).
  *   scheduled       — league full, draft in 2 days (countdown).
+ *   lobby [min]     — league full, draft in 30 minutes (or [min]): the draft room is open (players, queue).
+ *                     When the time comes, any member's room starts the draft (startDueDraft).
  *   preseason       — drafted, schedule built, lineups saved; the simulation clock is a week BEFORE week 1.
  *   admin           — only makes the test account an admin (users/{uid}.role), to open the Admin console.
  *                     Changes no league data. `user` sets it back to a normal manager.
@@ -171,6 +173,12 @@ if (stage === "draft") {
   }
   // Give you an hour on the clock so nothing auto-picks while you look.
   await db.doc(`fantasy_leagues/${created.leagueId}/draft/state`).update({ pickDeadline: Timestamp.fromMillis(Date.now() + 3600 * 1000) });
+}
+
+if (stage === "lobby") {
+  const minutes = Number(process.argv[3]) || 30;
+  await db.collection("fantasy_leagues").doc(created.leagueId).update({ draftDate: new Date(Date.now() + minutes * 60000).toISOString() });
+  console.log(`Draft set ${minutes} minute(s) from now.`);
 }
 
 if (stage === "scheduled") {

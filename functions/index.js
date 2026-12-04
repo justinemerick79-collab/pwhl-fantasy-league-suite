@@ -14,8 +14,8 @@ const { planGameDay, reconcileRecentGames, ensureWeekOfficial, snapshotLiveDay, 
 const { pacificDateStr, addDays } = require("./dates");
 const { runSync } = require("./dataSync");
 const { resolveLeagueSeasonId } = require("./leagueSeason");
-const { loadRankLines, projectedPoints } = require("./draftRanking");
-const { loadSeasonPlayerPool } = require("./universeSeason");
+const { loadDraftPool, chooseFromPool } = require("./draftPool");
+const { TIER_NAMES } = require("./draftChoice");
 const { runProjections } = require("./projections/run");
 const { runExternalSync } = require("./external/sync");
 const { createLeagueForUser, joinLeagueForUser, deleteLeagueForUser, requireSignedIn } = require("./leagueMembership");
@@ -82,6 +82,18 @@ for (const [name, fn] of Object.entries({
     return fn(db, request.auth, request.data || {});
   });
 }
+
+/**
+ * Draft room (functions/draftRoom.js): any member starts a draft whose time has passed.
+ */
+const draftRoom = require("./draftRoom");
+exports.startDueDraft = onCall({ region: "us-central1" }, async (request) => {
+  requireSignedIn(request);
+  return draftRoom.startDueDraft(db, request.auth, request.data || {}, {
+    loadLeagueForMember: rosterActions.loadLeagueForMember,
+    leagueNow: rosterActions.leagueNow,
+  });
+});
 
 /**
  * Team logos (functions/teamLogos.js): import a logo from a web link (our own resized copy, never a hot link),
@@ -1050,18 +1062,20 @@ async function handleDraftStateChange(docSnap) {
   processingDrafts.add(processKey);
 
   try {
-    // 2. Fetch user profile to check if they are a bot
-    const userRef = db.collection("users").doc(currentPickerId);
-    const userSnap = await userRef.get();
-    if (!userSnap.exists || !userSnap.data().isBot) {
-      // It's a human user - pause the draft and wait for manual UI input
+    // 2. Who picks automatically: a bot (users/{uid}.isBot) or a manager on auto-draft. A manager on auto-draft
+    // is picked for here, on the write itself, so auto-draft does not depend on any browser being open.
+    const userSnap = await db.collection("users").doc(currentPickerId).get();
+    const isBot = userSnap.exists && userSnap.data().isBot === true;
+    const onAutoDraft = draftData.autoDraftUsers?.[currentPickerId] === true;
+    if (!isBot && !onAutoDraft) {
+      // A human on the clock: wait for a pick from the browser.
       processingDrafts.delete(processKey);
       return;
     }
 
-    console.log(`[Draft Engine] Bot turn detected for bot user: ${currentPickerId} at path: ${draftPath} (Pick index: ${currentPickIndex})`);
+    console.log(`[Draft Engine] ${isBot ? "Bot" : "Auto-draft"} turn for ${currentPickerId} at path: ${draftPath} (Pick index: ${currentPickIndex})`);
 
-    // 3. Wait 3 seconds to simulate thinking
+    // 3. Wait 3 seconds to simulate thinking (and give a manager a moment to turn auto-draft off)
     await new Promise(resolve => setTimeout(resolve, 3000));
 
     // Get the latest draft state doc to ensure we have fresh data before committing to pick
@@ -1072,7 +1086,7 @@ async function handleDraftStateChange(docSnap) {
       return;
     }
     const freshPickerId = freshDraftData.current_pick_owner_id || freshDraftData.currentTeamOnClock;
-    if (freshPickerId !== currentPickerId) {
+    if (freshPickerId !== currentPickerId || (!isBot && freshDraftData.autoDraftUsers?.[currentPickerId] !== true)) {
       processingDrafts.delete(processKey);
       return;
     }
@@ -1082,70 +1096,31 @@ async function handleDraftStateChange(docSnap) {
     const parentCollection = pathSegments[0]; // e.g. "fantasy_leagues" or "leagues"
     const leagueId = pathSegments[1];
 
-    // 5. Fetch the league's season player pool and teams outside the transaction (disallowed inside transaction).
-    // Only the league's season: reading every season let the bot draft a player from an old
-    // season's doc. Rosters and picks store the bare player id, so dedupe by player_id.
-    // Leagues made by createLeague store no season_id; they play the app's active season.
-    const leagueSnapForPool = await db.collection(parentCollection).doc(leagueId).get();
-    let leagueSeasonId = leagueSnapForPool.exists ? leagueSnapForPool.data().season_id : undefined;
+    // 5. Load the league's season player pool, draft values and teams outside the transaction (long reads,
+    // and the season safety net may write the league doc: either inside the transaction failed the pick with
+    // "Transaction is invalid or closed"). Only the league's season: reading every season let the bot draft a
+    // player from an old season's doc. Leagues made by createLeague store no season_id; they play the active season.
+    const preLeagueSnap = await db.collection(parentCollection).doc(leagueId).get();
+    const preLeague = preLeagueSnap.exists ? preLeagueSnap.data() : {};
+    let leagueSeasonId = preLeague.season_id;
     if (leagueSeasonId === undefined || leagueSeasonId === null || leagueSeasonId === '') {
       const activeSnap = await db.collection("app_settings").doc("active_season").get();
       leagueSeasonId = activeSnap.exists ? activeSnap.data().active_season_id : undefined;
     }
-    let allPlayers = [];
-    if (leagueSeasonId !== undefined && leagueSeasonId !== null && leagueSeasonId !== '') {
-      const pool = await loadSeasonPlayerPool(db, leagueSeasonId);
-      if (pool.isFallback) {
-        console.log(`[Draft Engine] League ${leagueId}: season ${leagueSeasonId} has no players; using season ${pool.seasonId} pool.`);
-      }
-      const seenPlayerIds = new Set();
-      pool.docs.forEach(d => {
-        const data = d.data();
-        const bareId = String(data.player_id ?? data.id ?? d.id.split("_").pop());
-        if (seenPlayerIds.has(bareId)) return;
-        seenPlayerIds.add(bareId);
-        allPlayers.push({ ...data, id: d.id, player_id: bareId });
-      });
-    } else {
+    if (leagueSeasonId === undefined || leagueSeasonId === null || leagueSeasonId === '') {
       console.warn(`[Draft Engine] League ${leagueId} has no season_id and there is no active season; cannot pick a season player pool.`);
     }
-
-    // Fallback scouting pool if collection is empty
-    if (allPlayers.length === 0) {
-      allPlayers = [
-        { id: "pwhl_1", name: "Marie-Philip Poulin", pos: "F", team: "MTL", rating: 94, stats: "2G, 1A, +3", points: 28.5 },
-        { id: "pwhl_2", name: "Natalie Spooner", pos: "F", team: "TOR", rating: 92, stats: "3G, 1A, +2", points: 34.0 },
-        { id: "pwhl_3", name: "Sarah Nurse", pos: "F", team: "TOR", rating: 89, stats: "1G, 1A, +1", points: 19.0 },
-        { id: "pwhl_4", name: "Hilary Knight", pos: "F", team: "BOS", rating: 90, stats: "1G, 0A, -1", points: 14.5 },
-        { id: "pwhl_5", name: "Alex Carpenter", pos: "F", team: "NY", rating: 88, stats: "1G, 2A, +1", points: 21.0 },
-        { id: "pwhl_6", name: "Brianne Jenner", pos: "F", team: "OTT", rating: 87, stats: "0G, 2A, 0", points: 12.0 },
-        { id: "pwhl_7", name: "Kendall Coyne Schofield", pos: "F", team: "MIN", rating: 89, stats: "1G, 1A, 0", points: 15.5 },
-        { id: "pwhl_8", name: "Erin Ambrose", pos: "D", team: "MTL", rating: 91, stats: "0G, 3A, +2", points: 22.0 },
-        { id: "pwhl_9", name: "Renata Fast", pos: "D", team: "TOR", rating: 90, stats: "1G, 0A, +1", points: 18.5 },
-        { id: "pwhl_10", name: "Megan Keller", pos: "D", team: "BOS", rating: 89, stats: "0G, 2A, -1", points: 15.0 },
-        { id: "pwhl_11", name: "Jocelyne Larocque", pos: "D", team: "TOR", rating: 86, stats: "0G, 1A, 0", points: 11.5 },
-        { id: "pwhl_12", name: "Aerin Frankel", pos: "G", team: "BOS", rating: 93, stats: "2W, 58SV, 1.95GAA", points: 42.0 },
-        { id: "pwhl_13", name: "Ann-Renée Desbiens", pos: "G", team: "MTL", rating: 91, stats: "1W, 54SV, 2.45GAA", points: 32.0 },
-        { id: "pwhl_14", name: "Nicole Hensley", pos: "G", team: "MIN", rating: 88, stats: "1W, 52SV, 2.80GAA", points: 27.5 }
-      ];
-    }
+    const seasonIdStr = parentCollection === "fantasy_leagues"
+      ? await resolveLeagueSeasonId(db, leagueId, preLeague)
+      : String(preLeague.season_id || "");
+    const pool = await loadDraftPool(db, leagueSeasonId, seasonIdStr);
 
     const teamsSnap = await db.collection(parentCollection).doc(leagueId).collection("teams").get();
     const teams = teamsSnap.docs.map(d => ({ id: d.id, ...d.data() }));
     const botTeam = teams.find(t => t.ownerId === currentPickerId);
+    const queueRef = db.collection(parentCollection).doc(leagueId).collection("draft_queues").doc(currentPickerId);
 
     // 6. Run Firestore transaction to execute the pick
-    // The league's season and the draft values are loaded BEFORE the transaction:
-    // the season safety net may write the league doc, and a write to a doc the
-    // transaction has read — or long reads inside it — makes the pick fail
-    // ("Transaction is invalid or closed").
-    const preLeagueSnap = await db.collection(parentCollection).doc(leagueId).get();
-    const preLeague = preLeagueSnap.exists ? preLeagueSnap.data() : {};
-    const seasonIdStr = parentCollection === "fantasy_leagues"
-      ? await resolveLeagueSeasonId(db, leagueId, preLeague)
-      : String(preLeague.season_id || "");
-    const rankLines = await loadRankLines(db, seasonIdStr);
-
     await db.runTransaction(async (transaction) => {
       // Re-read draft state and league within transaction
       const txDraftSnap = await transaction.get(docRef);
@@ -1155,6 +1130,7 @@ async function handleDraftStateChange(docSnap) {
       if (txDraftData.status !== "active") return;
       const txPickerId = txDraftData.current_pick_owner_id || txDraftData.currentTeamOnClock;
       if (txPickerId !== currentPickerId) return;
+      if ((txDraftData.currentPickIndex ?? txDraftData.current_pick_index ?? 0) !== currentPickIndex) return;
 
       const txLeagueRef = db.collection(parentCollection).doc(leagueId);
       const txLeagueSnap = await transaction.get(txLeagueRef);
@@ -1168,175 +1144,56 @@ async function handleDraftStateChange(docSnap) {
         teamDocRef = db.collection(parentCollection).doc(leagueId).collection("teams").doc(botTeam.id);
         txBotTeamSnap = await transaction.get(teamDocRef);
       }
+      const queueSnap = await transaction.get(queueRef);
+      const queue = queueSnap.exists ? (queueSnap.data().playerIds || []) : [];
 
-      // Find already drafted player IDs from picks and active rosters
-      const draftedIds = new Set();
       const picks = txDraftData.picks || [];
-      picks.forEach(p => {
-        if (p.playerId) draftedIds.add(String(p.playerId));
-        if (p.player_id) draftedIds.add(String(p.player_id));
-      });
       const activeRosters = txDraftData.activeRosters || txDraftData.active_rosters || {};
-      Object.values(activeRosters).forEach(roster => {
-        if (Array.isArray(roster)) {
-          roster.forEach(id => draftedIds.add(String(id)));
-        }
-      });
-
-      // Filter available players respecting roster position limits and active starter requirements
-      const botRosterIds = activeRosters[currentPickerId] || [];
       const rosterSettings = leagueData.rosterSettings || { bench: 4, forwards: { starters: 6, max: 10 }, defense: { starters: 4, max: 8 }, goalies: { starters: 1, max: 3 } };
-
       const fStarters = rosterSettings.forwards?.starters ?? 6;
       const dStarters = rosterSettings.defense?.starters ?? 4;
       const gStarters = rosterSettings.goalies?.starters ?? 1;
-      const benchSlots = rosterSettings.bench ?? 4;
-      const totalRosterSize = fStarters + dStarters + gStarters + benchSlots;
 
-      const picksRemaining = totalRosterSize - botRosterIds.length;
-      const nextPicksRemaining = picksRemaining - 1;
-
-      let fCount = 0;
-      let dCount = 0;
-      let gCount = 0;
-
-      // Resolve by player_id first: pwhl_players doc ids are "<seasonId>_<playerId>",
-      // while rosters store the bare player id. An unresolved player used to be
-      // silently counted as a forward, skewing the counts this pick depends on.
-      const unresolvedRosterIds = [];
-      botRosterIds.forEach(pId => {
-        const pInfo = allPlayers.find(
-          p => String(p.player_id ?? '') === String(pId) || String(p.id) === String(pId)
-        );
-        if (!pInfo) {
-          unresolvedRosterIds.push(pId);
-          return;
-        }
-        const pos = normalizePosition(pInfo.position || pInfo.pos || 'F');
-        if (pos === 'F') fCount++;
-        else if (pos === 'D') dCount++;
-        else if (pos === 'G') gCount++;
-      });
-      if (unresolvedRosterIds.length > 0) {
-        console.warn(
-          `[Draft Engine] League ${leagueId}: ${unresolvedRosterIds.length} roster player(s) not found in ` +
-          `pwhl_players for bot ${currentPickerId} (${unresolvedRosterIds.join(', ')}); position counts may be short.`
-        );
-      }
-
-      const forwardsLimit = rosterSettings.forwards?.max ?? 10;
-      const defenseLimit = rosterSettings.defense?.max ?? 8;
-      const goaliesLimit = rosterSettings.goalies?.max ?? 3;
-
-      const undraftedPlayers = allPlayers.filter(
-        p => !draftedIds.has(String(p.id)) && !draftedIds.has(String(p.player_id ?? p.id))
-      );
-
-      // Sort by calculated fantasy points descending using the league's scoring settings, then by rating as tiebreaker
-      const defaultScoringFallback = {
-        skaters: { goals: 2, assists: 1, plusMinus: 0.5, ppp: 0.5, shp: 0.5, sog: 0.1, hits: 0.1, blocks: 0.5, defensePoints: 0.5 },
-        goalies: { wins: 4, otl: 1, ga: -2, saves: 0.2, shutouts: 3 }
-      };
-      const scoring = leagueData.scoringSettings || defaultScoringFallback;
-
-      // Draft value = projected fantasy points under this league's scoring
-      // (functions/draftRanking.js: projection, else last regular season, else 0).
-      // rankLines is loaded before the transaction (see above).
-      const calcFpts = (player) => {
-        const pid = String(player.player_id ?? player.id);
-        const pos = normalizePosition(player.position || player.pos || 'F');
-        const ranked = rankLines.get(pid);
-        if (ranked) return projectedPoints(ranked.line, scoring, pos);
-        // Last resort: an inline `points` value (the built-in dev pool and test
-        // fixtures). Real player docs do not carry it.
-        return player.points !== undefined ? Number(player.points) || 0 : 0;
-      };
-
-      // Choose the pick. Ranking by points alone is what stalled drafts: the
-      // limit rules were only a veto, never a preference, so a bot could spend
-      // its slack on the highest scorer and arrive at its final pick short in
-      // two positions — at which point every candidate was vetoed and the draft
-      // halted for everyone.
-      const posOf = (p) => normalizePosition(p.position || p.pos || 'F');
-      const underMax = (pos) => {
-        if (pos === 'F') return fCount + 1 <= forwardsLimit;
-        if (pos === 'D') return dCount + 1 <= defenseLimit;
-        if (pos === 'G') return gCount + 1 <= goaliesLimit;
-        return true;
-      };
-      // Unmet starter minimums still outstanding, and what would remain if this
-      // pick went to `pos`.
-      const need = {
-        F: Math.max(0, fStarters - fCount),
-        D: Math.max(0, dStarters - dCount),
-        G: Math.max(0, gStarters - gCount),
-      };
-      const totalNeeded = need.F + need.D + need.G;
-      const needAfter = (pos) =>
-        Math.max(0, fStarters - (fCount + (pos === 'F' ? 1 : 0))) +
-        Math.max(0, dStarters - (dCount + (pos === 'D' ? 1 : 0))) +
-        Math.max(0, gStarters - (gCount + (pos === 'G' ? 1 : 0)));
-
-      const byValue = (a, b) => {
-        const d = calcFpts(b) - calcFpts(a);
-        if (d !== 0) return d;
-        const rb = b.rating !== undefined ? Number(b.rating) : 0;
-        const ra = a.rating !== undefined ? Number(a.rating) : 0;
-        if (rb !== ra) return rb - ra;
-        return String(a.id).localeCompare(String(b.id));
-      };
-
-      // Tiers, strictest first. Falling through costs roster shape; not falling
-      // through costs the entire draft, so the last tier takes anyone.
-      const tiers = [
-        ['limits + minimums reachable', undraftedPlayers.filter(p => underMax(posOf(p)) && nextPicksRemaining >= needAfter(posOf(p)))],
-        ['position limits only', undraftedPlayers.filter(p => underMax(posOf(p)))],
-        ['unrestricted', undraftedPlayers],
-      ];
-
-      let chosenPlayer = null;
-      for (const [tierName, pool] of tiers) {
-        if (pool.length === 0) continue;
-        // With no slack left, the pick must go to a position still short of its
-        // starter minimum — deliberately taking a lower-ranked player so the
-        // roster can still be completed.
-        let candidates = pool;
-        let forced = false;
-        if (totalNeeded > 0 && picksRemaining <= totalNeeded) {
-          const needful = pool.filter(p => need[posOf(p)] > 0);
-          if (needful.length > 0) {
-            candidates = needful;
-            forced = true;
-          }
-        }
-        candidates.sort(byValue);
-        chosenPlayer = candidates[0];
-        if (tierName !== 'limits + minimums reachable') {
-          console.warn(
-            `[Draft Engine] League ${leagueId}: no pick satisfied the strict roster rules for bot ` +
-            `${currentPickerId} (F ${fCount}/${fStarters}-${forwardsLimit}, D ${dCount}/${dStarters}-${defenseLimit}, ` +
-            `G ${gCount}/${gStarters}-${goaliesLimit}, ${picksRemaining} pick(s) left). ` +
-            `Falling back to "${tierName}" rather than stalling the draft.`
-          );
-        }
-        if (forced) {
-          console.log(
-            `[Draft Engine] Bot ${currentPickerId} forced to a needed position ` +
-            `(need F${need.F} D${need.D} G${need.G}, ${picksRemaining} pick(s) left)`
-          );
-        }
-        break;
-      }
-
-      if (!chosenPlayer) {
+      // Choose the pick (functions/draftChoice.js: tiers, then the queue, then value). Ranking by points alone
+      // is what stalled drafts: the limit rules were only a veto, so a bot could spend its slack on the highest
+      // scorer and arrive at its final pick short in two positions.
+      const choice = chooseFromPool({ pool, draftData: txDraftData, pickerUid: currentPickerId, league: leagueData, queue });
+      if (!choice) {
         console.error(`[Draft Engine] League ${leagueId}: no undrafted players remain; cannot advance the draft.`);
         return;
       }
+      const { counts } = choice;
+      const fCount = counts.F;
+      const dCount = counts.D;
+      const gCount = counts.G;
+      // Rosters store the bare player id. An unresolved player used to be silently counted as a forward,
+      // skewing the very counts the tiers depend on; it is now logged.
+      if (choice.unresolved.length > 0) {
+        console.warn(
+          `[Draft Engine] League ${leagueId}: ${choice.unresolved.length} roster player(s) not found in ` +
+          `pwhl_players for ${currentPickerId} (${choice.unresolved.join(', ')}); position counts may be short.`
+        );
+      }
+      if (choice.tier !== TIER_NAMES[0]) {
+        console.warn(
+          `[Draft Engine] League ${leagueId}: no pick satisfied the strict roster rules for ` +
+          `${currentPickerId} (F ${fCount}/${fStarters}, D ${dCount}/${dStarters}, G ${gCount}/${gStarters}, ` +
+          `${choice.picksRemaining} pick(s) left). Falling back to "${choice.tier}" rather than stalling the draft.`
+        );
+      }
+      if (choice.forced) {
+        console.log(
+          `[Draft Engine] ${currentPickerId} forced to a needed position ` +
+          `(need F${choice.need.F} D${choice.need.D} G${choice.need.G}, ${choice.picksRemaining} pick(s) left)`
+        );
+      }
+      const chosenPlayer = choice.player;
+
       // Picks and rosters hold the bare player id, never the "<seasonId>_<playerId>" doc id.
       const chosenPlayerId = String(chosenPlayer.player_id ?? chosenPlayer.id);
       const chosenPlayerName = chosenPlayer.name || `${chosenPlayer.first_name || ""} ${chosenPlayer.last_name || ""}`.trim() || chosenPlayerId;
 
-      console.log(`[Draft Engine] Bot ${currentPickerId} picks player: ${chosenPlayerName} (${chosenPlayerId})`);
+      console.log(`[Draft Engine] ${currentPickerId} picks${choice.fromQueue ? " from the queue" : ""}: ${chosenPlayerName} (${chosenPlayerId})`);
 
       // Calculate next pick sequencing details
       const N = txDraftData.draftOrder ? txDraftData.draftOrder.length : (txDraftData.draft_order ? txDraftData.draft_order.length : 8);
@@ -1362,6 +1219,7 @@ async function handleDraftStateChange(docSnap) {
         userId: currentPickerId,
         playerId: chosenPlayerId,
         player_id: chosenPlayerId,
+        position: chosenPlayer.pos,
         timestamp: systemTimestamp
       };
 
@@ -1484,6 +1342,15 @@ async function onDraftWritten(event) {
   // Deletions are ignored, matching the previous listener, which acted only on
   // "added" and "modified" changes.
   if (!after || !after.exists) return;
+  // A pick leaves every team's queue (functions/draftRoom.js). First, before the engine's 3-second wait.
+  const queueLeagueRef = after.ref.parent.parent;
+  if (queueLeagueRef && queueLeagueRef.parent.id === "fantasy_leagues") {
+    try {
+      await draftRoom.removeDraftedFromQueues(queueLeagueRef, event.data?.before?.data(), after.data());
+    } catch (err) {
+      console.error(`[Draft queue] League ${queueLeagueRef.id}: could not remove drafted players from queues:`, err);
+    }
+  }
   try {
     await handleDraftStateChange(after);
   } catch (err) {

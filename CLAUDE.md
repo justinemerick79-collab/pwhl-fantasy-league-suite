@@ -113,8 +113,9 @@ Current state when run against the emulator with the repo's own rules:
 | `test-public-home.js` | **passes** — what signed-out visitors may read (rules, REST, no token); `--only firestore,auth` |
 | `test-pwhl-schedule.js` | **passes** — pure logic, no emulator: `npx tsx test-pwhl-schedule.js` |
 | `test-league-value.js` | **passes** — pure logic, no emulator: `npx tsx test-league-value.js` |
+| `test-draft-queue.js` | **passes** — queue-aware auto-pick (server/browser parity, callables, trigger); `--only functions,firestore,auth` |
 
-All twenty-eight pass. Tests that run the real sync must wait for the background `onGameSummaryWritten` writes to
+All twenty-nine pass. Tests that run the real sync must wait for the background `onGameSummaryWritten` writes to
 stop before cleanup (see `test-season-weeks.js`), or leftover players leak into later tests (`test-bot-draft.js`). `test-admin-callables.js` also needs the Functions emulator on port 5001, so start all three
 emulators — or run any of these via `firebase emulators:exec --only functions,firestore,auth "npx tsx <script>"`,
 which starts the emulators, sets both env vars, runs the script and shuts down.
@@ -275,8 +276,9 @@ timestamp, slice it the same way.
 
 ### Auto-draft must never stall
 
-Bot picks are chosen in `functions/index.js` (`handleDraftStateChange`) and mirrored in
-`DraftRoom.jsx` (`getTopAvailablePlayer`) for the client-side auto-pick. **Keep the two in step.**
+Every automatic pick (bot, auto-draft, run-out clock, force pick) is chosen on the server by
+`functions/draftChoice.js#chooseDraftPick`, mirrored in `src/services/draftChoice.js` for the room's "Next auto-pick"
+line. **Keep the two in step** (`test-draft-queue.js` runs both).
 
 Roster limits were originally only a *veto*: candidates that would breach a position maximum, or leave a
 starter minimum unreachable, were filtered out, and whatever scored highest among the survivors was taken.
@@ -284,7 +286,8 @@ Nothing ever *preferred* a needed position. Late in a draft that veto can reject
 most easily when a position the bot still needs has been drained from the pool — and the engine then
 returned without picking, freezing the draft for every team with that bot on the clock.
 
-Selection now works in tiers, strictest first, and the last tier takes any undrafted player:
+Selection now works in tiers, strictest first, and the last tier takes any undrafted player
+(one rule in `functions/draftChoice.js#chooseDraftPick`, browser copy `src/services/draftChoice.js`):
 
 1. position maximums respected **and** all starter minimums still reachable
 2. position maximums only
@@ -292,7 +295,9 @@ Selection now works in tiers, strictest first, and the last tier takes any undra
 
 Within the chosen tier, when `picksRemaining <= totalNeeded` there is no slack left, so the pick is
 restricted to positions still short of their starter minimum — deliberately taking a lower-ranked player to
-keep the roster completable. Falling past tier 1 logs a warning naming the counts and limits.
+keep the roster completable. **Then the manager's queue:** the first queued player among those candidates wins;
+with none, the best value. So a queue cannot break the roster (see "Draft room" below). Falling past tier 1 logs a
+warning naming the counts and limits.
 
 **A stalled draft is worse than an imperfect roster.** Do not reintroduce a path that returns without
 picking while undrafted players remain.
@@ -303,11 +308,13 @@ unresolved player used to be silently counted as a forward, skewing the very cou
 it is now logged.
 
 `test-draft-roster-needs.js` covers both halves: a bot that needs a position no longer in the pool must
-still pick, and a bot with no slack must take a needed position over a far higher-scoring one.
+still pick, and a bot with no slack must take a needed position over a far higher-scoring one; plus the queue
+(scenarios C and D). `test-draft-queue.js` checks the two copies agree.
 
 ### Bot draft ranking
 
-Bots (`handleDraftStateChange`) and auto-picks (`DraftRoom.getTopAvailablePlayer`) rank by **draft value**:
+Bots and auto-picks (`handleDraftStateChange`, `submitDraftPick` auto-picks, both via `functions/draftPool.js`; the
+browser's "Next auto-pick" via `draftChoice.getTopAvailablePlayer`) rank by **draft value**:
 projected fantasy points for the league's season under the **league's own scoring**
 (`functions/draftRanking.js`, browser copy `src/services/scoring.js#projectedPoints` — keep in step;
 `test-draft-rankings.js` checks they agree). Data, best first: `pwhl_projections/{S}/player_projections`
@@ -520,6 +527,37 @@ admin). They are shown in LM Tools (`league/ToolsView.jsx` Teams card, `PlayoffS
   (`jb_last_league_<uid>`), then the newest. `pwhl_active_league` stays as the services' bridge key.
 - Seed each stage locally: `scripts/seedDevLeague.js filling | unscheduled | scheduled | draft | preseason | season`.
 
+### Draft room: lobby, one device, queue
+
+CEO, 2026-12-03. Plan: side-session notes `draft-room-plan.md`.
+
+- **Entry:** Home card, Draft home and Matchup open `draft_room` in stages `lobby` and `drafting`. In the lobby the whole
+  room is open (players, queue, order) under a countdown banner (`OnTheClockBanner` `lobbyClock`), so managers queue
+  before pick 1. When the time comes, any member's room calls the `startDueDraft` callable (`functions/draftRoom.js`;
+  any member, only once `draftDate` has passed by `leagueNow`, does nothing if the draft exists). Before, only the
+  commissioner's browser could create `draft/state`, so a draft did not start while the commissioner was away.
+  `scripts/seedDevLeague.js lobby [minutes]` seeds it (default 30).
+- **One device per manager** (`fantasy_leagues/{id}/draft_presence/{uid}` `{ sessionId, active, heartbeatAt, claimedAt }`;
+  `src/services/draftPresence.js` + `src/hooks/useDraftPresence.js`). The tab's session id lives in `sessionStorage`
+  (a reload keeps it; a duplicated tab is told on a `BroadcastChannel` and takes a new one). Entry reads the doc: another
+  session, `active`, heartbeat newer than 75 s → "Switch devices?" ("Switch here" / "Not now" → Home). Claim and release
+  are transactions; the 15 s heartbeat updates only `heartbeatAt`, so a tab that lost the room cannot take it back.
+  Each tab listens to its doc (server snapshots only — the cache can hold the pre-claim doc) and goes Home with a toast
+  when the session id is not its own. A closed tab stops beating, so it never blocks entry after 75 s (`pagehide` also
+  releases, best effort). The stale limit is over a minute because browsers slow background timers to ~1/min.
+  Heartbeats are compared with the device clock; a device clock more than a minute wrong can miss or invent a prompt.
+- **Queue** (`fantasy_leagues/{id}/draft_queues/{uid}` `{ playerIds, updatedAt }`, ≤ 100, private; `src/hooks/useDraftQueue.js`):
+  star on each player row (`PlayerRow lead`), a **Queue** view (phone: segmented control; desktop: the side column's
+  default) with `draft/QueueList.jsx` — drag the handle (pointer events, so it works on iPhone), arrow keys on the
+  handle, or the up/down buttons; × removes. On your turn a "Draft {name}" button takes the first draftable queued
+  player. "Next auto-pick" shows what an automatic pick would take now (browser copy of the rule).
+- **Drafted players leave every queue on the server:** `onDraftWritten` → `draftRoom.removeDraftedFromQueues` compares
+  before/after picks (covers manual, auto and bot picks). The browser also hides drafted ids at once.
+- **Auto-pick:** a manager on auto-draft is picked for by the server trigger (like a bot, after 3 s), so auto-draft
+  works with every browser closed. A run-out clock still needs a browser (no scheduler): the picker's own room asks at
+  0 s, other rooms 3 s later. Both use the queue (rule above).
+- Rules: own uid only, members only, fixed keys; `test-league-rules.js` §7b checks them and `startDueDraft`.
+
 ### League security rules
 
 `firestore.rules`, `fantasy_leagues/**` (since 2026-11-30; before, any signed-in user could read and write every
@@ -533,7 +571,8 @@ league). `test-league-rules.js` checks each line below as real signed-in users.
   admins may edit any team (commissioner power, as on other fantasy sites).
 - **Daily lineups:** the team owner, for today or later (date rule below), and every player in `activeLineup` and
   `bench` must be on the team's `players` (empty slots `''` / `null` allowed). Never deleted from the browser.
-- **draft:** commissioner (start/restart). **matchups, waivers, waiver_claims, trades, activity:** server only.
+- **draft:** commissioner (start/restart); any member through `startDueDraft`. **draft_presence, draft_queues:** each
+  manager their own doc only. **matchups, waivers, waiver_claims, trades, activity:** server only.
 - **Delete:** through the `deleteLeague` callable (`functions/leagueMembership.js`, commissioner or admin), which
   recursively deletes every subcollection. A browser `deleteDoc` on the league removed only the league doc and orphaned
   teams, lineups, matchups, draft, waivers, claims and trades.
@@ -550,8 +589,11 @@ the browser and otherwise ignored.
 
 - **Draft picks:** a manual pick only on your own turn. An auto-pick (`isAutoPick`) may come from any member once the
   clock has run out or the team on the clock is on auto-draft, and from the commissioner/admin any time (force pick).
-  The pick always goes to the team on the clock. The player is still chosen by the browser
-  (`DraftRoom.getTopAvailablePlayer`) and checked by the server (undrafted, exists, position limits).
+  The pick always goes to the team on the clock. **The server chooses an auto-pick's player** (since 2026-12-03; the
+  browser's id is ignored): other managers cannot read the picker's private queue. It loads the pool and values with
+  `functions/draftPool.js` (shared with the bot engine) and returns `{ playerId }`. `expectedPickIndex` turns a late
+  duplicate call into "That pick was already made." A manual pick is checked by the server (undrafted, exists,
+  position limits).
 - A player who exists in no `pwhl_players` doc is refused (draft and add). Positions come from the league season's
   `<season>_<player>` doc, then any season's — `moveRosterPlayer` used to read the bare id, find nothing, and treat
   every player as a forward.
@@ -702,7 +744,7 @@ PWHL reference data (read-mostly, synced from the feed): `pwhl_seasons`, `pwhl_t
 Computed: `daily_game_stats`.
 
 Fantasy: `fantasy_leagues/{leagueId}` with subcollections `teams/{teamId}` (and nested
-`daily_lineups/{date}`), `matchups`, `draft`, `waivers`, `waiver_claims`, `trades`, `activity`.
+`daily_lineups/{date}`), `matchups`, `draft`, `draft_presence`, `draft_queues`, `waivers`, `waiver_claims`, `trades`, `activity`.
 
 Settings: `app_settings/active_season`, `admin_settings/simulation_state`. Users: `users/{uid}`.
 

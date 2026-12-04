@@ -263,6 +263,25 @@ service cloud.firestore {
         allow read: if canReadLeague(leagueId);
         allow write: if canManageLeague(leagueId);
       }
+      // Draft room, one device per manager (src/hooks/useDraftPresence.js): each manager reads and writes
+      // only their own doc. The session id names the browser tab that holds the room.
+      match /draft_presence/{uid} {
+        allow read: if isAuthenticated() && (request.auth.uid == uid || isAdmin());
+        allow create, update: if isAuthenticated() && request.auth.uid == uid && isLeagueMember(leagueId)
+          && request.resource.data.keys().hasOnly(['sessionId', 'heartbeatAt', 'active', 'claimedAt'])
+          && request.resource.data.sessionId is string && request.resource.data.sessionId.size() > 0
+          && request.resource.data.sessionId.size() <= 64
+          && request.resource.data.get('active', true) is bool;
+        allow delete: if false;
+      }
+      // Draft queue: private to its manager. The server removes drafted players (functions/draftRoom.js).
+      match /draft_queues/{uid} {
+        allow read: if isAuthenticated() && (request.auth.uid == uid || isAdmin());
+        allow create, update: if isAuthenticated() && request.auth.uid == uid && isLeagueMember(leagueId)
+          && request.resource.data.keys().hasOnly(['playerIds', 'updatedAt'])
+          && request.resource.data.playerIds is list && request.resource.data.playerIds.size() <= 100;
+        allow delete: if false;
+      }
       // Server only (functions/rosterActions.js, functions/transactions.js).
       match /waivers/{document=**} {
         allow read: if canReadLeague(leagueId);

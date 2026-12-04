@@ -15,6 +15,7 @@ const { HttpsError } = require("firebase-functions/v2/https");
 const { Timestamp } = require("firebase-admin/firestore");
 const { normalizePosition } = require("./dailyGameStats");
 const { logActivity, addDropType } = require("./activityLog");
+const { loadDraftPool, chooseFromPool } = require("./draftPool");
 
 const DEFAULT_ROSTER = { bench: 4, forwards: { starters: 6 }, defense: { starters: 4 }, goalies: { starters: 1 } };
 
@@ -123,9 +124,12 @@ async function activeSeasonId(db) {
  * (the "force pick" tool). The team picking is always the one on the clock.
  */
 async function submitDraftPick(db, auth, data) {
-  const playerId = asId(data.playerId, "Player id");
   const isAutoPick = data.isAutoPick === true;
   const timedOut = data.timedOut === true;
+  // An auto-pick is chosen here, never by the browser: other managers cannot read the picker's private queue,
+  // and one rule (functions/draftChoice.js) must decide. The browser's player id is ignored for auto-picks.
+  let playerId = isAutoPick ? null : asId(data.playerId, "Player id");
+  const expectedPickIndex = Number.isInteger(data.expectedPickIndex) ? data.expectedPickIndex : null;
   const { ref: leagueRef, league, admin } = await loadLeagueForMember(db, auth, data.leagueId);
   const draftRef = leagueRef.collection("draft").doc("state");
   const teamsSnap = await leagueRef.collection("teams").get();
@@ -134,16 +138,13 @@ async function submitDraftPick(db, auth, data) {
   const seasonId = leagueSeason(league, await activeSeasonId(db));
   const isCommissioner = (league.commissionerId || league.ownerId) === auth.uid;
 
-  await db.runTransaction(async (tx) => {
-    const leagueSnap = await tx.get(leagueRef);
-    const draftSnap = await tx.get(draftRef);
-    if (!leagueSnap.exists || !draftSnap.exists) throw fail("not-found", "League or draft state not found.");
-    const draftData = draftSnap.data();
+  const checkTurn = (draftData) => {
     if (draftData.status !== "active") throw fail("failed-precondition", `Draft is not active. Current status: ${draftData.status}`);
-
-    const now = Timestamp.now();
+    if (expectedPickIndex !== null && draftData.currentPickIndex !== expectedPickIndex) {
+      throw fail("failed-precondition", "That pick was already made.");
+    }
     const onClock = draftData.currentTeamOnClock;
-    const isExpired = draftData.pickDeadline ? now.seconds > draftData.pickDeadline.seconds : true;
+    const isExpired = draftData.pickDeadline ? Timestamp.now().seconds > draftData.pickDeadline.seconds : true;
     if (!isAutoPick) {
       if (onClock !== auth.uid) throw fail("permission-denied", `It is not your turn to pick. Current picker on clock: ${onClock}`);
     } else {
@@ -151,6 +152,34 @@ async function submitDraftPick(db, auth, data) {
       if (!(isExpired || onAutoDraft || onClock === auth.uid || isCommissioner || admin)) {
         throw fail("failed-precondition", "The clock has not run out. Only the team on the clock can pick now.");
       }
+    }
+  };
+
+  // Auto-pick: check the turn cheaply before loading the season pool (several browsers may ask at once).
+  let pool = null;
+  if (isAutoPick) {
+    const pre = await draftRef.get();
+    if (!pre.exists) throw fail("not-found", "League or draft state not found.");
+    checkTurn(pre.data());
+    pool = await loadDraftPool(db, seasonId, seasonId);
+  }
+
+  await db.runTransaction(async (tx) => {
+    const leagueSnap = await tx.get(leagueRef);
+    const draftSnap = await tx.get(draftRef);
+    if (!leagueSnap.exists || !draftSnap.exists) throw fail("not-found", "League or draft state not found.");
+    const draftData = draftSnap.data();
+    checkTurn(draftData);
+
+    const now = Timestamp.now();
+    const onClock = draftData.currentTeamOnClock;
+
+    if (isAutoPick) {
+      const queueSnap = await tx.get(leagueRef.collection("draft_queues").doc(onClock));
+      const queue = queueSnap.exists ? (queueSnap.data().playerIds || []) : [];
+      const choice = chooseFromPool({ pool, draftData, pickerUid: onClock, league: leagueSnap.data(), queue });
+      if (!choice) throw fail("failed-precondition", "No players left to draft.");
+      playerId = String(choice.player.id);
     }
 
     const existingPicks = draftData.picks || [];
@@ -239,7 +268,7 @@ async function submitDraftPick(db, auth, data) {
     });
     if (nextStatus === "completed") tx.update(leagueRef, { status: "active" });
   });
-  return { ok: true };
+  return { ok: true, playerId };
 }
 
 /** Turns auto-draft on or off — for the caller only. */
@@ -545,4 +574,5 @@ module.exports = {
   // exported for tests
   resolvePosition,
   leagueNow,
+  loadLeagueForMember,
 };
