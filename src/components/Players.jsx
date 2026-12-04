@@ -16,16 +16,14 @@ import PwhlTeamLabel from './PwhlTeamLabel';
 import { isLeaguePreDraft } from '../services/leagueStatus.js';
 import { Button, IconButton } from './ui/Button';
 import { SearchField, SegmentedControl } from './ui/Form';
-import { PlayerRow } from './ui/PlayerRow';
 import { PositionChip } from './ui/PositionChip';
 import { PlayerHeadshot } from './ui/PlayerHeadshot';
 import { StatusPill } from './ui/StatusPill';
 import { StatTable } from './ui/StatTable';
 import { EmptyState, ErrorState, SkeletonRows } from './ui/States';
-import { useIsWide } from './draft/draftRules';
 import FilterSheet from './players/FilterSheet';
 import AddPlayerSheet from './players/AddPlayerSheet';
-import { columnsFor, keyStat, pts, seasonYears } from './players/playersFormat';
+import { columnsFor, seasonYears } from './players/playersFormat';
 import { leagueValues } from '../services/leagueValue.js';
 import { projectedPoints, rankLineFromProjection } from '../services/scoring.js';
 import { inputClass } from './ui/styles';
@@ -33,13 +31,23 @@ import { inputClass } from './ui/styles';
 // Players shown before "Show more" (PL-16).
 const PAGE_SIZE = 50;
 
+// No "All" view (CEO, 2026-12-04): skater and goalie stats are different columns, so a list is one or the other.
 const POSITION_OPTIONS = [
-  { value: 'all', label: 'All' },
   { value: 'skaters', label: 'Skaters' },
   { value: 'F', label: 'F' },
   { value: 'D', label: 'D' },
   { value: 'G', label: 'G' },
 ];
+
+// "Sarah Fillier" → "Sarah " + "Fillier": the last word goes with the team logo badge so the badge never sits alone.
+function nameHead(name) {
+  const i = name.lastIndexOf(' ');
+  return i === -1 ? '' : name.slice(0, i + 1);
+}
+function nameTail(name) {
+  const i = name.lastIndexOf(' ');
+  return i === -1 ? name : name.slice(i + 1);
+}
 
 function ScreenTitle() {
   return <h1 className="font-sports text-2xl font-bold text-[var(--text-primary)]">Players</h1>;
@@ -87,7 +95,7 @@ export default function Players({ activeLeagueId, onProposeTrade }) {
   
   // Search & Filter state
   const [searchQuery, setSearchQuery] = useState('');
-  const [filterPosition, setFilterPosition] = useState('all');
+  const [filterPosition, setFilterPosition] = useState('skaters');
   const [filterTeam, setFilterTeam] = useState('all');
   const [filterAvailability, setFilterAvailability] = useState('all');
 
@@ -124,7 +132,6 @@ export default function Players({ activeLeagueId, onProposeTrade }) {
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
   const [loadError, setLoadError] = useState(false);
-  const isWide = useIsWide();
 
   // Fetch league status details
   useEffect(() => {
@@ -467,7 +474,7 @@ export default function Players({ activeLeagueId, onProposeTrade }) {
     const owner = getPlayerOwnerInfo(player.id);
     const teamInfo = pwhlTeams[player.team_id] || {};
     const teamCode = teamInfo.code || player.team_name || player.team_id || 'FA';
-    const teamLogo = teamInfo.team_logo_url || '';
+    const teamLogo = teamInfo.logo || teamInfo.team_logo_url || ''; // DataContext stores it as `logo`
 
     const normPos = normalizePosition(player.position || player.pos);
     const name = player.name || `${player.first_name || ''} ${player.last_name || ''}`.trim() || 'Unknown Player';
@@ -480,6 +487,11 @@ export default function Players({ activeLeagueId, onProposeTrade }) {
     let sog_sv = player.pos === 'G' ? (statsObj.shotsSaved || statsObj.saves || 0) : (statsObj.shotsOnGoal || statsObj.shots || 0);
     let blk_so = player.pos === 'G' ? (statsObj.shutouts || 0) : (statsObj.blockedShots || statsObj.blocks || 0);
     let hits = player.pos === 'G' ? '-' : (statsObj.hits || 0);
+    const ppp = player.pos === 'G' ? '-' : (statsObj.powerPlayPoints || statsObj.ppp || 0);
+    const shp = player.pos === 'G' ? '-' : (statsObj.shortHandedPoints || statsObj.shp || 0);
+    // Save % = saves ÷ shots faced (saves + goals against); null with no shots (shown "—", sorted last).
+    const shotsFaced = player.pos === 'G' ? sog_sv + pm_ga : 0;
+    const svPct = shotsFaced > 0 ? sog_sv / shotsFaced : null;
 
     const isUndroppable = undroppableList.includes(String(player.id));
     const isOnWaivers = waiverPlayerIds.has(String(player.id));
@@ -499,6 +511,9 @@ export default function Players({ activeLeagueId, onProposeTrade }) {
       sog_sv,
       blk_so,
       hits,
+      ppp,
+      shp,
+      svPct,
       points: calculatedPoints,
       ppg: gp ? Math.round((calculatedPoints / gp) * 100) / 100 : 0,
       // League rank by VORP; 999 = unranked: last when sorted by rank, shown as "—"
@@ -515,11 +530,9 @@ export default function Players({ activeLeagueId, onProposeTrade }) {
     const matchesSearch = player.name.toLowerCase().includes(searchQuery.toLowerCase());
     if (!matchesSearch) return false;
 
-    // 2. Position filter
-    if (filterPosition !== 'all') {
-      if (filterPosition === 'skaters' && player.pos === 'G') return false;
-      if (filterPosition !== 'skaters' && player.pos !== filterPosition) return false;
-    }
+    // 2. Position filter (always one: Skaters, F, D or G)
+    if (filterPosition === 'skaters' && player.pos === 'G') return false;
+    if (filterPosition !== 'skaters' && player.pos !== filterPosition) return false;
 
     // 3. PWHL Team filter
     if (filterTeam !== 'all') {
@@ -555,9 +568,9 @@ export default function Players({ activeLeagueId, onProposeTrade }) {
       valB = b.name.toLowerCase();
     }
 
-    // Handle goalie vs skater hit sorting representation
-    if (valA === '-') valA = -1;
-    if (valB === '-') valB = -1;
+    // '-' (no such stat) and null (no value, e.g. save % with no shots) sort last.
+    if (valA === '-' || valA == null) valA = -Infinity;
+    if (valB === '-' || valB == null) valB = -Infinity;
 
     if (valA < valB) return sortDirection === 'asc' ? -1 : 1;
     if (valA > valB) return sortDirection === 'asc' ? 1 : -1;
@@ -585,16 +598,13 @@ export default function Players({ activeLeagueId, onProposeTrade }) {
   const clearSheetFilters = () => { setFilterAvailability('all'); setFilterTeam('all'); resetPage(); };
   const clearAllFilters = () => {
     setSearchQuery('');
-    setFilterPosition('all');
+    setFilterPosition('skaters');
     setFilterAvailability('all');
     setFilterTeam('all');
     resetPage();
   };
 
   const shownPlayers = sortedPlayers.slice(0, visibleCount);
-  const valueLabel = effectiveStatViewMode === 'projections'
-    ? 'Projected points'
-    : effectiveStatViewMode === 'lastSeason' ? `${seasonYears(prevSeason)} points` : 'Points';
 
   const canAct = !!myTeam && !isPending;
   const canAcquire = (player) => canAct && player.owner.status === 'available';
@@ -707,17 +717,37 @@ export default function Players({ activeLeagueId, onProposeTrade }) {
     </Button>
   );
 
+  // Name cell (CEO, 2026-12-04): headshot, full name with a small PWHL team logo badge right of it, then position,
+  // team code and league availability. The stats sit in their own columns (sideways scroll on a phone, like ESPN).
   const renderName = (player) => (
     <span className="flex items-center gap-2 min-w-0">
-      <PlayerHeadshot src={player.player_image || ''} name={player.name} />
+      <PlayerHeadshot src={player.player_image || ''} name={player.name} size="sm" />
       <span className="flex flex-col min-w-0">
-        <span className="flex items-center gap-1.5 min-w-0">
-          <span className="truncate text-sm font-semibold text-[var(--text-primary)]">{player.name}</span>
+        <span className="flex items-center gap-1 min-w-0">
+          {/* Full name: wraps to a second line rather than cutting off; the logo badge follows the last word. */}
+          <span className="line-clamp-2 break-words leading-snug text-sm font-semibold text-[var(--text-primary)]" title={player.name}>
+            {player.teamLogo ? (
+              <>
+                {nameHead(player.name)}
+                {/* The last word and the badge never split across lines. */}
+                <span className="whitespace-nowrap">
+                  {nameTail(player.name)}
+                  <img
+                    src={player.teamLogo}
+                    alt={player.teamCode}
+                    title={player.teamCode}
+                    loading="lazy"
+                    className="inline-block w-4 h-4 ml-1 align-[-2px] object-contain"
+                  />
+                </span>
+              </>
+            ) : player.name}
+          </span>
           {cantDropBadge(player)}
         </span>
         <span className="flex items-center gap-1.5 min-w-0 text-xs text-[var(--text-secondary)]">
           <PositionChip pos={player.pos} size="sm" />
-          <PwhlTeamLabel code={player.teamCode} logo={player.teamLogo || undefined} />
+          <PwhlTeamLabel code={player.teamCode} className="!px-0 !py-0" />
           {renderAvailability(player)}
         </span>
       </span>
@@ -735,18 +765,18 @@ export default function Players({ activeLeagueId, onProposeTrade }) {
         </p>
       )}
 
-      {/* Controls: stacked on phones, one row from 768 px */}
-      <div className="flex flex-col md:flex-row md:items-center gap-2">
+      {/* Controls: stacked on phones and tablets, one row from 1024 px (at 768 px the four do not fit in one row) */}
+      <div className="flex flex-col lg:flex-row lg:items-center gap-2">
         <SearchField
           value={searchQuery}
           onChange={changeSearch}
           label="Search players"
           placeholder="Search players"
-          className="md:flex-1 md:min-w-[12rem]"
+          className="lg:flex-1 lg:min-w-[12rem]"
         />
         <SegmentedControl
           fullWidth
-          className="md:w-auto md:flex-none"
+          className="lg:w-auto lg:flex-none lg:shrink-0 lg:min-w-[17rem]"
           label="Position"
           value={filterPosition}
           onChange={changePosition}
@@ -757,7 +787,7 @@ export default function Players({ activeLeagueId, onProposeTrade }) {
             aria-label="Stats"
             value={effectiveStatViewMode}
             onChange={e => setStatViewMode(e.target.value)}
-            className={`${inputClass} flex-1 md:w-48 md:flex-none cursor-pointer`}
+            className={`${inputClass} flex-1 lg:w-48 lg:flex-none cursor-pointer`}
           >
             {statViewOptions.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
           </select>
@@ -770,7 +800,9 @@ export default function Players({ activeLeagueId, onProposeTrade }) {
           title="No players found"
           action={<Button variant="ghost" onClick={clearAllFilters}>Clear filters</Button>}
         />
-      ) : isWide ? (
+      ) : (
+        // One table at every width: the player column stays put and the stat columns scroll sideways inside the
+        // table (never the page). Skater views show skater stats, G shows goalie stats (columnsFor).
         <StatTable
           caption="Players"
           columns={columnsFor(filterPosition, effectiveStatViewMode)}
@@ -781,38 +813,12 @@ export default function Players({ activeLeagueId, onProposeTrade }) {
           rowKey={(player) => String(player.id || player.player_id)}
           renderName={renderName}
           nameSortKey="name"
+          nameWidth="w-[13.5rem] min-w-[13.5rem] max-w-[13.5rem] md:w-auto md:min-w-[16rem] md:max-w-none"
           onRowClick={(player) => setSelectedCardPlayer(player)}
           renderLead={canAct ? renderAcquire : undefined}
           renderAction={renderAction}
           highlightRow={(player) => player.owner.status === 'mine'}
         />
-      ) : (
-        <ul className="flex flex-col rounded-xl border border-[var(--border-primary)] bg-white divide-y divide-[var(--border-subtle)] overflow-hidden">
-          {shownPlayers.map(player => (
-            <li key={String(player.id || player.player_id)}>
-              <PlayerRow
-                pos={player.pos}
-                name={player.name}
-                image={player.player_image || ''}
-                lead={renderAcquire(player)}
-                team={player.teamCode}
-                teamLogo={player.teamLogo || undefined}
-                badges={cantDropBadge(player)}
-                meta={(
-                  <span className="flex items-center gap-1.5 min-w-0">
-                    {renderAvailability(player)}
-                    <span className="truncate tabular-nums">{keyStat(player)}</span>
-                  </span>
-                )}
-                value={pts(player.points)}
-                valueLabel={valueLabel}
-                mine={player.owner.status === 'mine'}
-                onOpen={() => setSelectedCardPlayer(player)}
-                action={renderAction(player)}
-              />
-            </li>
-          ))}
-        </ul>
       )}
 
       {sortedPlayers.length > visibleCount && (

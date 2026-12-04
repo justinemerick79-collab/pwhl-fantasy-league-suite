@@ -38,20 +38,16 @@ export function rank(n) {
   return n && n !== 999 ? String(n) : '—';
 }
 
-/** Short stat line for the phone row: skaters "5G · 8A", goalies "9W · 2SO". */
-export function keyStat(player) {
-  if (player.pos === 'G') return `${player.g_w}W · ${player.blk_so}SO`;
-  return `${player.g_w}G · ${player.a_otl}A`;
-}
-
 const SKATER_COLUMNS = [
   { key: 'gp', label: 'GP', title: 'Games played' },
   { key: 'g_w', label: 'G', title: 'Goals' },
   { key: 'a_otl', label: 'A', title: 'Assists' },
   { key: 'pm_ga', label: '+/-', title: 'Plus-minus', format: (v) => signed(v) },
+  { key: 'ppp', label: 'PPP', title: 'Power-play points' },
+  { key: 'shp', label: 'SHP', title: 'Short-handed points' },
   { key: 'sog_sv', label: 'SOG', title: 'Shots on goal' },
-  { key: 'blk_so', label: 'BLK', title: 'Blocked shots' },
   { key: 'hits', label: 'HIT', title: 'Hits' },
+  { key: 'blk_so', label: 'BLK', title: 'Blocked shots' },
 ];
 
 const GOALIE_COLUMNS = [
@@ -60,31 +56,33 @@ const GOALIE_COLUMNS = [
   { key: 'a_otl', label: 'OTL', title: 'Overtime losses' },
   { key: 'pm_ga', label: 'GA', title: 'Goals against' },
   { key: 'sog_sv', label: 'SV', title: 'Saves' },
+  { key: 'svPct', label: 'SV%', title: 'Save percentage', format: (v) => (v == null ? '—' : v.toFixed(3).replace(/^0/, '')) },
   { key: 'blk_so', label: 'SO', title: 'Shutouts' },
 ];
 
-const MIXED_COLUMNS = [
-  { key: 'gp', label: 'GP', title: 'Games played' },
-];
-
 const RANK_COLUMN = { key: 'overallRank', label: 'Rank', title: 'Rank by value over replacement in this league', format: (v) => rank(v) };
-const POINTS_COLUMN = { key: 'points', label: 'PTS', title: 'Points', format: (v) => pts(v) };
+const POINTS_COLUMN = { key: 'points', label: 'PTS', title: 'Fantasy points', format: (v) => pts(v) };
 // Points a game: compares a projection with a past season fairly when the games differ.
-const PER_GAME_COLUMN = { key: 'ppg', label: 'PTS/G', title: 'Points a game', format: (v) => (Number(v) || 0).toFixed(2).replace('-', MINUS) };
+const PER_GAME_COLUMN = { key: 'ppg', label: 'PTS/G', title: 'Fantasy points a game', format: (v) => (Number(v) || 0).toFixed(2).replace('-', MINUS) };
 const VORP_COLUMN = {
   key: 'vorp', label: 'VORP', title: 'Points above the best player nobody in this league would roster',
   format: (v) => (v == null ? '—' : signed(Number(v).toFixed(1))),
 };
 
 /**
- * StatTable columns for a position filter (PL-13): skaters (all, F, D) get skater stats, goalies get goalie
- * stats, a mixed list gets GP + PTS/G + PTS only. Projections add the league rank (the default sort there) and VORP.
+ * StatTable columns for a position filter (PL-13; CEO 2026-12-04): skater views (Skaters, F, D) get skater stats,
+ * G gets goalie stats. There is no mixed "All" view. Fantasy points come first so they show on a phone without
+ * scrolling; the stat columns follow and scroll sideways. Projections add the league rank (the default sort there)
+ * first and VORP after the points.
  */
 export function columnsFor(filterPosition, statViewMode) {
-  let base = MIXED_COLUMNS;
-  if (filterPosition === 'G') base = GOALIE_COLUMNS;
-  else if (filterPosition === 'F' || filterPosition === 'D' || filterPosition === 'skaters') base = SKATER_COLUMNS;
-  const lead = statViewMode === 'projections' ? [RANK_COLUMN] : [];
-  const tail = statViewMode === 'projections' ? [VORP_COLUMN] : [];
-  return [...lead, ...base, PER_GAME_COLUMN, POINTS_COLUMN, ...tail];
+  const base = filterPosition === 'G' ? GOALIE_COLUMNS : SKATER_COLUMNS;
+  const projections = statViewMode === 'projections';
+  return [
+    ...(projections ? [RANK_COLUMN] : []),
+    POINTS_COLUMN,
+    PER_GAME_COLUMN,
+    ...(projections ? [VORP_COLUMN] : []),
+    ...base,
+  ];
 }

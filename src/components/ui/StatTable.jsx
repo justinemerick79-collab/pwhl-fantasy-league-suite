@@ -9,6 +9,7 @@ import { ChevronDown, ChevronUp } from 'lucide-react';
 // columns: [{ key, label, align = 'right', sortable = true, format?: (value, row) => node, title? }]
 // The name column is separate: `renderName(row)`, headed `nameLabel`, sorted by `nameSortKey` (omit = not sortable).
 // `renderLead(row)` puts an action in the name cell, left of the name button (Players: "+" to add); never opens the row.
+// `nameWidth` sets the name column's width classes (default 12rem minimum); Players narrows it on phones so stats show.
 
 function ariaSort(active, dir) {
   if (!active) return 'none';
@@ -48,6 +49,7 @@ export function StatTable({
   actionLabel = 'Actions',
   highlightRow,
   stickyName = true,
+  nameWidth = 'min-w-[12rem]',
   caption,
   className = '',
 }) {
@@ -55,7 +57,9 @@ export function StatTable({
   const headCell = 'px-3 text-xs font-semibold text-slate-500 bg-[var(--bg-surface-alt)]';
 
   return (
-    <div className={`overflow-x-auto rounded-xl border border-[var(--border-primary)] bg-white ${className}`}>
+    // `relative`: the sr-only caption and action head are absolutely positioned; without a positioned box they escape
+    // the sideways scroll and widen the whole page on a phone (same cause as the Home card row in CLAUDE.md).
+    <div className={`relative overflow-x-auto rounded-xl border border-[var(--border-primary)] bg-white ${className}`}>
       <table className="w-full border-collapse text-left">
         {caption && <caption className="sr-only">{caption}</caption>}
         <thead>
@@ -63,7 +67,7 @@ export function StatTable({
             <th
               scope="col"
               aria-sort={nameSortKey && onSort ? ariaSort(sortKey === nameSortKey, sortDir) : undefined}
-              className={`${headCell} ${sticky} z-20 min-w-[12rem]`}
+              className={`${headCell} ${sticky} z-20 ${nameWidth}`}
             >
               {nameSortKey && onSort ? (
                 <SortHead
@@ -117,7 +121,7 @@ export function StatTable({
                 onClick={onRowClick ? () => onRowClick(row) : undefined}
                 className={`group border-b border-[var(--border-subtle)] last:border-b-0 ${onRowClick ? 'cursor-pointer' : ''}`}
               >
-                <th scope="row" className={`${sticky} z-10 ${renderLead ? 'pl-1 pr-3' : 'px-3'} py-1.5 text-left font-normal ${cellBg}`}>
+                <th scope="row" className={`${sticky} z-10 ${nameWidth} ${renderLead ? 'pl-1 pr-2' : 'px-3'} py-1.5 text-left font-normal ${cellBg}`}>
                   <div className="flex items-center gap-1">
                     {renderLead && (
                       <span className="shrink-0" onClick={(e) => e.stopPropagation()}>{renderLead(row)}</span>
