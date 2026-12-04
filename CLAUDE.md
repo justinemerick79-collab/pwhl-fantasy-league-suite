@@ -809,6 +809,10 @@ League info no longer has a My team form. The logo is one field on the team doc:
   if Vision errors, has no token or takes over 5 s, the image is refused ("Try again later"). Never add a path that
   stores a logo without this check. The Functions emulator has no Vision access, so there the check is skipped with
   a warning; `test-team-logos.js` stubs Vision's answers through the real parser instead.
+- **Rescan** (`rescanTeamLogos`, admin; Admin console → Team logos → "Check team logos"; issue #126): runs the check
+  once over every stored image logo. Run it **once after the first deploy of the check** — logos saved before
+  2026-12-04 never had one. Refused → logo `null`, file deleted, `logo_rejections` (`source: 'rescan'`). A logo whose
+  check fails is left and counted "not checked"; run again. A second run changes nothing.
 - **Attempt limit**: 10 logo attempts (uploads and links together) per user per hour, in `logo_attempts/{uid}`,
   counted before the fetch and the check.
 - **Cleanup**: `onTeamLogoChanged` deletes the old file when the logo changes or the team is deleted. This

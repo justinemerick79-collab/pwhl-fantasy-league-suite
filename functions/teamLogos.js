@@ -286,6 +286,69 @@ async function uploadTeamLogo(db, auth, data, { isAdmin, checkSafety } = {}) {
   return saveCheckedLogo(db, auth, teamRef, { leagueId: data.leagueId, teamId: data.teamId, source: "upload", input, checkSafety });
 }
 
+/**
+ * Admin: run the image safety check once over every team's stored image logo (issue #126). Logos saved before the
+ * check existed (2026-12-04) never had one. A refused logo is reset to initials, its file is deleted, and a
+ * logo_rejections doc (source "rescan") is written. A logo whose check cannot run is left as it is and counted as
+ * "unchecked", so a second run picks it up; a logo that changed while it was checked is left alone. Running it twice
+ * changes nothing the second time. Returns counts and the refused teams.
+ */
+async function rescanTeamLogos(db, { checkSafety } = {}) {
+  const check = checkSafety || defaultSafetyCheck;
+  const bucket = getStorage().bucket();
+  const summary = { teams: 0, images: 0, passed: 0, refused: 0, missingFile: 0, unchecked: 0, refusedTeams: [] };
+  // Every team; the beta has fewer than 100. Only fantasy_leagues/{id}/teams (the legacy leagues/ tree is not used).
+  const snap = await db.collectionGroup("teams").get();
+  for (const teamDoc of snap.docs) {
+    const leagueRef = teamDoc.ref.parent.parent;
+    if (!leagueRef || leagueRef.parent.id !== "fantasy_leagues") continue;
+    summary.teams++;
+    const logo = teamDoc.data().logo;
+    if (logo?.type !== "image" || !String(logo.path || "").startsWith("team-logos/")) continue;
+    summary.images++;
+    const where = `${leagueRef.id}/${teamDoc.id}`;
+
+    const [exists] = await bucket.file(logo.path).exists();
+    if (!exists) {
+      summary.missingFile++;
+      console.warn(`[Team logos] Rescan: ${where} points at a missing file (${logo.path}); left as it is.`);
+      continue;
+    }
+    const [image] = await bucket.file(logo.path).download();
+    let verdict;
+    try {
+      verdict = await check(image);
+    } catch (err) {
+      summary.unchecked++;
+      console.error(`[Team logos] Rescan: ${where} could not be checked: ${err.message}`);
+      continue;
+    }
+    if (verdict.ok) { summary.passed++; continue; }
+
+    // Reset only if the team still shows this file; a new logo saved meanwhile went through the check already.
+    const reset = await db.runTransaction(async (tx) => {
+      const now = await tx.get(teamDoc.ref);
+      if (!now.exists || now.data().logo?.path !== logo.path) return false;
+      tx.update(teamDoc.ref, { logo: null });
+      return true;
+    });
+    if (!reset) { summary.passed++; continue; }
+    await db.collection("logo_rejections").add({
+      uid: logo.path.split("/")[1] || null, leagueId: leagueRef.id, teamId: teamDoc.id, source: "rescan",
+      blocked: verdict.blocked, ratings: verdict.ratings,
+      sha256: crypto.createHash("sha256").update(image).digest("hex"),
+      createdAt: new Date(),
+    });
+    // onTeamLogoChanged deletes it too; deleting here keeps the result certain even if the trigger is late.
+    await bucket.file(logo.path).delete({ ignoreNotFound: true });
+    summary.refused++;
+    summary.refusedTeams.push({ leagueId: leagueRef.id, teamId: teamDoc.id, blocked: verdict.blocked });
+    console.warn(`[Team logos] Rescan: ${where} refused (${verdict.blocked.join(", ")}); reset to initials.`);
+  }
+  console.log(`[Team logos] Rescan: ${JSON.stringify({ ...summary, refusedTeams: summary.refusedTeams.length })}`);
+  return summary;
+}
+
 /** Trigger body: delete the previous logo file when a team's image changes or the team is deleted. */
 async function deleteReplacedLogo(before, after) {
   const oldPath = before?.logo?.type === "image" ? before.logo.path : null;
@@ -296,6 +359,6 @@ async function deleteReplacedLogo(before, after) {
 }
 
 module.exports = {
-  importTeamLogo, uploadTeamLogo, deleteReplacedLogo, checkImageSafety, isPrivateAddress, assertPublicHttpsUrl,
+  importTeamLogo, uploadTeamLogo, rescanTeamLogos, deleteReplacedLogo, checkImageSafety, isPrivateAddress, assertPublicHttpsUrl,
   MAX_STORED_BYTES, LOGO_PX, MAX_ATTEMPTS_PER_HOUR, BLOCK_AT,
 };

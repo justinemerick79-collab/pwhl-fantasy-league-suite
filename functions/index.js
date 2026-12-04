@@ -108,6 +108,11 @@ exports.uploadTeamLogo = onCall({ region: "us-central1", memory: "512MiB", timeo
   requireSignedIn(request);
   return teamLogos.uploadTeamLogo(db, request.auth, request.data || {}, { isAdmin: (auth) => rosterActions.isAdminUid(db, auth) });
 });
+/** Admin: one safety check over every stored team logo (Admin console → Team logos; issue #126). */
+exports.rescanTeamLogos = onCall({ region: "us-central1", memory: "512MiB", timeoutSeconds: 540 }, async (request) => {
+  await requireAdmin(request, "check team logos");
+  return teamLogos.rescanTeamLogos(db);
+});
 exports.onTeamLogoChanged = onDocumentWritten(
   { document: "fantasy_leagues/{leagueId}/teams/{teamId}", region: "us-central1" },
   async (event) => {

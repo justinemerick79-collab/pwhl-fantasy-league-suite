@@ -6,7 +6,8 @@
  * Covers: team name / logo rules as real signed-in users; the browser can no longer write logo files or image logos;
  * uploadTeamLogo (server re-encode, saved on the team); the trigger deleting the replaced file; the image safety check
  * (SafeSearch answers stubbed — no network): refusals store nothing and log no image, racy limit, fail closed, timeout;
- * the per-user attempt limit; importing a logo from a web link (stubbed fetch) and the link guard.
+ * the per-user attempt limit; importing a logo from a web link (stubbed fetch) and the link guard; the one-time
+ * rescan of stored logos (refused → initials, missing file, check down, second run).
  */
 import { createRequire } from "node:module";
 import { connectAuthEmulator, createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut } from "firebase/auth";
@@ -196,6 +197,46 @@ try {
   await rejects("a web page instead of an image", () => teamLogos.importTeamLogo(adb, { uid: uids.B }, { leagueId: LEAGUE, teamId: "tB", url: "https://example.com/page" }, { fetchImpl: html, checkSafety: safe }), /isn't a PNG/);
   const fakePng = async () => new Response("not really a png", { status: 200, headers: { "content-type": "image/png" } });
   await rejects("bytes that are not an image", () => teamLogos.importTeamLogo(adb, { uid: uids.B }, { leagueId: LEAGUE, teamId: "tB", url: "https://example.com/fake.png" }, { fetchImpl: fakePng, checkSafety: safe }), /isn't an image/);
+
+  console.log("\n4b. ONE-TIME RESCAN OF STORED LOGOS (rescanTeamLogos, issue #126)");
+  // Logos stored before the check existed: written straight to the bucket, as the old browser upload did.
+  const colour = (r, g, b) => sharp({ create: { width: 256, height: 256, channels: 3, background: { r, g, b } } }).webp().toBuffer();
+  const [goodImg, badImg, oddImg] = await Promise.all([colour(10, 200, 10), colour(200, 10, 10), colour(10, 10, 200)]);
+  const oldLogo = async (teamId, uid, buf) => {
+    const path = `team-logos/${uid}/${LEAGUE}-${teamId}-old.webp`;
+    if (buf) await bucket.file(path).save(buf, { contentType: "image/webp" });
+    const logo = { type: "image", url: `http://127.0.0.1:9199/v0/b/${BUCKET}/o/${encodeURIComponent(path)}?alt=media&token=old`, path, source: "upload" };
+    await leagueRef.collection("teams").doc(teamId).set({ teamName: teamId, ownerId: uid, players: [], logo });
+    return path;
+  };
+  const goodPath = await oldLogo("tGood", uids.A, goodImg);
+  const badPath = await oldLogo("tBad", uids.A, badImg);
+  const oddPath = await oldLogo("tOdd", uids.A, oddImg);
+  await oldLogo("tGone", uids.A, null); // the file is already gone
+  const tBLogoBefore = (await leagueRef.collection("teams").doc("tB").get()).data().logo.path;
+  let checkerDown = true;
+  const rescanChecker = async (buf) => {
+    if (buf.equals(oddImg) && checkerDown) throw new Error("Vision unavailable");
+    return vision(buf.equals(badImg) ? { adult: "VERY_LIKELY" } : {})(buf);
+  };
+  const first = await teamLogos.rescanTeamLogos(adb, { checkSafety: rescanChecker });
+  console.log("   first run:", JSON.stringify({ ...first, refusedTeams: first.refusedTeams.map(t => t.teamId) }));
+  const logoOf = async (id) => (await leagueRef.collection("teams").doc(id).get()).data().logo;
+  check(first.images === 5 && first.passed === 2 && first.refused === 1 && first.missingFile === 1 && first.unchecked === 1,
+    "counts: 5 image logos → 2 passed, 1 refused, 1 missing file, 1 not checked");
+  check(await logoOf("tBad") === null && !(await bucket.file(badPath).exists())[0], "a refused logo is reset to initials and its file deleted");
+  check(first.refusedTeams.length === 1 && first.refusedTeams[0].teamId === "tBad" && first.refusedTeams[0].blocked.includes("adult"), "the summary names the refused team and why");
+  const rescanLog = (await adb.collection("logo_rejections").where("source", "==", "rescan").get()).docs.map(d => d.data());
+  check(rescanLog.length === 1 && rescanLog[0].teamId === "tBad" && rescanLog[0].uid === uids.A && !JSON.stringify(rescanLog[0]).includes("http"), "the refusal is logged (source rescan), with no image or URL");
+  check((await logoOf("tGood"))?.path === goodPath && (await bucket.file(goodPath).exists())[0], "a logo that passes is left as it is");
+  check((await logoOf("tB"))?.path === tBLogoBefore, "a logo saved through the new check passes again");
+  check((await logoOf("tOdd"))?.path === oddPath && (await bucket.file(oddPath).exists())[0], "a logo whose check cannot run is left as it is");
+  checkerDown = false;
+  const second = await teamLogos.rescanTeamLogos(adb, { checkSafety: rescanChecker });
+  check(second.refused === 0 && second.unchecked === 0 && second.passed === 3 && second.images === 4
+    && (await adb.collection("logo_rejections").where("source", "==", "rescan").get()).size === 1,
+    "a second run changes nothing and checks the one it missed");
+  for (const id of ["tGood", "tBad", "tOdd", "tGone"]) await leagueRef.collection("teams").doc(id).delete();
 
   console.log("\n5. DELETING THE TEAM REMOVES ITS LOGO FILE");
   await leagueRef.collection("teams").doc("tB").delete();
