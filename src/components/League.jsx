@@ -10,6 +10,8 @@ import {
   setLeagueTeamCount, removeLeagueTeam, setPlayoffTeams,
 } from '../services/leagueService.js';
 import { loadPlayersById } from '../services/playerLookup.js';
+import { saveLeagueName } from '../services/teamLogo';
+import { useMaskedTeams } from '../hooks/useHiddenTeams';
 import { isLeaguePreDraft, leagueMemberIds } from '../services/leagueStatus.js';
 import { EmptyState, ErrorState, SkeletonRows, UpdatingIndicator } from './ui/States';
 import StandingsTable from './league/StandingsTable';
@@ -48,7 +50,8 @@ function LeagueScreen({ activeLeagueId, initialTab, setActiveLeagueId }) {
   const [liveLeague, setLiveLeague] = useState({ id: null, data: null, error: false });
   const leagueLoaded = liveLeague.id === activeLeagueId;
   const leagueData = leagueLoaded ? liveLeague.data : null;
-  const [teams, setTeams] = useState([]);
+  const [loadedTeams, setTeams] = useState([]);
+  const teams = useMaskedTeams(activeLeagueId, loadedTeams); // teams this member hid show as "Team N"
   const [playoffMatchups, setPlayoffMatchups] = useState([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
@@ -487,13 +490,13 @@ function LeagueScreen({ activeLeagueId, initialTab, setActiveLeagueId }) {
     setSavingLeagueName(true);
     setLeagueNameStatus('');
     try {
-      await updateDoc(doc(db, 'fantasy_leagues', activeLeagueId), { name });
+      await saveLeagueName(activeLeagueId, name); // the server's name filter (setLeagueName)
       setLeagueNameStatus('saved');
       // Updates the league name in the header switcher.
       if (setActiveLeagueId) setActiveLeagueId(activeLeagueId, name);
     } catch (err) {
       console.error(err);
-      setLeagueNameStatus('Could not save the league name. Try again.');
+      setLeagueNameStatus(err?.code === 'functions/invalid-argument' ? err.message : 'Could not save the league name. Try again.');
     } finally {
       setSavingLeagueName(false);
     }

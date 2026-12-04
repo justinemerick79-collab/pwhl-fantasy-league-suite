@@ -8,7 +8,7 @@ import { TeamAvatar } from '../ui/TeamAvatar';
 import { LOGO_COLORS, LOGO_ICONS, DEFAULT_LOGO_COLOR } from '../ui/teamLogoPresets';
 import { useToast } from '../../contexts/FeedbackContext';
 import {
-  LOGO_ACCEPT, LogoError, importTeamLogoFromUrl, prepareLogoImage, saveTeamProfile, uploadTeamLogo,
+  LOGO_ACCEPT, LogoError, importTeamLogoFromUrl, prepareLogoImage, saveTeamName, saveTeamProfile, uploadTeamLogo,
 } from '../../services/teamLogo';
 
 // Roster → Edit team: the team name and logo (a built-in icon, an uploaded image, or an image from a web link).
@@ -22,7 +22,7 @@ const MODES = [
 
 function errorText(err, fallback) {
   if (err instanceof LogoError) return err.message;
-  // Callable errors (uploadTeamLogo, importTeamLogo) carry a message written for the manager.
+  // Callable errors (setTeamName, uploadTeamLogo, importTeamLogo) carry a message written for the manager.
   if (String(err?.code || '').startsWith('functions/') && err.message && err.code !== 'functions/internal') return err.message;
   if (String(err?.code || '').includes('permission-denied')) return "You can't change this team.";
   return fallback;
@@ -93,7 +93,8 @@ export default function EditTeamSheet({ leagueId, team, onClose, onSaved }) {
     setError('');
     try {
       const changes = {};
-      if (nameChanged) changes.teamName = trimmed;
+      // The name goes through the server's name filter first (setTeamName), so a refused name changes nothing.
+      const savedName = nameChanged ? await saveTeamName(leagueId, team.id, trimmed) : team.teamName;
       let logo = current;
       if (logoChanged) {
         if (draft?.type === 'upload-pending') {
@@ -106,7 +107,7 @@ export default function EditTeamSheet({ leagueId, team, onClose, onSaved }) {
         }
       }
       if (Object.keys(changes).length > 0) await saveTeamProfile(leagueId, team.id, changes);
-      onSaved?.({ teamName: nameChanged ? trimmed : team.teamName, logo });
+      onSaved?.({ teamName: savedName, logo });
       toast('Team saved');
       onClose();
     } catch (err) {

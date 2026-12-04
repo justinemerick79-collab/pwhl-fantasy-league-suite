@@ -114,7 +114,26 @@ export async function resolveLogoReport(reportId, action) {
   return res.data || {};
 }
 
-/** Teams whose logo a manager may report: another team's uploaded or linked logo (not icons or initials). */
-export function reportableTeams(teams = [], myUid) {
-  return teams.filter(t => t.logo?.type === 'image' && t.logo.url && t.ownerId !== myUid);
+/** Rename a team through the name filter (functions/teamNames.js#setTeamName). Returns the saved name. */
+export async function saveTeamName(leagueId, teamId, teamName) {
+  const res = await httpsCallable(functions, 'setTeamName')({ leagueId, teamId, teamName });
+  return res.data.teamName;
+}
+
+/** Rename the league (commissioner) through the name filter. Returns the saved name. */
+export async function saveLeagueName(leagueId, name) {
+  const res = await httpsCallable(functions, 'setLeagueName')({ leagueId, name });
+  return res.data.name;
+}
+
+/** Report another team's name ({ teamId }) or the league's name (no teamId). Returns { alreadyReported }. */
+export async function reportName(leagueId, teamId = null) {
+  const res = await httpsCallable(functions, 'reportName')(teamId ? { leagueId, teamId } : { leagueId });
+  return res.data || {};
+}
+
+/** Admin: close a name report — 'reset' (default name) or 'keep'. */
+export async function resolveNameReport(reportId, action) {
+  const res = await httpsCallable(functions, 'resolveNameReport')({ reportId, action });
+  return res.data || {};
 }

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useMaskedTeams } from '../../hooks/useHiddenTeams';
 import { collection, doc, onSnapshot, query, where } from 'firebase/firestore';
 import { db } from '../../firebase.js';
 import { weekForDate } from '../../services/homeCard';
@@ -85,7 +86,7 @@ export function useLeagueCard(initialLeague, globalNow) {
     );
   }, [draftKey]);
 
-  const teams = pick(teamsSnap, leagueId);
+  const teams = useMaskedTeams(leagueId, pick(teamsSnap, leagueId)); // teams this member hid show as "Team N"
   const matchups = matchupsKey ? pick(matchupsSnap, matchupsKey) : [];
   const draft = draftKey ? pick(draftSnap, draftKey) : null;
   const loading = teams === undefined || seasonWeeks === undefined || matchups === undefined;

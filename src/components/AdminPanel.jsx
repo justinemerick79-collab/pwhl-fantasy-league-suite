@@ -14,6 +14,7 @@ import AdminCard from './admin/AdminCard';
 import SeasonSelect from './admin/SeasonSelect';
 import UsersList from './admin/UsersList';
 import LogoReportsCard from './admin/LogoReportsCard';
+import NameReportsCard from './admin/NameReportsCard';
 
 // The owner account's role cannot be changed here. AuthContext does not expose an owner flag yet (AD-10).
 const OWNER_EMAIL = 'justinemerick79@gmail.com';
@@ -38,6 +39,7 @@ export default function AdminPanel() {
   const [isRefreshingNews, setIsRefreshingNews] = useState(false);
   const [logoLog, setLogoLog] = useState('');
   const [isCheckingLogos, setIsCheckingLogos] = useState(false);
+  const [isCheckingNames, setIsCheckingNames] = useState(false);
   
   const [seasons, setSeasons] = useState([]);
   const [syncTargetSeason, setSyncTargetSeason] = useState('all');
@@ -274,6 +276,42 @@ export default function AdminPanel() {
     }
   };
 
+  // Team and league names (functions/teamNames.js#rescanNames): a preview first, then the reset after a confirm.
+  // The server keeps each old name in name_resets, so a wrong reset can be undone by hand.
+  const handleCheckNames = async () => {
+    setIsCheckingNames(true);
+    try {
+      const rescan = httpsCallable(functions, 'rescanNames', { timeout: 300000 });
+      const found = (await rescan({ preview: true })).data || {};
+      const list = (found.reset || []).map(r => `${r.kind === 'league' ? 'League' : 'Team'} "${r.oldName}" → "${r.newName}"`);
+      const head = `Names: ${found.leagues || 0} leagues, ${found.teams || 0} teams checked.`;
+      if (!list.length) {
+        setLogoLog(`${head} No names to reset.`);
+        return;
+      }
+      setLogoLog([`${head} To reset:`, ...list].join('\n'));
+      const ok = await confirm({
+        title: `Reset ${list.length} ${list.length === 1 ? 'name' : 'names'}?`,
+        body: [...list.slice(0, 6), list.length > 6 ? `…and ${list.length - 6} more (see the log)` : '', 'Old names are saved.'].filter(Boolean).join('\n'),
+        confirmLabel: 'Reset',
+        tone: 'danger',
+      });
+      if (!ok) {
+        setLogoLog([`${head} Not reset:`, ...list].join('\n'));
+        return;
+      }
+      const done = (await rescan({})).data || {};
+      setLogoLog([
+        `${head} Reset ${done.leaguesReset || 0} league, ${done.teamsReset || 0} team names.`,
+        ...(done.reset || []).map(r => `${r.kind === 'league' ? 'League' : 'Team'} "${r.oldName}" → "${r.newName}"`),
+      ].join('\n'));
+    } catch (err) {
+      setLogoLog(`Error: ${err.message}`);
+    } finally {
+      setIsCheckingNames(false);
+    }
+  };
+
   const handleExternalSync = async () => {
     setIsProcessing(true);
     setProjectionsLog('Syncing outside-league stats (NCAA, SDHL, Olympics)... about 3 minutes.');
@@ -387,18 +425,25 @@ export default function AdminPanel() {
           </AdminCard>
 
           <AdminCard
-            title="Team logos"
-            hint="Checks every uploaded or linked logo with the image safety check. A refused logo is reset to initials."
+            title="Team names and logos"
+            hint="Checks every saved name and logo. A refused one gets a default name or initials."
             log={logoLog}
             logPlaceholder="No runs yet"
             logTone={logoLog.startsWith('Error') || logoLog.includes('not be checked') ? 'danger' : 'neutral'}
           >
-            <Button onClick={handleCheckLogos} loading={isCheckingLogos} className="self-start">
-              {isCheckingLogos ? 'Checking…' : 'Check team logos'}
-            </Button>
+            <div className="flex flex-wrap gap-2">
+              <Button onClick={handleCheckLogos} loading={isCheckingLogos} disabled={isCheckingNames}>
+                {isCheckingLogos ? 'Checking…' : 'Check logos'}
+              </Button>
+              <Button onClick={handleCheckNames} loading={isCheckingNames} disabled={isCheckingLogos}>
+                {isCheckingNames ? 'Checking…' : 'Check names'}
+              </Button>
+            </div>
           </AdminCard>
 
           <LogoReportsCard />
+
+          <NameReportsCard />
 
           <AdminCard title="Active season" hint="Used by all leagues.">
             <div className="flex flex-col sm:flex-row sm:items-end gap-3">

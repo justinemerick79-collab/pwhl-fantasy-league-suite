@@ -105,7 +105,7 @@ try {
   await denied("member deletes the league", () => deleteDoc(leagueRef));
   await denied("member edits another team's roster (no draft)", () => updateDoc(doc(db, `fantasy_leagues/${lg.leagueId}/teams`, teamA.id), { players: ["1"] }));
   await denied("member takes ownership of another team", () => updateDoc(doc(db, `fantasy_leagues/${lg.leagueId}/teams`, teamA.id), { ownerId: uids.B }));
-  await allowed("member renames own team", () => updateDoc(doc(db, `fantasy_leagues/${lg.leagueId}/teams`, teamB.id), { teamName: "Team B2" }));
+  await denied("member renames own team directly (names go through setTeamName)", () => updateDoc(doc(db, `fantasy_leagues/${lg.leagueId}/teams`, teamB.id), { teamName: "Team B2" }));
   await denied("member gives own team away", () => updateDoc(doc(db, `fantasy_leagues/${lg.leagueId}/teams`, teamB.id), { ownerId: uids.C }));
   await denied("member creates a team document", () => setDoc(doc(db, `fantasy_leagues/${lg.leagueId}/teams`, "extra"), { ownerId: uids.B, teamName: "Extra" }));
   await denied("member writes a matchup", () => setDoc(doc(db, `fantasy_leagues/${lg.leagueId}/matchups`, "fake"), { week: 1 }));
@@ -223,7 +223,7 @@ try {
 
   console.log("\n8. COMMISSIONER");
   await signInAs("A");
-  await allowed("commissioner renames the league", () => updateDoc(leagueRef, { name: "Renamed League" }));
+  await denied("commissioner renames the league directly (names go through setLeagueName)", () => updateDoc(leagueRef, { name: "Renamed League" }));
   await allowed("commissioner changes scoring", () => updateDoc(leagueRef, { "scoringSettings.skaters.goals": 3 }));
   await denied("commissioner changes the invite code", () => updateDoc(leagueRef, { inviteCode: "123456" }));
   await denied("commissioner changes the season", () => updateDoc(leagueRef, { season_id: "1" }));

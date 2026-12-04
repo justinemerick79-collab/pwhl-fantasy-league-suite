@@ -113,9 +113,10 @@ Current state when run against the emulator with the repo's own rules:
 | `test-public-home.js` | **passes** — what signed-out visitors may read (rules, REST, no token); `--only firestore,auth` |
 | `test-pwhl-schedule.js` | **passes** — pure logic, no emulator: `npx tsx test-pwhl-schedule.js` |
 | `test-league-value.js` | **passes** — pure logic, no emulator: `npx tsx test-league-value.js` |
+| `test-name-safety.js` | **passes** — name filter, renames, create/join names, name reports, rescan, hidden teams, trade-offer limit; `--only firestore,auth` |
 | `test-draft-queue.js` | **passes** — queue-aware auto-pick (server/browser parity, callables, trigger); `--only functions,firestore,auth` |
 
-All twenty-nine pass. Tests that run the real sync must wait for the background `onGameSummaryWritten` writes to
+All thirty pass. Tests that run the real sync must wait for the background `onGameSummaryWritten` writes to
 stop before cleanup (see `test-season-weeks.js`), or leftover players leak into later tests (`test-bot-draft.js`). `test-admin-callables.js` also needs the Functions emulator on port 5001, so start all three
 emulators — or run any of these via `firebase emulators:exec --only functions,firestore,auth "npx tsx <script>"`,
 which starts the emulators, sets both env vars, runs the script and shuts down.
@@ -570,8 +571,9 @@ league). `test-league-rules.js` checks each line below as real signed-in users.
 - **Read:** members (`members`, falling back to legacy `userIds`) and admins only — the league and everything under it.
   The league list query must stay `where('members', 'array-contains', uid)`; the rule is written to match it.
 - **League doc:** created only by the server. The commissioner may change anything except `inviteCode`, `season_id`,
-  `createdAt`. Other members cannot change it.
-- **Teams:** created only by the server. The owner may change only `teamName` and `avatar`; the commissioner and
+  `createdAt` and `name` (`setLeagueName`, name filter). Other members cannot change it.
+- **Teams:** created only by the server. The owner may change only `avatar` and a preset `logo` (the name goes through
+  `setTeamName`); the commissioner and
   admins may edit any team (commissioner power, as on other fantasy sites).
 - **Daily lineups:** the team owner, for today or later (date rule below), and every player in `activeLineup` and
   `bench` must be on the team's `players` (empty slots `''` / `null` allowed). Never deleted from the browser.
@@ -809,12 +811,12 @@ League info no longer has a My team form. The logo is one field on the team doc:
   if Vision errors, has no token or takes over 5 s, the image is refused ("Try again later"). Never add a path that
   stores a logo without this check. The Functions emulator has no Vision access, so there the check is skipped with
   a warning; `test-team-logos.js` stubs Vision's answers through the real parser instead.
-- **Rescan** (`rescanTeamLogos`, admin; Admin console → Team logos → "Check team logos"; issue #126): runs the check
+- **Rescan** (`rescanTeamLogos`, admin; Admin console → Team names and logos → "Check logos"; issue #126): runs the check
   once over every stored image logo. Run it **once after the first deploy of the check** — logos saved before
   2026-12-04 never had one. Refused → logo `null`, file deleted, `logo_rejections` (`source: 'rescan'`). A logo whose
   check fails is left and counted "not checked"; run again. A second run changes nothing.
-- **Reports** (issue #127; Apple App Review 1.2 needs a way to report): League info → "Report a team logo" (shown when
-  another team has an image logo; `league/ReportLogoSheet.jsx`) → `reportTeamLogo` (members only; not your own team;
+- **Reports** (issue #127; Apple App Review 1.2 needs a way to report): League info → "Report or hide"
+  (`league/ReportSheet.jsx`, see "Names, reports and hiding") → `reportTeamLogo` (members only; not your own team;
   icons and initials can't be reported). One `logo_reports` doc per logo file, `reporters` uids + `reportCount`, a
   member counts once; a new reporter opens a kept report again. Admin console → Logo reports
   (`admin/LogoReportsCard.jsx`, open reports, live) → `resolveLogoReport` (admin): **Reset** sets the logo to `null` only
@@ -834,6 +836,34 @@ League info no longer has a My team form. The logo is one field on the team doc:
   screen with a team avatar must pass `logo`.
 - **Limits**: keep `MAX_STORED_BYTES` (functions) and `MAX_LOGO_STORED_BYTES` (browser) in step.
 - **Deploy order** for a change here: functions → hosting → rules, or uploads fail in between.
+
+### Names, reports and hiding (issue #130)
+
+CEO, 2026-12-04. Apple App Review 1.2 (filter, report, block) for the parts of the app other members see.
+
+- **Names are saved only by the server**, after the name filter `functions/nameSafety.js#nameProblem`: callables
+  `setTeamName` (owner, commissioner, admin; 1–30) and `setLeagueName` (commissioner, admin; 1–60) in
+  `functions/teamNames.js`. `firestore.rules` refuses a browser write of `teamName` or the league `name`.
+  `createLeague` / `joinLeague` run the same filter and quietly use the default ("My PWHL League", "My Team").
+- **The filter**: `functions/data/blockedNames.json` (English and French). `anywhere` terms match inside the name
+  after lower case, accents removed, digit/symbol swaps and spacing removed; `word` terms match whole words only.
+  Contact details (email, link, 7+ digits) are refused too. **Never move a short word to `anywhere`**: "pute" is in
+  "computer", "nique" in "unique", "rape" in "grape". `test-name-safety.js` holds the normal names that must pass
+  (all PWHL teams, "Scunthorpe", "Penalty Kill") — add one there with every list change.
+- **Report** (League info → "Report or hide", `league/ReportSheet.jsx`): a team's name, its logo, or the league's name
+  (not your own). `name_reports` (one doc per name, like `logo_reports`); Admin console → Name reports → Reset (default
+  name "Team N" = place among the league's teams by id, or "My PWHL League") or Keep. "Check names"
+  (`rescanNames`, admin) resets names saved before the filter; run it once after the first deploy. It runs a
+  **preview** first (`{ preview: true }`, writes nothing), shows old → new names in the log, and resets only after a
+  confirm. Each reset keeps the old name in `name_resets` (admin read, server write), to undo a wrong reset by hand.
+- **Hide** a team for yourself: `fantasy_leagues/{id}/hidden_teams/{uid}` `{ teamIds, updatedAt }` (own doc, members,
+  ≤ 20). `hooks/useHiddenTeams.js#useMaskedTeams` shows a hidden team as "Team N" with initials on League, Matchup,
+  Draft room, Players and the Home card. Ids, owners and rosters are unchanged — mask for display only, never write a
+  masked team back. A new screen that lists teams should use `useMaskedTeams`.
+- **Trade-offer limit**: `MAX_TRADE_OFFERS_PER_DAY` (5) to the same team in 24 real hours (`trades.createdAt`),
+  in `submitTradeProposal`.
+- Not built: leaving a league (there is no leave path at any stage; the commissioner can remove a team before the
+  draft is scheduled), and published contact details for reports (growth-monetization).
 
 ### Home PWHL schedule
 

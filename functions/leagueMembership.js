@@ -9,6 +9,7 @@
  * create and join paths.
  */
 const crypto = require("crypto");
+const { nameProblem } = require("./nameSafety");
 const { HttpsError } = require("firebase-functions/v2/https");
 const { FieldValue } = require("firebase-admin/firestore");
 
@@ -27,9 +28,11 @@ function normalizeInviteCode(code) {
   return String(code || "").replace(/[^0-9a-z]/gi, "").toUpperCase();
 }
 
+// A name that fails the name filter (functions/nameSafety.js) quietly becomes the default: these names come from the
+// Get Started screen (first name, random team name), not from something the manager typed (issue #130).
 function cleanName(value, fallback) {
   const s = String(value || "").trim().slice(0, MAX_NAME_LENGTH);
-  return s || fallback;
+  return s && !nameProblem(s) ? s : fallback;
 }
 
 async function uniqueInviteCode(db) {
