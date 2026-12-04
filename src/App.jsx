@@ -449,7 +449,7 @@ function App() {
     setIsAccountMenuOpen(false);
   };
 
-  // The logo and the Home tab.
+  // The logo: the only way Home (no Home tab, CEO 2026-12-03).
   const handleNavHome = () => {
     setIsAdminView(false);
     setShowGetStarted(false);
@@ -477,9 +477,11 @@ function App() {
   const displayTab = resolvedTab === 'manager' && activeLeagueData && !isCommissioner ? LEAGUE_LANDING_TAB : resolvedTab;
 
   const showTabs = Boolean(currentUser && activeLeagueId && !isAdminView && !showGetStarted);
-  // Home: the landing page for everyone (CEO, 2026-12-02). Signed out it is the only screen; signed in it is the Home
-  // tab, and every screen while no league is open (Home holds "Join or start a league").
+  // Home: the landing page for everyone (CEO, 2026-12-02). Signed out it is the only screen; signed in it is where
+  // the logo goes, and every screen while no league is open (Home holds "Join or start a league").
   const onHome = Boolean(!currentUser || (!isAdminView && !showGetStarted && (displayTab === HOME_TAB || !activeLeagueId)));
+  // The league tab bar shows only on a league's own screens, never on Home (CEO, 2026-12-03).
+  const showTabBar = showTabs && !onHome;
   const isLeagueTab = LEAGUE_TABS.includes(displayTab);
   // The switcher list, with the active league's live doc in place of its one-off read.
   const sheetLeagues = liveActiveData
@@ -521,12 +523,8 @@ function App() {
         accountInitial={currentUser?.email ? currentUser.email.charAt(0).toUpperCase() : 'U'}
       />
 
-      {showTabs && (
-        <TabBar
-          currentTab={displayTab}
-          onSelect={(key) => (key === HOME_TAB ? handleNavHome() : selectTab(key))}
-          preDraft={preDraft}
-        />
+      {showTabBar && (
+        <TabBar currentTab={displayTab} onSelect={selectTab} preDraft={preDraft} />
       )}
 
       <DraftBanner
@@ -546,9 +544,9 @@ function App() {
         </div>
       )}
 
-      {/* Home, at '/'. Bottom padding clears the phone tab bar. */}
+      {/* Home, at '/'. No tab bar here; the bottom padding clears the iPhone home indicator. */}
       {onHome && (
-        <main className="max-w-2xl mx-auto px-4 pt-4 md:pt-6 pb-[calc(80px+env(safe-area-inset-bottom))] md:pb-10">
+        <main className="max-w-2xl mx-auto px-4 pt-4 md:pt-6 pb-[calc(40px+env(safe-area-inset-bottom))] md:pb-10">
           <Home
             leagues={sheetLeagues}
             loading={Boolean(currentUser) && (loadingLeagues || leaguesLoadedFor !== currentUser.uid)}
@@ -565,7 +563,7 @@ function App() {
       )}
 
       {/* League screens. Bottom padding clears the phone tab bar. */}
-      {showTabs && !onHome && (
+      {showTabBar && (
         <main className="max-w-6xl mx-auto px-4 pt-4 md:pt-6 pb-[calc(80px+env(safe-area-inset-bottom))] md:pb-10">
           {isLeagueTab && (
             <LeagueNav

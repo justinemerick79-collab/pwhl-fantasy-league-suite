@@ -461,8 +461,9 @@ admin). They are shown in LM Tools (`league/ToolsView.jsx` Teams card, `PlayoffS
   a top card (logo, "Fantasy hockey for the PWHL.", Create account, Sign in), "Sign in" in the header where the avatar
   goes, then the public schedule and news. Any other path redirects to `/` while signed out. The auth sheet says
   **Sign in** / **Create account** (never "Log in" / "Sign up"). Signed in, login lands here, and so does every screen while the
-  account has no league. Bottom bar: Home · Matchup · Roster · Players · League. The account sheet ("More") is the
-  header avatar at every width. The logo and the Home tab go Home; the header league switcher is hidden there. A
+  account has no league. Bottom bar: Matchup · Roster · Players · League, shown **only on a league's screens**, never on
+  Home; there is no Home tab — the logo is the way Home (CEO, 2026-12-03). The account sheet ("More") is the
+  header avatar at every width. The header league switcher is hidden on Home. A
   league chosen on Home becomes active and opens on its first tab. Other paths (`/roster` …) still open directly.
   Cards (`home/LeagueCard.jsx`): one per league, side by side (scroll-snap, the next card peeks in), live draft first,
   then the active league; a small "Join or start a league" card last, or alone when there is no league. What a card shows
