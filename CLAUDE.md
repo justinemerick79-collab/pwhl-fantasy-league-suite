@@ -461,8 +461,9 @@ or team documents it does not own (see "League security rules" below).
 Invite codes are **6 digits** (`crypto.randomInt`), checked unique before use.
 Leagues created before 2026-11-30 keep 6-character letter+digit codes; `normalizeInviteCode` (strip spaces/dashes,
 upper-case; one copy each side) lets both kinds join. A join whose code matches two leagues is refused, not guessed.
-Get Started creates a league with only a team count and a default name ("<first name>'s League"); the commissioner
-renames it in League → LM Toolset → League Name. With no season passed, the server uses `app_settings/active_season`
+Get Started creates a league with only a team count and a default name ("<first name>'s League"); after Create the app
+opens **LM Tools** (`manager`; CEO, 2026-12-04), where the commissioner renames it and sets it up. A join opens the
+league's first tab. With no season passed, the server uses `app_settings/active_season`
 (never `TimeTravelContext.activeSeasonId`, which is a placeholder `'5'` until its listener loads); a passed season
 must exist in `pwhl_seasons`.
 
