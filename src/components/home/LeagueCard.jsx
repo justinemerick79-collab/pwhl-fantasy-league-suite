@@ -173,12 +173,20 @@ export default function LeagueCard({ league: initialLeague, uid, now: globalNow,
       aria-label={`${team?.teamName || 'My team'}, ${league.name}`}
       className="h-full rounded-xl border border-[var(--border-primary)] bg-white p-4 flex flex-col gap-4"
     >
-      <header className="flex items-center gap-3 min-w-0">
-        <TeamAvatar name={team?.teamName || league.name} logo={team?.logo} size="md" mine />
-        <div className="min-w-0">
-          <p className="text-base font-semibold truncate text-[var(--text-primary)]">{team?.teamName || league.name}</p>
-          <p className="text-sm text-[var(--text-secondary)] truncate">{sub}</p>
-        </div>
+      {/* Logo or name → this league's Roster (CEO, 2026-12-04). */}
+      <header className="min-w-0">
+        <button
+          type="button"
+          onClick={() => open('roster')}
+          aria-label={`${team?.teamName || 'My team'} roster`}
+          className="w-full min-h-[44px] flex items-center gap-3 min-w-0 rounded-lg text-left cursor-pointer hover:bg-[var(--bg-surface-alt)]"
+        >
+          <TeamAvatar name={team?.teamName || league.name} logo={team?.logo} size="md" mine />
+          <span className="min-w-0 flex flex-col">
+            <span className="text-base font-semibold truncate text-[var(--text-primary)]">{team?.teamName || league.name}</span>
+            <span className="text-sm text-[var(--text-secondary)] truncate">{sub}</span>
+          </span>
+        </button>
       </header>
 
       <div className="flex-1 flex flex-col justify-center">

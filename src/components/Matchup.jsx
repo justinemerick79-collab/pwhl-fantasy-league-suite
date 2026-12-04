@@ -26,6 +26,7 @@ import CelebrationCard from './matchup/CelebrationCard';
 import LineupCompare from './matchup/LineupCompare';
 import { GamesPanel } from './matchup/GameCard';
 import DraftLobbySheet from './matchup/DraftLobbySheet';
+import TeamRosterSheet from './shared/TeamRosterSheet';
 import { formatPoints, formatShortDate, formatTime, getActiveStatsText } from './matchup/matchupFormat';
 
 
@@ -109,6 +110,7 @@ export default function Matchup({ activeLeagueId, setCurrentTab }) {
   const [loadedTeams, setTeams] = useState([]);
   const teams = useMaskedTeams(activeLeagueId, loadedTeams); // teams this member hid show as "Team N"
   const [loading, setLoading] = useState(true);
+  const [rosterTeamId, setRosterTeamId] = useState(null); // opponent's roster tray (TeamRosterSheet)
   // Stamp of the matchup slice currently held in state. Compared against
   // matchupDataKey below to derive "refreshing" during render, rather than
   // flipping a flag inside the effect (see CLAUDE.md: prefer deriving over
@@ -924,7 +926,7 @@ export default function Matchup({ activeLeagueId, setCurrentTab }) {
     topCard = (
       <div className="flex flex-col gap-3">
         {firstWeekOpp ? (
-          <Scoreboard myTeam={myTeam} oppTeam={firstWeekOpp} myScore={0} oppScore={0} />
+          <Scoreboard myTeam={myTeam} oppTeam={firstWeekOpp} myScore={0} oppScore={0} onOpenTeam={t => setRosterTeamId(t.id)} />
         ) : (matchupsRefreshing && loadedMatchupKey === null) ? (
           <Skeleton className="h-36 rounded-2xl" />
         ) : null}
@@ -944,7 +946,7 @@ export default function Matchup({ activeLeagueId, setCurrentTab }) {
       />
     );
   } else if (hasMatchup) {
-    topCard = <Scoreboard myTeam={myTeam} oppTeam={resolvedOppTeam} myScore={myScoreCalc} oppScore={oppScoreCalc} />;
+    topCard = <Scoreboard myTeam={myTeam} oppTeam={resolvedOppTeam} myScore={myScoreCalc} oppScore={oppScoreCalc} onOpenTeam={t => setRosterTeamId(t.id)} />;
   } else if (matchupsRefreshing && loadedMatchupKey === null) {
     topCard = <Skeleton className="h-36 rounded-2xl" />;
   } else {
@@ -960,6 +962,13 @@ export default function Matchup({ activeLeagueId, setCurrentTab }) {
 
   return (
     <div className="relative text-[var(--text-primary)]">
+      <TeamRosterSheet
+        leagueId={activeLeagueId}
+        league={leagueData}
+        team={teams.find(t => t.id === rosterTeamId) || null}
+        myTeam={myTeam?.id ? myTeam : null}
+        onClose={() => setRosterTeamId(null)}
+      />
       {isPreDraftStage(stage) ? (
         <DraftHome
           stage={stage}

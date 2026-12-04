@@ -58,7 +58,10 @@ export function Sheet({ open, onClose, title, ariaLabel, children, footer, size 
 
   if (!open) return null;
 
-  const width = size === 'lg' ? 'md:max-w-2xl' : 'md:max-w-md';
+  // 'full': nearly the whole screen on a phone (a team's roster, the trade steps); a large card from 768 px.
+  const width = size === 'full'
+    ? 'h-[94dvh] max-h-[94dvh] md:h-auto md:max-h-[90dvh] md:max-w-2xl flex flex-col'
+    : `max-h-[90dvh] ${size === 'lg' ? 'md:max-w-2xl' : 'md:max-w-md'}`;
 
   return createPortal(
     <div
@@ -72,11 +75,11 @@ export function Sheet({ open, onClose, title, ariaLabel, children, footer, size 
         aria-labelledby={title ? titleId : undefined}
         aria-label={title ? undefined : ariaLabel}
         tabIndex={-1}
-        className={`w-full ${width} max-h-[90dvh] overflow-y-auto bg-white shadow-lg outline-none
+        className={`w-full ${width} overflow-y-auto bg-white shadow-lg outline-none
           rounded-t-2xl md:rounded-2xl sheet-panel
           px-4 pt-2 pb-[calc(16px+env(safe-area-inset-bottom))] md:p-6`}
       >
-        <div className="md:hidden mx-auto mb-2 h-1 w-10 rounded-full bg-slate-200" aria-hidden="true" />
+        <div className="md:hidden shrink-0 mx-auto mb-2 h-1 w-10 rounded-full bg-slate-200" aria-hidden="true" />
         {(title || !hideClose) && (
           <div className="flex items-start justify-between gap-2 mb-3">
             {title ? (
