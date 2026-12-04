@@ -8,9 +8,9 @@ import ScheduleSection from './ScheduleSection';
 import { Button } from '../ui/Button';
 
 // Home, at the base URL (CEO, 2026-12-02). Every manager lands here after login.
-// One card per league, side by side: swipe on a phone (scroll-snap, the next card peeks in), dots show where you
-// are. Order: a live draft first, then the league opened last, then the rest. A small "Join or start a league"
-// card comes last; with no league it is the only card, full width. Below: the PWHL schedule (ScheduleSection) and news (NewsSection), both public.
+// One card per league, one page at a time (CEO, 2026-12-03): swipe on a phone (scroll-snap), dots under the cards show
+// where you are and how many pages there are. Order: a live draft first, then the league opened last, then the rest.
+// "Join or start a league" is the last page, reached by a swipe; with no league it is the only card, and no dots. Below: the PWHL schedule (ScheduleSection) and news (NewsSection), both public.
 
 const JOIN_CLASS = `rounded-xl border border-dashed border-slate-300 bg-white text-[var(--brand-primary-hover)] font-semibold
   flex flex-col items-center justify-center gap-2 text-center px-4 hover:bg-[var(--bg-surface-alt)] cursor-pointer`;
@@ -22,6 +22,7 @@ function orderLeagues(leagues, activeLeagueId) {
 
 function LeagueCards({ leagues, loading, error, onRetry, activeLeagueId, uid, now, onOpenLeague, onJoinOrCreate }) {
   const [index, setIndex] = useState(0);
+  const trackRef = useRef(null);
   // Order fixed at first render of a list (by id), so the cards don't jump when the active league changes.
   const [orderFor, setOrderFor] = useState({ ids: '', order: [] });
   const ids = leagues.map(l => l.id).sort().join(',');
@@ -51,39 +52,97 @@ function LeagueCards({ leagues, loading, error, onRetry, activeLeagueId, uid, no
     );
   }
 
+  const pageCount = ordered.length + 1; // each league, then "Join or start a league"
+
+  // The page in view: the child whose left edge is nearest the scroll position.
   const onScroll = (e) => {
     const el = e.currentTarget;
-    const first = el.firstElementChild;
-    if (!first) return;
-    const step = first.getBoundingClientRect().width + 12; // card + gap-3
-    setIndex(Math.min(ordered.length - 1, Math.round(el.scrollLeft / step)));
+    const pages = Array.from(el.children);
+    if (pages.length === 0) return;
+    const pad = pages[0].offsetLeft;
+    let best = 0;
+    pages.forEach((page, i) => {
+      if (Math.abs(page.offsetLeft - pad - el.scrollLeft) < Math.abs(pages[best].offsetLeft - pad - el.scrollLeft)) best = i;
+    });
+    if (best !== index) setIndex(best);
   };
 
+  const goTo = (i) => {
+    const el = trackRef.current;
+    const page = el?.children[i];
+    if (!page) return;
+    const smooth = !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    el.scrollTo({ left: page.offsetLeft - el.children[0].offsetLeft, behavior: smooth ? 'smooth' : 'auto' });
+  };
+
+  const pageLabel = (i) => (i < ordered.length ? ordered[i].name || 'League' : 'Join or start a league');
+
   return (
-    <section aria-label="Your leagues" className="flex flex-col gap-2">
+    <section aria-label="Your leagues" aria-roledescription="carousel" className="flex flex-col gap-1">
       <div
+        ref={trackRef}
         onScroll={onScroll}
-        className="relative -mx-4 px-4 flex gap-3 overflow-x-auto snap-x snap-mandatory scroll-px-4 pb-1
+        className="relative -mx-4 px-4 flex gap-4 overflow-x-auto snap-x snap-mandatory scroll-px-4
           [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
       >
-        {ordered.map(l => (
-          <div key={l.id} className={`snap-start shrink-0 ${ordered.length > 1 ? 'w-[calc(100%-2.5rem)] md:w-[22rem]' : 'w-[calc(100%-7rem)] md:w-[22rem]'}`}>
+        {ordered.map((l, i) => (
+          <div
+            key={l.id}
+            role="group"
+            aria-roledescription="slide"
+            aria-label={`${i + 1} of ${pageCount}`}
+            className="snap-start shrink-0 w-full"
+          >
             <LeagueCard league={l} uid={uid} now={now} onOpen={onOpenLeague} />
           </div>
         ))}
-        <button type="button" onClick={onJoinOrCreate} className={`${JOIN_CLASS} snap-start shrink-0 w-28 text-sm`}>
-          <Plus className="w-5 h-5" aria-hidden="true" />
-          Join or start a league
-        </button>
-      </div>
-      {ordered.length > 1 && (
-        <div className="flex justify-center gap-1.5" aria-hidden="true">
-          {ordered.map((l, i) => (
-            <span key={l.id} className={`w-1.5 h-1.5 rounded-full ${i === index ? 'bg-[var(--text-primary)]' : 'bg-slate-300'}`} />
-          ))}
+        <div role="group" aria-roledescription="slide" aria-label={`${pageCount} of ${pageCount}`} className="snap-start shrink-0 w-full flex">
+          <button type="button" onClick={onJoinOrCreate} className={`${JOIN_CLASS} w-full min-h-[160px] text-base`}>
+            <Plus className="w-6 h-6" aria-hidden="true" />
+            Join or start a league
+          </button>
         </div>
-      )}
+      </div>
+      <PageDots count={pageCount} index={index} onSelect={goTo} labelFor={pageLabel} />
     </section>
+  );
+}
+
+/**
+ * Page dots under the league cards (the ESPN-style circles). The page in view is a wider pill, so the place is
+ * not shown by colour alone; the last dot is a small "+" for "Join or start a league". Each dot is a 44 px target.
+ */
+function PageDots({ count, index, onSelect, labelFor }) {
+  return (
+    <div className="flex justify-center">
+      {Array.from({ length: count }, (_, i) => {
+        const active = i === index;
+        const isJoin = i === count - 1;
+        return (
+          <button
+            key={i}
+            type="button"
+            onClick={() => onSelect(i)}
+            aria-label={labelFor(i)}
+            aria-current={active || undefined}
+            className="w-7 h-11 flex items-center justify-center cursor-pointer"
+          >
+            {isJoin ? (
+              <Plus
+                className={`w-3.5 h-3.5 ${active ? 'text-[var(--text-primary)]' : 'text-slate-400'}`}
+                strokeWidth={active ? 3 : 2.5}
+                aria-hidden="true"
+              />
+            ) : (
+              <span
+                aria-hidden="true"
+                className={`h-2 rounded-full transition-all ${active ? 'w-5 bg-[var(--text-primary)]' : 'w-2 bg-slate-300'}`}
+              />
+            )}
+          </button>
+        );
+      })}
+    </div>
   );
 }
 
