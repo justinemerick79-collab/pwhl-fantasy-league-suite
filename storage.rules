@@ -3,17 +3,13 @@ rules_version = '2';
 // Cloud Storage holds team logos only (functions/teamLogos.js). Everything else is closed.
 service firebase.storage {
   match /b/{bucket}/o {
-    // team-logos/{uid}/{file}.webp (or .png/.jpg where the browser cannot encode WebP): a 256×256 image the browser resized (src/services/teamLogo.js), or one the server
-    // imported from a web link. Any signed-in user may view logos. A user may add or remove files only in their own
-    // folder, as WebP/PNG/JPEG under 200 KB (keep in step with MAX_STORED_BYTES). Files are never overwritten; a new
-    // logo is a new file, and the server deletes the old one (onTeamLogoChanged).
+    // team-logos/{uid}/{file}.webp: a 256×256 logo that the server re-encoded and passed through the image safety check
+    // (functions/teamLogos.js: uploadTeamLogo, importTeamLogo). Only the server writes here (Admin SDK); the browser
+    // may not create, overwrite or delete files, so no image reaches a league without the check (CEO, 2026-12-04).
+    // Any signed-in user may view logos. The server deletes the old file when a logo changes (onTeamLogoChanged).
     match /team-logos/{uid}/{file} {
       allow read: if request.auth != null;
-      allow create: if request.auth != null && request.auth.uid == uid && resource == null
-        && file.matches('[^/]+[.](webp|png|jpg)')
-        && request.resource.size < 200 * 1024
-        && request.resource.contentType.matches('image/(webp|png|jpeg)');
-      allow delete: if request.auth != null && request.auth.uid == uid;
+      allow write: if false;
     }
 
     match /{allPaths=**} {

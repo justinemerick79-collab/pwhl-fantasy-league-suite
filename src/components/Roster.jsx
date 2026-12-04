@@ -930,7 +930,6 @@ export default function Roster({ activeLeagueId }) {
         <EditTeamSheet
           leagueId={activeLeagueId}
           team={myTeam}
-          uid={currentUser?.uid}
           onClose={() => setEditingTeam(false)}
           onSaved={(changes) => setMyTeam(prev => (prev ? { ...prev, ...changes } : prev))}
         />

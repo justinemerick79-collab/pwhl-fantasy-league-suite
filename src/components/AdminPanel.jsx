@@ -13,6 +13,7 @@ import { ErrorState, Skeleton } from './ui/States';
 import AdminCard from './admin/AdminCard';
 import SeasonSelect from './admin/SeasonSelect';
 import UsersList from './admin/UsersList';
+import LogoReportsCard from './admin/LogoReportsCard';
 
 // The owner account's role cannot be changed here. AuthContext does not expose an owner flag yet (AD-10).
 const OWNER_EMAIL = 'justinemerick79@gmail.com';
@@ -35,6 +36,8 @@ export default function AdminPanel() {
   const [isSyncing, setIsSyncing] = useState(false);
   const [newsLog, setNewsLog] = useState('');
   const [isRefreshingNews, setIsRefreshingNews] = useState(false);
+  const [logoLog, setLogoLog] = useState('');
+  const [isCheckingLogos, setIsCheckingLogos] = useState(false);
   
   const [seasons, setSeasons] = useState([]);
   const [syncTargetSeason, setSyncTargetSeason] = useState('all');
@@ -253,6 +256,24 @@ export default function AdminPanel() {
     }
   };
 
+  // Team logos (functions/teamLogos.js#rescanTeamLogos): one safety check over every stored logo image.
+  const handleCheckLogos = async () => {
+    setIsCheckingLogos(true);
+    try {
+      const res = await httpsCallable(functions, 'rescanTeamLogos', { timeout: 540000 })();
+      const { images = 0, passed = 0, refused = 0, missingFile = 0, unchecked = 0, refusedTeams = [] } = res.data || {};
+      setLogoLog([
+        `${images} image logos: ${passed} passed, ${refused} reset to initials, ${missingFile} missing file, ${unchecked} not checked.`,
+        ...refusedTeams.map(t => `Reset: league ${t.leagueId}, team ${t.teamId} (${t.blocked.join(', ')})`),
+        unchecked ? 'Some logos could not be checked. Run it again later.' : '',
+      ].filter(Boolean).join('\n'));
+    } catch (err) {
+      setLogoLog(`Error: ${err.message}`);
+    } finally {
+      setIsCheckingLogos(false);
+    }
+  };
+
   const handleExternalSync = async () => {
     setIsProcessing(true);
     setProjectionsLog('Syncing outside-league stats (NCAA, SDHL, Olympics)... about 3 minutes.');
@@ -364,6 +385,20 @@ export default function AdminPanel() {
               {isRefreshingNews ? 'Refreshing…' : 'Refresh news'}
             </Button>
           </AdminCard>
+
+          <AdminCard
+            title="Team logos"
+            hint="Checks every uploaded or linked logo with the image safety check. A refused logo is reset to initials."
+            log={logoLog}
+            logPlaceholder="No runs yet"
+            logTone={logoLog.startsWith('Error') || logoLog.includes('not be checked') ? 'danger' : 'neutral'}
+          >
+            <Button onClick={handleCheckLogos} loading={isCheckingLogos} className="self-start">
+              {isCheckingLogos ? 'Checking…' : 'Check team logos'}
+            </Button>
+          </AdminCard>
+
+          <LogoReportsCard />
 
           <AdminCard title="Active season" hint="Used by all leagues.">
             <div className="flex flex-col sm:flex-row sm:items-end gap-3">

@@ -188,15 +188,12 @@ service cloud.firestore {
         || (d.teamName is string && d.teamName.trim().size() > 0 && d.teamName.size() <= 30);
       return nameOk && (!changedKeys().hasAny(['logo']) || validLogo(d.get('logo', null)));
     }
+    // The browser may remove the logo or pick a built-in icon. An uploaded or linked image is set only by the server,
+    // after the image safety check (functions/teamLogos.js; CEO, 2026-12-04).
     function validLogo(logo) {
       return logo == null
         || (logo is map && logo.get('type', '') == 'preset' && logo.keys().hasOnly(['type', 'id', 'color'])
-            && logo.id is string && logo.id.size() <= 20 && logo.color is string && logo.color.size() <= 20)
-        || (logo is map && logo.get('type', '') == 'image' && logo.keys().hasOnly(['type', 'url', 'path', 'source'])
-            && logo.path is string && logo.path.matches('team-logos/' + request.auth.uid + '/[^/]+[.](webp|png|jpg)')
-            && logo.url is string && logo.url.size() <= 600
-            && logo.url.matches('(https://firebasestorage[.]googleapis[.]com|http://127[.]0[.]0[.]1:9199)/v0/b/[^/]+/o/team-logos%2F'
-                + request.auth.uid + '%2F[^?/]+[?]alt=media&token=[-a-z0-9]+'));
+            && logo.id is string && logo.id.size() <= 20 && logo.color is string && logo.color.size() <= 20);
     }
 
     // League manager limits (functions/leagueManager.js does the full checks): 4–12 team slots; playoffs
@@ -324,6 +321,19 @@ service cloud.firestore {
     }
     // Per-feed status (last success, last error) for admins.
     match /news_sources/{id} {
+      allow read: if isAuthenticated() && isAdmin();
+      allow write: if false;
+    }
+
+    // Team logo images the safety check refused (functions/teamLogos.js): who, when, why, and a hash. Never the image.
+    // Admins only. logo_attempts (the per-user rate limit) has no rule, so the browser can neither read nor write it.
+    match /logo_rejections/{id} {
+      allow read: if isAuthenticated() && isAdmin();
+      allow write: if false;
+    }
+    // Logos that league members reported (functions/teamLogos.js#reportTeamLogo): one doc per logo, with the
+    // reporters' uids. Admins only; written only by the server.
+    match /logo_reports/{id} {
       allow read: if isAuthenticated() && isAdmin();
       allow write: if false;
     }
