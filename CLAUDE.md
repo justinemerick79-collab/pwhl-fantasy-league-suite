@@ -108,7 +108,7 @@ Current state when run against the emulator with the repo's own rules:
 | `test-league-manager.js` | **passes** (team slots, removing a team, playoff size, rule limits, bracket preview parity) |
 | `test-live-scores.js` | **passes** — `--only firestore,auth` is enough (calls the module directly) |
 | `test-home-cards.js` | **passes** — pure logic, no emulator: `npx tsx test-home-cards.js` |
-| `test-team-logos.js` | **passes** — needs the Storage emulator too: `--only functions,firestore,auth,storage` |
+| `test-team-logos.js` | **passes** — needs the Storage emulator too: `--only functions,firestore,auth,storage`; SafeSearch stubbed, no network |
 | `test-news.js` | **passes** — saved feeds in `test-fixtures/news/`, no network; `--only firestore,auth` |
 | `test-public-home.js` | **passes** — what signed-out visitors may read (rules, REST, no token); `--only firestore,auth` |
 | `test-pwhl-schedule.js` | **passes** — pure logic, no emulator: `npx tsx test-pwhl-schedule.js` |
@@ -796,23 +796,33 @@ League info no longer has a My team form. The logo is one field on the team doc:
 `null` (initials) · `{ type: 'preset', id, color }` · `{ type: 'image', url, path, source: 'upload' | 'link' }`.
 
 - **Presets**: 12 lucide icons × 6 colours (`ui/teamLogoPresets.js`). Nothing is stored except the id and colour.
-- **Uploads**: the browser crops and resizes to 256×256 WebP, falling back to JPEG (`services/teamLogo.js`). It
-  accepts files of 10 MB or less and stores 200 KB or less. The file goes to `team-logos/{uid}/…`.
-- **Web links**: never hot-linked. The `importTeamLogo` callable (`functions/teamLogos.js`) fetches the image and
-  stores our own 256×256 WebP copy (sharp). The fetch is https only, refuses private and loopback addresses
-  (each redirect is checked again), and stops at 5 MB or 8 s.
+- **Only the server stores an image** (safety checks, CEO 2026-12-04; PRD in Drive `02 Product Specs`, issues #124–#128).
+  Uploads: the browser crops and resizes to 256×256 (`services/teamLogo.js`; files of 10 MB or less) and sends the
+  bytes to the `uploadTeamLogo` callable. Web links: `importTeamLogo` fetches the image — never hot-linked; https only,
+  refuses private and loopback addresses (each redirect checked again), stops at 5 MB or 8 s. Both then run
+  `saveCheckedLogo`: re-encode to our own 256×256 WebP (sharp) → **image safety check** → store under
+  `team-logos/{uid}/…` → set `team.logo`.
+- **Image safety check** (`checkImageSafety`): Cloud Vision SafeSearch over REST with the Functions service account
+  (the Cloud Vision API must be enabled in the project). Refuses adult, violence or medical at LIKELY or higher, racy
+  only at VERY_LIKELY (`BLOCK_AT`; racy limit awaits the CEO, #128). A refused image is **never stored**; one
+  `logo_rejections` doc records uid, league, team, source, ratings and a SHA-256 — no image, no URL. **Fail closed:**
+  if Vision errors, has no token or takes over 5 s, the image is refused ("Try again later"). Never add a path that
+  stores a logo without this check. The Functions emulator has no Vision access, so there the check is skipped with
+  a warning; `test-team-logos.js` stubs Vision's answers through the real parser instead.
+- **Attempt limit**: 10 logo attempts (uploads and links together) per user per hour, in `logo_attempts/{uid}`,
+  counted before the fetch and the check.
 - **Cleanup**: `onTeamLogoChanged` deletes the old file when the logo changes or the team is deleted. This
   includes `deleteLeague`'s recursive delete, so the bucket holds one file per team.
 - **Rules**:
-  - `storage.rules` allows only `team-logos/{uid}/` in the uploader's own folder: create only (no overwrite),
-    under 200 KB, image types only. Everything else is denied. Before 2026-12-01 any signed-in user could
-    write anywhere.
-  - `firestore.rules#validLogo` accepts an image only if its path and URL point at the caller's own folder in our
-    bucket. A team name must be 1–30 characters.
+  - `storage.rules`: signed-in users may read `team-logos/`; **nobody writes from the browser** (since 2026-12-04;
+    before, a manager uploaded straight to their own folder, so no check could run before the league saw the image).
+  - `firestore.rules#validLogo`: the browser may set only `null` or a preset. An `image` logo is set by the server.
+    A team name must be 1–30 characters. `logo_rejections` is admin read; `logo_attempts` has no rule (server only).
   - The commissioner and admins can still change any team, for example to reset an offensive logo.
 - **Display**: `ui/TeamAvatar` takes `logo` on every screen; an image that fails to load shows initials. A new
   screen with a team avatar must pass `logo`.
-- **Limits**: keep `MAX_STORED_BYTES` (functions), `MAX_LOGO_STORED_BYTES` (browser) and `storage.rules` in step.
+- **Limits**: keep `MAX_STORED_BYTES` (functions) and `MAX_LOGO_STORED_BYTES` (browser) in step.
+- **Deploy order** for a change here: functions → hosting → rules, or uploads fail in between.
 
 ### Home PWHL schedule
 

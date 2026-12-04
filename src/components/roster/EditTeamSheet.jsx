@@ -22,13 +22,13 @@ const MODES = [
 
 function errorText(err, fallback) {
   if (err instanceof LogoError) return err.message;
-  // Callable errors (importTeamLogo) carry a message written for the manager.
+  // Callable errors (uploadTeamLogo, importTeamLogo) carry a message written for the manager.
   if (String(err?.code || '').startsWith('functions/') && err.message && err.code !== 'functions/internal') return err.message;
   if (String(err?.code || '').includes('permission-denied')) return "You can't change this team.";
   return fallback;
 }
 
-export default function EditTeamSheet({ leagueId, team, uid, onClose, onSaved }) {
+export default function EditTeamSheet({ leagueId, team, onClose, onSaved }) {
   const toast = useToast();
   const current = team.logo || null;
   const [name, setName] = useState(team.teamName || '');
@@ -50,6 +50,7 @@ export default function EditTeamSheet({ leagueId, team, uid, onClose, onSaved })
   const trimmed = name.trim();
   const nameChanged = trimmed !== (team.teamName || '');
   const logoChanged = draft !== undefined;
+  const checkingImage = draft?.type === 'upload-pending' || draft?.type === 'link-pending';
   const canSave = trimmed.length > 0 && (nameChanged || logoChanged) && !preparing && !saving;
 
   const pickPreset = (id, color) => {
@@ -96,8 +97,7 @@ export default function EditTeamSheet({ leagueId, team, uid, onClose, onSaved })
       let logo = current;
       if (logoChanged) {
         if (draft?.type === 'upload-pending') {
-          logo = await uploadTeamLogo({ uid, leagueId, teamId: team.id, blob: upload.blob });
-          changes.logo = logo;
+          logo = await uploadTeamLogo({ leagueId, teamId: team.id, blob: upload.blob }); // the server checks and saves it
         } else if (draft?.type === 'link-pending') {
           logo = await importTeamLogoFromUrl(leagueId, team.id, draft.url); // the server saves it
         } else {
@@ -124,7 +124,7 @@ export default function EditTeamSheet({ leagueId, team, uid, onClose, onSaved })
       title="Edit team"
       footer={(
         <Button variant="primary" size="lg" fullWidth loading={saving} disabled={!canSave} onClick={save}>
-          Save
+          {saving && checkingImage ? 'Checking image…' : 'Save'}
         </Button>
       )}
     >
