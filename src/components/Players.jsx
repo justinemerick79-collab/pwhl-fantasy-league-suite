@@ -765,18 +765,18 @@ export default function Players({ activeLeagueId, onProposeTrade }) {
         </p>
       )}
 
-      {/* Controls: stacked on phones, one row from 768 px */}
-      <div className="flex flex-col md:flex-row md:items-center gap-2">
+      {/* Controls: stacked on phones and tablets, one row from 1024 px (at 768 px the four do not fit in one row) */}
+      <div className="flex flex-col lg:flex-row lg:items-center gap-2">
         <SearchField
           value={searchQuery}
           onChange={changeSearch}
           label="Search players"
           placeholder="Search players"
-          className="md:flex-1 md:min-w-[12rem]"
+          className="lg:flex-1 lg:min-w-[12rem]"
         />
         <SegmentedControl
           fullWidth
-          className="md:w-auto md:flex-none md:shrink-0 md:min-w-[17rem]"
+          className="lg:w-auto lg:flex-none lg:shrink-0 lg:min-w-[17rem]"
           label="Position"
           value={filterPosition}
           onChange={changePosition}
@@ -787,7 +787,7 @@ export default function Players({ activeLeagueId, onProposeTrade }) {
             aria-label="Stats"
             value={effectiveStatViewMode}
             onChange={e => setStatViewMode(e.target.value)}
-            className={`${inputClass} flex-1 md:w-48 md:flex-none cursor-pointer`}
+            className={`${inputClass} flex-1 lg:w-48 lg:flex-none cursor-pointer`}
           >
             {statViewOptions.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
           </select>
