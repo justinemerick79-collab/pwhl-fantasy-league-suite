@@ -690,6 +690,17 @@ on `pwhl_players` by the sync) through `ui/PlayerHeadshot.jsx`: https only, lazy
 (CEO, 2026-12-03). `PlayerRow` takes `image` ('' = initials) and `lead`, an action left of the headshot — on Players
 the "+" (Add / Claim) once the league has drafted; `StatTable` has the same as `renderLead`.
 
+### Roster slot pills and the move tray
+
+CEO, 2026-12-03, ESPN-style. Each Roster row starts with a slot pill (`roster/SlotPill.jsx`): F / D / G for a starter
+slot, **BE** for the bench. Today and later: a pill button that opens the move tray; a locked player (game started
+or final) gets a greyed pill with a lock, and a tap toasts the reason; past days show the label as plain text. The tray
+(`roster/MoveSheet.jsx`) puts the player being moved on top (Ink pill), then every place she can go as a row with its
+own pill — tap that pill to move. A starter: bench players of her position (swap) and an open bench spot. A bench
+player: the starter slots of her position, empty or filled. An empty slot's pill lists the bench players who fit.
+All moves still go through `movePlayer` / `handleMoveToBench` / `handleSwapFromSelect`. Never word an option
+"Swap with <name>".
+
 ### Team logos
 
 Plan: CEO, 2026-12-01. The manager edits the team name and logo from **Roster → pencil** (`roster/EditTeamSheet.jsx`).

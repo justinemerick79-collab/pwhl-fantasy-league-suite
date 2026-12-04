@@ -7,6 +7,7 @@ import { EmptyState, ErrorState, InlineError, SkeletonRows, UpdatingIndicator } 
 import { PositionChip } from '../components/ui/PositionChip';
 import { TeamAvatar } from '../components/ui/TeamAvatar';
 import { PlayerRow } from '../components/ui/PlayerRow';
+import { SlotPill } from '../components/roster/SlotPill';
 import { DayPicker } from '../components/ui/DayPicker';
 import { Countdown } from '../components/ui/Countdown';
 import { StatusPill } from '../components/ui/StatusPill';
@@ -134,6 +135,15 @@ export default function KitGallery() {
               lead={<IconButton label="Add Sarah Fillier" onClick={() => toast('Add')}><Plus className="w-5 h-5" aria-hidden="true" /></IconButton>} />
             <PlayerRow pos="D" name="Renata Fast" image="https://invalid.example/none.jpg" team="TOR" meta="Rivals" value="3.5" onOpen={() => {}}
               lead={<span className="block w-11 h-11" aria-hidden="true" />} />
+          </div>
+          <p className="text-xs text-[var(--text-secondary)]">Roster slot pills: action · locked · past day · move-tray target · current</p>
+          <div className="flex items-center gap-1 rounded-xl border border-[var(--border-primary)] bg-white px-1">
+            <SlotPill label="F" ariaLabel="Move" onClick={() => toast('Move')} />
+            <SlotPill label="BE" ariaLabel="Move" onClick={() => toast('Move')} />
+            <SlotPill mode="locked" label="D" ariaLabel="Locked — game started 7:00 PM" onLockedTap={() => toast('Locked — game started 7:00 PM')} />
+            <SlotPill mode="text" label="G" />
+            <SlotPill mode="target" label="F" ariaLabel="Move here" onClick={() => toast('Moved')} />
+            <SlotPill mode="current" label="BE" />
           </div>
           <p className="text-xs text-[var(--text-secondary)]">Compact</p>
           <div className="rounded-xl border border-[var(--border-primary)] bg-white divide-y divide-[var(--border-subtle)] overflow-hidden">

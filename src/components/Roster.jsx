@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useMemo } from 'react';
-import { ArrowUpDown, Loader2, Lock, Pencil, Users } from 'lucide-react';
+import { Lock, Pencil, Users } from 'lucide-react';
 import { db } from '../firebase.js';
 import { doc, getDoc, collection, query, where, getDocs } from 'firebase/firestore';
 import { useAuth } from '../contexts/AuthContext';
@@ -14,13 +14,14 @@ import { isLeaguePreDraft } from '../services/leagueStatus';
 import { getLeagueStage, isPreDraftStage } from '../services/leagueStage';
 import { useToast } from '../contexts/FeedbackContext';
 import { userErrorMessage } from '../services/userErrors';
-import { Button, IconButton } from './ui/Button';
+import { IconButton } from './ui/Button';
 import { DayPicker } from './ui/DayPicker';
 import { TeamAvatar } from './ui/TeamAvatar';
 import EditTeamSheet from './roster/EditTeamSheet';
 import { StatusPill } from './ui/StatusPill';
 import { EmptyState, ErrorState, Skeleton, SkeletonRows, UpdatingIndicator } from './ui/States';
-import LineupSlotRow, { LockedTag } from './roster/LineupSlotRow';
+import LineupSlotRow from './roster/LineupSlotRow';
+import { SlotPill, BENCH_LABEL } from './roster/SlotPill';
 import MoveSheet from './roster/MoveSheet';
 import { dayStatLine, gameLineText, gameTimeText } from './roster/rosterFormat';
 import { formatPoints, formatShortDate, formatTime } from './matchup/matchupFormat';
@@ -472,42 +473,6 @@ export default function Roster({ activeLeagueId }) {
   };
 
   // Click validation and movement actions
-  const handleMoveToActive = async (playerId) => {
-    if (isReadOnly || isUpdating) return;
-    const p = playersMap[playerId];
-    if (!p || isPlayerLocked(p)) return;
-
-    const slots = [];
-    if (p.pos === 'F') {
-      for (let i = 1; i <= fLimit; i++) slots.push(`F${i}`);
-    } else if (p.pos === 'D') {
-      for (let i = 1; i <= dLimit; i++) slots.push(`D${i}`);
-    } else if (p.pos === 'G') {
-      for (let i = 1; i <= gLimit; i++) slots.push(`G${i}`);
-    }
-    
-    const emptySlot = slots.find(s => !dailyLineup.activeLineup[s]);
-    if (!emptySlot) {
-      toast(`No open ${p.pos} slot`, { tone: 'error' });
-      return;
-    }
-
-    const newActiveLineup = { ...dailyLineup.activeLineup, [emptySlot]: playerId };
-    const newBench = dailyLineup.bench.filter(id => id !== playerId);
-
-    setIsUpdating(true);
-    try {
-      await saveDailyLineup(activeLeagueId, myTeam.id, selectedDateStr, newActiveLineup, newBench);
-      setDailyLineup({ activeLineup: newActiveLineup, bench: newBench });
-      return true;
-    } catch (err) {
-      console.error("Error moving player:", err);
-      toast(userErrorMessage(err, 'Lineup not saved. Try again.'), { tone: 'error' });
-    } finally {
-      setIsUpdating(false);
-    }
-  };
-
   const handleSwapFromSelect = async (benchPlayerId, activeSlot) => {
     if (isReadOnly || isUpdating) return;
     const bp = playersMap[benchPlayerId];
@@ -675,7 +640,6 @@ export default function Roster({ activeLeagueId }) {
     for (let i = 1; i <= limit; i++) keys.push(`${pos}${i}`);
     return keys;
   };
-  const hasEmptySlot = (pos) => slotKeysFor(pos).some(s => !dailyLineup.activeLineup[s]);
   const isViewingToday = selectedDateStr === simDateStr;
   const undroppable = leagueData?.undroppable_players || [];
 
@@ -712,36 +676,41 @@ export default function Roster({ activeLeagueId }) {
     }
   };
 
-  const rowSpinner = (
-    <span className="inline-flex items-center justify-center w-11 h-11" role="status" aria-label="Saving">
-      <Loader2 className="w-5 h-5 animate-spin text-slate-500" aria-hidden="true" />
-    </span>
-  );
-
-  const actionFor = (p, pId, source) => {
-    if (isReadOnly) return null;
-    if (movingId === String(p.id)) return rowSpinner;
-    if (isPlayerLocked(p)) return <LockedTag reason={lockReasonFor(p)} />;
-    if (source.type === 'bench' && hasEmptySlot(p.pos)) {
+  // The slot pill on each row (CEO, 2026-12-03): F / D / G for a starter slot, BE for the bench. Past days show the
+  // label as text; a locked player's pill shows a lock and a tap says why; otherwise a tap opens the move tray.
+  const slotLabelOf = (source) => (source.type === 'active' ? source.slot.charAt(0) : BENCH_LABEL);
+  const pillFor = (p, pId, source) => {
+    const label = slotLabelOf(source);
+    if (isReadOnly) return <SlotPill mode="text" label={label} />;
+    if (p && movingId === String(p.id)) return <SlotPill mode="busy" label={label} />;
+    if (!p) {
       return (
-        <Button
-          variant="secondary"
+        <SlotPill
+          label={label}
+          ariaLabel={`Fill the empty ${label} slot`}
           disabled={isUpdating}
-          onClick={() => runRowMove(p.id, () => handleMoveToActive(p.id), 'Moved to starters')}
-        >
-          Start
-        </Button>
+          onClick={() => setMoveFor({ emptySlot: source.slot })}
+        />
+      );
+    }
+    if (isPlayerLocked(p)) {
+      const reason = lockReasonFor(p);
+      return (
+        <SlotPill
+          mode="locked"
+          label={label}
+          ariaLabel={`${p.name}: ${reason}`}
+          onLockedTap={() => toast(reason)}
+        />
       );
     }
     return (
-      <IconButton
-        label={`Move ${p.name}`}
+      <SlotPill
+        label={label}
+        ariaLabel={`Move ${p.name}, now ${label === BENCH_LABEL ? 'on the bench' : `in a ${label} slot`}`}
         disabled={isUpdating}
         onClick={() => setMoveFor({ playerId: pId, source })}
-        className="disabled:opacity-40 disabled:cursor-not-allowed"
-      >
-        <ArrowUpDown className="w-5 h-5" aria-hidden="true" />
-      </IconButton>
+      />
     );
   };
 
@@ -757,75 +726,87 @@ export default function Roster({ activeLeagueId }) {
   const starterSlots = [...slotKeysFor('F'), ...slotKeysFor('D'), ...slotKeysFor('G')];
   const benchPlayers = dailyLineup.bench.map(pId => playersMap[pId]).filter(Boolean);
 
-  // ── Move sheet options: only valid places ──
+  // ── Move tray: the player on top, then every place she can move to, each with its slot pill ──
+  // A row for a place that holds a player (or the player being moved).
+  const placeOf = (pl, slotLabel) => ({
+    slotLabel,
+    name: pl.name,
+    image: pl.player_image || '',
+    team: pl.team,
+    meta: metaFor(pl),
+    value: pointsFor(pl),
+  });
   let moveTitle = '';
+  let moveCurrent = null;
   let moveOptions = [];
   if (moveFor?.playerId !== undefined) {
     const mover = playersMap[moveFor.playerId];
     const { source } = moveFor;
     moveTitle = mover ? `Move ${mover.name}` : 'Move';
     if (mover) {
+      moveCurrent = placeOf(mover, slotLabelOf(source));
       const move = (target, message) => () => runRowMove(mover.id, () => movePlayer({ playerId: moveFor.playerId, source, target }), message);
-      // A starter's useful moves are "bring a bench player of her position into her slot" or "to the bench";
-      // swapping with another starter of the same position changes nothing. A bench player's moves are the
-      // starter slots of her position.
-      const slots = source.type === 'active' ? [] : slotKeysFor(mover.pos);
       if (source.type === 'active') {
+        // A starter can go to the bench: in place of a bench player of her position (a swap), or to an open spot.
+        // Swapping with another starter of the same position changes nothing, so it is not offered.
         dailyLineup.bench.forEach((benchId, index) => {
           const bp = playersMap[benchId];
           if (!bp || bp.pos !== mover.pos) return;
           const locked = isPlayerLocked(bp);
           moveOptions.push({
             key: `bench-${benchId}`,
-            pos: mover.pos,
-            label: `Swap with ${bp.name}`,
-            team: bp.team,
-            value: pointsFor(bp),
+            ...placeOf(bp, BENCH_LABEL),
             disabled: locked,
             reason: locked ? lockReasonFor(bp) : undefined,
+            ariaLabel: `Move ${mover.name} to the bench, ${bp.name} to ${source.slot.charAt(0)}`,
             // Same move as dragging the bench player onto this starter's slot.
             onSelect: () => runRowMove(mover.id, () => movePlayer({ playerId: benchId, source: { type: 'bench', index }, target: { type: 'active', slot: source.slot } }), 'Swapped'),
           });
         });
-      }
-      const emptySlot = slots.find(s => !dailyLineup.activeLineup[s]);
-      if (emptySlot) {
         moveOptions.push({
-          key: emptySlot, pos: mover.pos, label: `Empty ${mover.pos} slot`,
-          onSelect: move({ type: 'active', slot: emptySlot }, 'Moved to starters'),
-        });
-      }
-      slots.filter(s => dailyLineup.activeLineup[s]).forEach(s => {
-        const occId = dailyLineup.activeLineup[s];
-        const occ = playersMap[occId];
-        const locked = !!occ && isPlayerLocked(occ);
-        moveOptions.push({
-          key: s,
-          pos: mover.pos,
-          label: `Swap with ${occ?.name || `Player ${occId}`}`,
-          team: occ ? occ.team : undefined,
-          value: occ ? pointsFor(occ) : undefined,
-          disabled: locked,
-          reason: locked ? lockReasonFor(occ) : undefined,
-          onSelect: move({ type: 'active', slot: s }, 'Swapped'),
-        });
-      });
-      if (source.type === 'active') {
-        moveOptions.push({
-          key: 'bench', label: 'Bench',
+          key: 'bench', slotLabel: BENCH_LABEL, empty: true,
+          ariaLabel: `Move ${mover.name} to the bench`,
           onSelect: () => runRowMove(mover.id, () => handleMoveToBench(mover.id, source.slot), 'Moved to bench'),
+        });
+      } else {
+        // A bench player can go to any starter slot of her position: an empty one, or in place of the starter.
+        const slots = slotKeysFor(mover.pos);
+        const emptySlot = slots.find(sl => !dailyLineup.activeLineup[sl]);
+        if (emptySlot) {
+          moveOptions.push({
+            key: emptySlot, slotLabel: mover.pos, empty: true,
+            ariaLabel: `Move ${mover.name} to the empty ${mover.pos} slot`,
+            onSelect: move({ type: 'active', slot: emptySlot }, 'Moved to starters'),
+          });
+        }
+        slots.filter(sl => dailyLineup.activeLineup[sl]).forEach(sl => {
+          const occId = dailyLineup.activeLineup[sl];
+          const occ = playersMap[occId];
+          const locked = !!occ && isPlayerLocked(occ);
+          moveOptions.push({
+            key: sl,
+            ...(occ ? placeOf(occ, mover.pos) : { slotLabel: mover.pos, name: `Player ${occId}`, image: '' }),
+            disabled: locked,
+            reason: locked ? lockReasonFor(occ) : undefined,
+            ariaLabel: `Move ${mover.name} to ${mover.pos}, ${occ?.name || 'the starter'} to the bench`,
+            onSelect: move({ type: 'active', slot: sl }, 'Swapped'),
+          });
         });
       }
     }
   } else if (moveFor?.emptySlot) {
     const slot = moveFor.emptySlot;
     const pos = slot.charAt(0);
-    moveTitle = `Empty ${pos} slot`;
+    moveTitle = `Fill ${pos} slot`;
+    moveCurrent = { slotLabel: pos, empty: true };
     moveOptions = benchPlayers.filter(p => p.pos === pos).map(p => {
       const locked = isPlayerLocked(p);
       return {
-        key: p.id, pos, label: p.name, team: p.team, value: pointsFor(p),
-        disabled: locked, reason: locked ? lockReasonFor(p) : undefined,
+        key: p.id,
+        ...placeOf(p, BENCH_LABEL),
+        disabled: locked,
+        reason: locked ? lockReasonFor(p) : undefined,
+        ariaLabel: `Move ${p.name} to the empty ${pos} slot`,
         onSelect: () => runRowMove(p.id, () => handleSwapFromSelect(p.id, slot), 'Moved to starters'),
       };
     });
@@ -857,27 +838,16 @@ export default function Roster({ activeLeagueId }) {
               const p = pId ? playersMap[pId] : null;
               const source = { type: 'active', slot: slotKey };
               const isLocked = p ? isPlayerLocked(p) : false;
-              const candidates = !p && !isReadOnly ? benchPlayers.filter(b => b.pos === pos && !isPlayerLocked(b)) : [];
               return (
                 <LineupSlotRow
                   key={slotKey}
                   pos={pos}
+                  pill={pillFor(p, pId, source)}
                   player={p}
                   meta={p ? metaFor(p) : undefined}
                   value={p ? pointsFor(p) : undefined}
                   badges={p ? badgesFor(p) : undefined}
                   onOpen={p ? () => handlePlayerClick(p) : undefined}
-                  action={p ? actionFor(p, pId, source) : undefined}
-                  emptyAction={candidates.length > 0 ? (
-                    <Button
-                      variant="secondary"
-                      disabled={isUpdating}
-                      onClick={() => setMoveFor({ emptySlot: slotKey })}
-                      aria-label={`Start a player in the empty ${pos} slot`}
-                    >
-                      Start
-                    </Button>
-                  ) : undefined}
                   dragProps={dragPropsFor(pId, source, !isReadOnly && !isLocked && !!p)}
                 />
               );
@@ -902,12 +872,12 @@ export default function Roster({ activeLeagueId }) {
                   <LineupSlotRow
                     key={p.id}
                     pos={p.pos}
+                    pill={pillFor(p, p.id, source)}
                     player={p}
                     meta={metaFor(p)}
                     value={pointsFor(p)}
                     badges={badgesFor(p)}
                     onOpen={() => handlePlayerClick(p)}
-                    action={actionFor(p, p.id, source)}
                     dragProps={dragPropsFor(p.id, source, !isReadOnly && !isPlayerLocked(p))}
                   />
                 );
@@ -1001,6 +971,7 @@ export default function Roster({ activeLeagueId }) {
         open={!!moveFor}
         onClose={() => setMoveFor(null)}
         title={moveTitle}
+        current={moveCurrent}
         options={moveOptions}
         busy={isUpdating}
       />
