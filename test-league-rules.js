@@ -181,6 +181,46 @@ try {
   await allowed("B turns on own auto-draft (server)", () => svc.toggleAutoDraftStatus(lg.leagueId, uids.B, true));
   await adb.doc(`fantasy_leagues/${lg.leagueId}/draft/state`).delete();
 
+  console.log("\n7b. DRAFT ROOM: PRESENCE, QUEUE, START");
+  // Signed in as B (a member). C is not a member of this league.
+  const presB = doc(db, `fantasy_leagues/${lg.leagueId}/draft_presence/${uids.B}`);
+  const presA = doc(db, `fantasy_leagues/${lg.leagueId}/draft_presence/${uids.A}`);
+  const nowTs = new Date();
+  await allowed("member claims own draft presence", () => setDoc(presB, { sessionId: "tab-b-1", active: true, heartbeatAt: nowTs, claimedAt: nowTs }));
+  await allowed("member updates own heartbeat", () => updateDoc(presB, { heartbeatAt: new Date() }));
+  await allowed("member reads own presence", () => getDoc(presB));
+  await denied("member writes another manager's presence", () => setDoc(presA, { sessionId: "evil", active: true, heartbeatAt: nowTs }));
+  await denied("member reads another manager's presence", () => getDoc(presA));
+  await denied("presence with an extra field", () => setDoc(presB, { sessionId: "tab-b-1", active: true, heartbeatAt: nowTs, role: "admin" }));
+  await denied("presence with no session id", () => setDoc(presB, { sessionId: "", active: true, heartbeatAt: nowTs }));
+  await denied("member deletes own presence", () => deleteDoc(presB));
+  const qB = doc(db, `fantasy_leagues/${lg.leagueId}/draft_queues/${uids.B}`);
+  const qA = doc(db, `fantasy_leagues/${lg.leagueId}/draft_queues/${uids.A}`);
+  await allowed("member saves own queue", () => setDoc(qB, { playerIds: ["8802", "8806"], updatedAt: nowTs }));
+  await allowed("member reads own queue", () => getDoc(qB));
+  await denied("member writes another manager's queue", () => setDoc(qA, { playerIds: ["8802"] }));
+  await denied("member reads another manager's queue", () => getDoc(qA));
+  await denied("queue longer than 100", () => setDoc(qB, { playerIds: Array.from({ length: 101 }, (_, i) => String(i)) }));
+  await denied("queue with an extra field", () => setDoc(qB, { playerIds: [], note: "x" }));
+  await signInAs("C");
+  await denied("non-member writes presence in the league", () => setDoc(doc(db, `fantasy_leagues/${lg.leagueId}/draft_presence/${uids.C}`), { sessionId: "c", active: true, heartbeatAt: nowTs }));
+  await denied("non-member writes a queue in the league", () => setDoc(doc(db, `fantasy_leagues/${lg.leagueId}/draft_queues/${uids.C}`), { playerIds: [] }));
+  await signInAs("B");
+  // startDueDraft: any member, only once the draft time has passed, and only once.
+  const statusBefore = (await adb.doc(`fantasy_leagues/${lg.leagueId}`).get()).data().status ?? null;
+  await adb.doc(`fantasy_leagues/${lg.leagueId}`).update({ draftDate: new Date(Date.now() + 3600e3).toISOString(), draftOrder: [uids.A, uids.B] });
+  err = await callErr(() => svc.startDueDraft(lg.leagueId));
+  check(/not started yet/i.test(err || ""), `a member cannot start the draft before its time ("${err}")`);
+  await adb.doc(`fantasy_leagues/${lg.leagueId}`).update({ draftDate: new Date(Date.now() - 1000).toISOString() });
+  const started = await svc.startDueDraft(lg.leagueId);
+  const startedDs = (await getDoc(doc(db, `fantasy_leagues/${lg.leagueId}/draft`, "state"))).data();
+  check(started?.started === true && startedDs?.status === "active" && startedDs.currentTeamOnClock === uids.A,
+    "a member (not the commissioner) starts a draft whose time has passed; A is on the clock");
+  const again = await svc.startDueDraft(lg.leagueId);
+  check(again?.started === false, "starting it again does nothing");
+  await adb.doc(`fantasy_leagues/${lg.leagueId}/draft/state`).delete();
+  await adb.doc(`fantasy_leagues/${lg.leagueId}`).update({ status: statusBefore });
+
   console.log("\n8. COMMISSIONER");
   await signInAs("A");
   await allowed("commissioner renames the league", () => updateDoc(leagueRef, { name: "Renamed League" }));
@@ -213,7 +253,7 @@ try {
   await allowed("commissioner deletes the league (server)", () => svc.deleteLeague(lg.leagueId));
   check(!(await adb.doc(`fantasy_leagues/${lg.leagueId}`).get()).exists, "the league document is gone");
   const left = [];
-  for (const sub of ["teams", "matchups", "draft", "waivers", "waiver_claims", "trades", "activity"]) {
+  for (const sub of ["teams", "matchups", "draft", "waivers", "waiver_claims", "trades", "activity", "draft_presence", "draft_queues"]) {
     const n = (await adb.collection(`fantasy_leagues/${lg.leagueId}/${sub}`).get()).size;
     if (n) left.push(`${sub}: ${n}`);
   }

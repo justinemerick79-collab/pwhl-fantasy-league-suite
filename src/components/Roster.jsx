@@ -889,10 +889,14 @@ export default function Roster({ activeLeagueId }) {
     );
   }
 
-  // Before the draft there is no lineup: the header and one empty state with the draft time.
-  const isPreDraft = isPreDraftStage(getLeagueStage(leagueData, { now: simDate }));
+  // Before the draft there is no lineup: blank starter and bench slots, and a note with the draft time.
+  const benchSlotCount = rosterSettings.bench ?? 4;
+  const rosterStage = getLeagueStage(leagueData, { now: simDate });
+  const isPreDraft = isPreDraftStage(rosterStage);
   let draftLine = '';
-  if (isPreDraft && leagueData?.draftDate) {
+  if (rosterStage === 'drafting') {
+    draftLine = 'Draft in progress';
+  } else if (isPreDraft && leagueData?.draftDate) {
     const raw = leagueData.draftDate;
     const draftAt = typeof raw?.toDate === 'function' ? raw.toDate() : new Date(raw);
     if (!Number.isNaN(draftAt.getTime())) draftLine = `Draft ${formatShortDate(draftAt)} \u00b7 ${formatTime(draftAt)}`;
@@ -933,12 +937,36 @@ export default function Roster({ activeLeagueId }) {
       )}
 
       {isPreDraft ? (
-        <EmptyState
-          icon={<Users className="w-8 h-8" />}
-          title="Your roster fills at the draft"
-          action={draftLine ? <p className="text-sm text-slate-500 tabular-nums">{draftLine}</p> : undefined}
-          className="min-h-[50dvh]"
-        />
+        // Before and during the draft: the lineup's shape with every slot blank, and one note. Nothing to tap.
+        <>
+          <p className="mb-4 flex items-start gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-600">
+            <Lock className="w-4 h-4 mt-0.5 shrink-0" aria-hidden="true" />
+            <span>
+              <span className="font-medium text-[var(--text-primary)]">Your roster opens after the draft</span>
+              {draftLine && <span className="block tabular-nums">{draftLine}</span>}
+            </span>
+          </p>
+          <div className="grid gap-4 md:grid-cols-2 md:items-start">
+            <section aria-labelledby="roster-starters" className={cardClass}>
+              <h2 id="roster-starters" className={sectionHeading}>Starters</h2>
+              <ul className="divide-y divide-[var(--border-subtle)]">
+                {starterSlots.map(slotKey => (
+                  <LineupSlotRow key={slotKey} pos={slotKey.charAt(0)} pill={<SlotPill mode="text" label={slotKey.charAt(0)} />} blank />
+                ))}
+              </ul>
+            </section>
+            {benchSlotCount > 0 && (
+              <section aria-labelledby="roster-bench" className={cardClass}>
+                <h2 id="roster-bench" className={sectionHeading}>Bench</h2>
+                <ul className="divide-y divide-[var(--border-subtle)]">
+                  {Array.from({ length: benchSlotCount }, (_, i) => (
+                    <LineupSlotRow key={`BE${i}`} pos="bench" pill={<SlotPill mode="text" label={BENCH_LABEL} />} blank />
+                  ))}
+                </ul>
+              </section>
+            )}
+          </div>
+        </>
       ) : (
         <>
         <div className="sticky top-14 md:top-[104px] z-10 -mx-4 px-4 py-2 mb-4 bg-white border-b border-[var(--border-subtle)]

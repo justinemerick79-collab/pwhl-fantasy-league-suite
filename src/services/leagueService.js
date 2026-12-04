@@ -258,10 +258,19 @@ export async function initializeDraft(leagueId, draftOrder) {
  * @param {boolean} isAutoPick - Set true to trigger timeout auto-assignment
  * @param {boolean} timedOut - Set true if the pick was forced due to time expiration, putting the user on auto-draft
  */
-export async function submitDraftPick(leagueId, userId, playerId, isAutoPick = false, timedOut = false) {
-  // The server picks for the team on the clock; `userId` is only used for analytics.
-  await callServer('submitDraftPick', { leagueId, playerId, isAutoPick, timedOut });
+export async function submitDraftPick(leagueId, userId, playerId, isAutoPick = false, timedOut = false, expectedPickIndex = null) {
+  // The server picks for the team on the clock; `userId` is only used for analytics. For an auto-pick the
+  // server chooses the player (queue, roster needs, value: functions/draftChoice.js) and returns its id.
+  const payload = { leagueId, playerId, isAutoPick, timedOut };
+  if (Number.isInteger(expectedPickIndex)) payload.expectedPickIndex = expectedPickIndex;
+  const result = await callServer('submitDraftPick', payload);
   track('draft_pick', { league_id: leagueId, auto: Boolean(isAutoPick), timed_out: Boolean(timedOut), own_pick: userId === auth.currentUser?.uid });
+  return result;
+}
+
+/** Starts the draft once its time has passed (any member; does nothing if it already started). */
+export async function startDueDraft(leagueId) {
+  return callServer('startDueDraft', { leagueId });
 }
 
 /**

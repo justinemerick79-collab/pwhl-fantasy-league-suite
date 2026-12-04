@@ -1,4 +1,5 @@
-import { useState, useEffect, useRef, useCallback} from 'react';
+import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import { MonitorSmartphone, Star } from 'lucide-react';
 import { db } from '../firebase.js';
 import { 
   doc, 
@@ -15,7 +16,7 @@ import { useTimeTravel } from '../contexts/TimeTravelContext';
 import { useData } from '../contexts/DataContext';
 import { useConfirm, useToast } from '../contexts/FeedbackContext';
 import { userErrorMessage } from '../services/userErrors';
-import { initializeDraft, submitDraftPick, toggleAutoDraftStatus } from '../services/leagueService';
+import { initializeDraft, startDueDraft, submitDraftPick, toggleAutoDraftStatus } from '../services/leagueService';
 import { fetchDraftEligiblePlayers } from '../services/pwhlService';
 import PlayerCardModal from './PlayerCardModal';
 import { Button } from './ui/Button';
@@ -29,6 +30,10 @@ import OnTheClockBanner from './draft/OnTheClockBanner';
 import RosterNeeds from './draft/RosterNeeds';
 import DraftOrderList from './draft/DraftOrderList';
 import PickList from './draft/PickList';
+import QueueList from './draft/QueueList';
+import { useDraftPresence } from '../hooks/useDraftPresence';
+import { useDraftQueue } from '../hooks/useDraftQueue';
+import { getTopAvailablePlayer } from '../services/draftChoice';
 import {
   draftBlockReason,
   draftEligibility,
@@ -78,7 +83,7 @@ export default function DraftRoom({ activeLeagueId, setCurrentTab }) {
   // Views. Phones: one of Players · Order · Roster · Picks. From 768 px the player list is always
   // shown and `sideView` picks the right-hand column (Order · Roster · Picks).
   const [view, setView] = useState('players');
-  const [sideView, setSideView] = useState('order');
+  const [sideView, setSideView] = useState('queue');
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
   const [showAllPicks, setShowAllPicks] = useState(false);
   const [selectedRosterUserId, setSelectedRosterUserId] = useState(null);
@@ -217,13 +222,18 @@ export default function DraftRoom({ activeLeagueId, setCurrentTab }) {
           if (!draftSnap.exists()) {
             const now = getSimulatedDate().getTime();
             const startDate = data.draftDate ? new Date(data.draftDate).getTime() : 0;
-            // Only the commissioner may create the draft (firestore.rules). Other managers
-            // wait in the lobby; the draft-state listener picks the draft up when it starts.
+            // Managers wait in the lobby (players and queue open); the draft-state listener picks the
+            // draft up when it starts.
+            // A draft whose time has passed is started on the server by any member (startDueDraft);
+            // the commissioner may still start a draft that has no time at all (old leagues, tools).
             const isCommissioner = currentUser?.uid === data.ownerId;
-            if (isCommissioner && (!data.draftDate || now >= startDate)) {
+            if (isCommissioner && !data.draftDate) {
               const dOrder = data.draftOrder || data.members || [];
               await initializeDraft(activeLeagueId, dOrder);
             } else {
+              if (data.draftDate && now >= startDate) {
+                startDueDraft(activeLeagueId).catch(err => console.warn('Could not start the draft:', err));
+              }
               setLoading(false);
             }
           }
@@ -264,7 +274,8 @@ export default function DraftRoom({ activeLeagueId, setCurrentTab }) {
     return () => unsubscribe();
   }, [activeLeagueId, loadAttempt]);
 
-  // Lobby Countdown check & Auto-start when reaches 0
+  // Lobby countdown, and start the draft (server, any member) when it reaches 0. Asked at most every 10 s.
+  const startAskedRef = useRef(0);
   useEffect(() => {
     if (!leagueData || !leagueData.draftDate) return;
     const isDraftActiveOrCompleted = draftState && (draftState.status === 'active' || draftState.status === 'completed');
@@ -276,14 +287,12 @@ export default function DraftRoom({ activeLeagueId, setCurrentTab }) {
       const diff = Math.max(0, Math.floor((startDate - now) / 1000));
       setLobbySecondsLeft(diff);
 
-      if (diff === 0 && !draftState) {
+      if (diff === 0 && !draftState && Date.now() - startAskedRef.current > 10000) {
+        startAskedRef.current = Date.now();
         try {
           const draftStateRef = doc(db, `fantasy_leagues/${activeLeagueId}/draft`, 'state');
           const draftSnap = await getDoc(draftStateRef);
-          if (!draftSnap.exists()) {
-            const dOrder = leagueData.draftOrder || leagueData.members || [];
-            await initializeDraft(activeLeagueId, dOrder);
-          }
+          if (!draftSnap.exists()) await startDueDraft(activeLeagueId);
         } catch (err) {
           console.error("Failed to auto-start draft at countdown 0:", err);
         }
@@ -295,175 +304,69 @@ export default function DraftRoom({ activeLeagueId, setCurrentTab }) {
     return () => clearInterval(interval);
   }, [leagueData, draftState, getSimulatedDate, activeLeagueId]);
 
-  // Reads only refs, so it needs no deps and stays stable across renders.
-  const getTopAvailablePlayer = useCallback((pickerUid) => {
-    if (!pickerUid) return null;
-    const currentDraftState = draftStateRef.current;
-    const currentAllPlayers = allPlayersRef.current;
-    const currentLeagueData = leagueDataRef.current;
-    if (!currentDraftState || !currentAllPlayers.length) return null;
+  // Players already drafted (bare ids). One Set per draft-state change, so the queue hook can memoise on it.
+  const draftPicks = draftState?.picks;
+  const draftedSet = useMemo(() => new Set((draftPicks || []).map(p => p.playerId).filter(Boolean).map(String)), [draftPicks]);
 
-    const rosters = currentDraftState.activeRosters || {};
-    const pickerRosterIds = rosters[pickerUid] || [];
-    const posCounts = { F: 0, D: 0, G: 0 };
-    pickerRosterIds.forEach(pId => {
-      const p = currentAllPlayers.find(pl => pl.id === pId);
-      if (p && (p.pos === 'F' || p.pos === 'D' || p.pos === 'G')) {
-        posCounts[p.pos]++;
-      }
-    });
+  // This manager's queue (private; the server takes drafted players out of every queue).
+  const { queue, queuedSet, toggle: toggleQueue, remove: removeFromQueue, move: moveInQueue } =
+    useDraftQueue({ leagueId: activeLeagueId, uid: currentUser?.uid, draftedSet });
 
-    const rosterSettings = currentLeagueData?.rosterSettings || { bench: 4, forwards: { starters: 6, max: 10 }, defense: { starters: 4, max: 8 }, goalies: { starters: 1, max: 3 } };
-    const forwardsLimit = rosterSettings.forwards?.max ?? 10;
-    const defenseLimit = rosterSettings.defense?.max ?? 8;
-    const goaliesLimit = rosterSettings.goalies?.max ?? 3;
-    
-    // Calculate required starters to prevent getting stuck
-    const fStarters = rosterSettings.forwards?.starters ?? 6;
-    const dStarters = rosterSettings.defense?.starters ?? 4;
-    const gStarters = rosterSettings.goalies?.starters ?? 1;
-    const benchSlots = rosterSettings.bench ?? 4;
-    
-    const totalRosterSize = fStarters + dStarters + gStarters + benchSlots;
-    const picksRemaining = totalRosterSize - pickerRosterIds.length;
-    const nextPicksRemaining = picksRemaining - 1;
+  // One device per manager while the room is open (lobby or drafting). Another device taking the room sends
+  // this one Home. Not needed once the draft is over (the recap is read-only).
+  const goHomeKicked = useCallback(() => {
+    toast('Draft opened on another device', { tone: 'info' });
+    setCurrentTab('home');
+  }, [toast, setCurrentTab]);
+  const presence = useDraftPresence({
+    leagueId: activeLeagueId,
+    uid: currentUser?.uid,
+    enabled: !!leagueData && draftState?.status !== 'completed',
+    onKicked: goHomeKicked,
+  });
 
-    // Build the drafted set from the latest draft state
-    const currentPicks = currentDraftState.picks || [];
-    const currentDraftedSet = new Set(currentPicks.map(p => p.playerId).filter(Boolean));
-
-    const undrafted = currentAllPlayers.filter(pl => !currentDraftedSet.has(pl.id));
-    if (undrafted.length === 0) return null;
-
-    // Sort by projected fantasy points (highest first) using the league's scoring settings
-    const defaultScoringFallback = {
-      skaters: { goals: 2, assists: 1, plusMinus: 0.5, ppp: 0.5, shp: 0.5, sog: 0.1, hits: 0.1, blocks: 0.5, defensePoints: 0.5 },
-      goalies: { wins: 4, otl: 1, ga: -2, saves: 0.2, shutouts: 3 }
-    };
-    const scoring = currentLeagueData?.scoringSettings || defaultScoringFallback;
-    // Draft value = projected points under this league's scoring, from the rank line
-    // fetchDraftEligiblePlayers attached for the draft season (not the view mode).
-    // Mirrors functions/draftRanking.js — keep the two in step.
-    const calcFpts = (player) => projectedPoints(player.rankLine, scoring, player.pos);
-
-    // Choose the pick. Ranking by points alone is what stalled drafts: the limit
-    // rules were only a veto, never a preference, so a picker could spend its
-    // slack on the highest scorer and reach its final pick short in two
-    // positions, at which point every candidate was vetoed. Mirrors the server
-    // engine in functions/index.js — keep the two in step.
-    const posOf = (pl) => (pl.pos === 'D' || pl.pos === 'G' ? pl.pos : 'F');
-    const underMax = (pos) => {
-      if (pos === 'F') return posCounts.F + 1 <= forwardsLimit;
-      if (pos === 'D') return posCounts.D + 1 <= defenseLimit;
-      if (pos === 'G') return posCounts.G + 1 <= goaliesLimit;
-      return true;
-    };
-    const need = {
-      F: Math.max(0, fStarters - posCounts.F),
-      D: Math.max(0, dStarters - posCounts.D),
-      G: Math.max(0, gStarters - posCounts.G),
-    };
-    const totalNeeded = need.F + need.D + need.G;
-    const needAfter = (pos) =>
-      Math.max(0, fStarters - (posCounts.F + (pos === 'F' ? 1 : 0))) +
-      Math.max(0, dStarters - (posCounts.D + (pos === 'D' ? 1 : 0))) +
-      Math.max(0, gStarters - (posCounts.G + (pos === 'G' ? 1 : 0)));
-
-    const byValue = (a, b) => {
-      const d = calcFpts(b) - calcFpts(a);
-      if (d !== 0) return d;
-      return (a.overallRank || 999) - (b.overallRank || 999);
-    };
-
-    // Strictest first; the last tier takes anyone rather than stalling.
-    const tiers = [
-      undrafted.filter(pl => underMax(posOf(pl)) && nextPicksRemaining >= needAfter(posOf(pl))),
-      undrafted.filter(pl => underMax(posOf(pl))),
-      undrafted,
-    ];
-
-    for (const pool of tiers) {
-      if (pool.length === 0) continue;
-      // No slack left: the pick must address an unmet starter minimum, even if a
-      // higher-ranked player is on the board.
-      let candidates = pool;
-      if (totalNeeded > 0 && picksRemaining <= totalNeeded) {
-        const needful = pool.filter(pl => need[posOf(pl)] > 0);
-        if (needful.length > 0) candidates = needful;
-      }
-      candidates.sort(byValue);
-      return candidates[0];
-    }
-    return null;
-  }, []);
-
-  const triggerAutoPickForUser = useCallback(async (pickerUid, timedOut = false) => {
+  // A run-out clock: ask the server to auto-pick. The picker's own browser asks at once; other browsers wait
+  // a few seconds so one call usually does it. `expectedPickIndex` makes a late call a no-op on the server.
+  const autoPickAskedRef = useRef({ index: -1, at: 0 });
+  const triggerAutoPickForUser = useCallback(async (pickIndex) => {
     if (isSubmittingRef.current) return;
-    const topPlayer = getTopAvailablePlayer(pickerUid);
-    if (!topPlayer) return;
+    const asked = autoPickAskedRef.current;
+    if (asked.index === pickIndex && Date.now() - asked.at < 5000) return;
+    autoPickAskedRef.current = { index: pickIndex, at: Date.now() };
     setIsSubmitting(true);
     try {
-      await submitDraftPick(activeLeagueId, pickerUid, topPlayer.id, true, timedOut);
+      await submitDraftPick(activeLeagueId, draftStateRef.current?.currentTeamOnClock, null, true, true, pickIndex);
     } catch (err) {
-      // Another client may have already submitted; ignore duplicate errors gracefully
-      if (!err.message?.includes('already selected')) {
-        console.error("Auto-pick failed:", err);
-      }
+      // Another browser (or the server's auto-draft) may have picked first.
+      if (!/already/i.test(err.message || '')) console.error("Auto-pick failed:", err);
     } finally {
       setIsSubmitting(false);
     }
-  }, [activeLeagueId, getTopAvailablePlayer]);
+  }, [activeLeagueId]);
 
-  // 4. Timer Loop & Auto-pick triggers
-  // Uses Date.now() to match the deadline's real-clock basis (set by leagueService via Date.now() + 60000).
-  // Any connected client can trigger auto-picks for whoever is on the clock — not limited to the current user.
+  // 4. Timer loop. Uses Date.now() to match the deadline's real-clock basis (set on the server: now + 60 s).
+  // A manager on auto-draft (and a bot) is picked for by the server as soon as the clock reaches them; this
+  // loop only covers a clock that ran out.
   useEffect(() => {
     if (!draftState || draftState.status !== 'active') return;
 
-    const updateTimer = async () => {
+    const updateTimer = () => {
       const deadline = draftStateRef.current?.pickDeadline;
       if (!deadline) return;
-
-      const now = Date.now();
       const deadlineMs = deadline.seconds * 1000 + Math.floor((deadline.nanoseconds || 0) / 1000000);
-      const diffSecs = Math.max(0, Math.floor((deadlineMs - now) / 1000));
-      setSecondsLeft(diffSecs);
+      const msLeft = deadlineMs - Date.now();
+      setSecondsLeft(Math.max(0, Math.floor(msLeft / 1000)));
 
-      // Auto-pick: any connected client triggers for whoever is on the clock
-      if (draftStateRef.current?.status === 'active' && !isSubmittingRef.current) {
-        const pickerUid = draftStateRef.current?.currentTeamOnClock;
-        const isUserAutoDraftOn = draftStateRef.current?.autoDraftUsers?.[pickerUid] === true;
-        
-        if (pickerUid && (diffSecs === 0 || (isUserAutoDraftOn && diffSecs <= 57))) {
-          console.log(`[Draft Room] Triggering Auto-Pick for ${pickerUid}...`);
-          triggerAutoPickForUser(pickerUid, diffSecs === 0);
-        }
-      }
+      const ds = draftStateRef.current;
+      if (ds?.status !== 'active' || isSubmittingRef.current || !ds.currentTeamOnClock) return;
+      const mine = ds.currentTeamOnClock === currentUser?.uid;
+      if (msLeft <= (mine ? 0 : -3000)) triggerAutoPickForUser(ds.currentPickIndex || 0);
     };
 
     updateTimer();
     const interval = setInterval(updateTimer, 1000);
     return () => clearInterval(interval);
-  }, [draftState, triggerAutoPickForUser]);
-
-  // Helper to compile drafted player IDs
-  const getDraftedPlayerIds = () => {
-    if (!draftState) return new Set();
-    const picks = draftState.picks || [];
-    const set = new Set();
-    picks.forEach(p => {
-      if (p.playerId) set.add(p.playerId);
-    });
-    return set;
-  };
-
-  const draftedSet = getDraftedPlayerIds();
-
-  // Find the top available player for Auto-Pick, sorted by projected fantasy points,
-  // respecting position limits of the picker's roster.
-
-  // Auto-pick for any user whose clock has expired or who has auto-draft enabled
-
+  }, [draftState, triggerAutoPickForUser, currentUser?.uid]);
 
   const handleSelectPlayer = async (playerId) => {
     if (isSubmitting || !draftState) return;
@@ -507,17 +410,16 @@ export default function DraftRoom({ activeLeagueId, setCurrentTab }) {
     }
   };
 
-  // Force Auto-Pick for current picker (LM Commissioner override tool)
+  // Force Auto-Pick for current picker (LM Commissioner override tool). The server chooses the player
+  // (that team's queue, roster needs, value) and returns its id.
   const handleLMForceAutoPick = async () => {
     if (!draftState || isSubmitting) return;
     const pickerUid = draftState.currentTeamOnClock;
-    const topPlayer = getTopAvailablePlayer(pickerUid);
-    if (!topPlayer) return;
-
     setIsSubmitting(true);
     try {
-      await submitDraftPick(activeLeagueId, pickerUid, topPlayer.id, true);
-      toast(`Auto-picked ${topPlayer.name} for ${getTeamName(pickerUid)}`);
+      const res = await submitDraftPick(activeLeagueId, pickerUid, null, true, false, draftState.currentPickIndex || 0);
+      const p = allPlayers.find(x => String(x.id) === String(res?.playerId));
+      toast(`Auto-picked ${p?.name || 'a player'} for ${getTeamName(pickerUid)}`);
     } catch (err) {
       console.error(err);
       toast(userErrorMessage(err, 'Auto-pick failed. Try again.'), { tone: 'error' });
@@ -525,7 +427,6 @@ export default function DraftRoom({ activeLeagueId, setCurrentTab }) {
       setIsSubmitting(false);
     }
   };
-
 
   if (loadError) {
     return (
@@ -644,6 +545,16 @@ export default function DraftRoom({ activeLeagueId, setCurrentTab }) {
   const draftStarted = draftState?.status === 'active';
   const autoPickOn = draftState?.autoDraftUsers?.[currentUser?.uid] === true;
 
+  const handleToggleQueue = async (player) => {
+    try {
+      const res = await toggleQueue(player.id);
+      if (res === 'full') toast('Queue is full (100)', { tone: 'error' });
+    } catch (err) {
+      console.error('Queue save failed:', err);
+      toast("Couldn't save the queue.", { tone: 'error' });
+    }
+  };
+
   const handleToggleAutoDraft = async () => {
     const currentStatus = draftState?.autoDraftUsers?.[currentUser?.uid] === true;
     await toggleAutoDraftStatus(activeLeagueId, currentUser?.uid, !currentStatus);
@@ -708,60 +619,21 @@ export default function DraftRoom({ activeLeagueId, setCurrentTab }) {
   const sectionTitle = 'text-xs font-semibold text-[var(--text-secondary)]';
   const panel = 'bg-white border border-[var(--border-primary)] rounded-xl';
 
-  // Render pre-draft lobby countdown view
-  if (!isDraftActiveOrCompleted && leagueData?.draftDate && getSimulatedDate().getTime() < new Date(leagueData.draftDate).getTime()) {
-    const lobbyOrder = leagueData.draftOrder || leagueData.members || [];
-    return (
-      <div className="max-w-md mx-auto flex flex-col gap-6 py-4">
-        <div className="flex flex-col items-center text-center gap-1">
-          <h1 className="font-sports text-2xl font-bold text-[var(--text-primary)]">Draft starts in</h1>
-          {/* Keyed on the lobby clock so a paused simulation clock also pauses the display. */}
-          <Countdown
-            key={lobbySecondsLeft}
-            target={new Date(leagueData.draftDate)}
-            now={getSimulatedDate()}
-            size="lg"
-            className="text-[var(--text-primary)] my-2"
-          />
-          <p className="text-sm font-medium text-[var(--text-secondary)]">{formatDraftTime(leagueData.draftDate)}</p>
-        </div>
-
-        <section className={`${panel} p-3`}>
-          <h2 className={`${sectionTitle} px-2 pb-1`}>Draft order</h2>
-          <DraftOrderList
-            order={lobbyOrder}
-            getTeamName={getTeamName}
-        getTeamLogo={getTeamLogo}
-            getTeamLogo={getTeamLogo}
-            currentUid={currentUser?.uid}
-            commissionerUid={leagueData.ownerId}
-          />
-        </section>
-
-        {isLM && simulationState?.testModeActive && (
-          <Button
-            variant="primary"
-            size="lg"
-            fullWidth
-            onClick={async () => {
-              try {
-                // Instantly start by setting draftDate to now
-                const nowIso = getSimulatedDate().toISOString();
-                const leagueRef = doc(db, 'fantasy_leagues', activeLeagueId);
-                await updateDoc(leagueRef, { draftDate: nowIso });
-                const dOrder = leagueData.draftOrder || leagueData.members || [];
-                await initializeDraft(activeLeagueId, dOrder);
-              } catch (err) {
-                console.error("Failed to start draft instantly:", err);
-              }
-            }}
-          >
-            Start now
-          </Button>
-        )}
-      </div>
-    );
-  }
+  // Lobby: the draft is scheduled (within the hour, or its time has passed and it has not started). The whole room
+  // is open — players, queue, order — so managers build their queue before pick 1 (CEO, 2026-12-03).
+  const inLobby = !isDraftActiveOrCompleted;
+  const lobbyOrder = leagueData?.draftOrder || leagueData?.members || [];
+  const handleStartNow = async () => {
+    try {
+      // Test mode only: move the draft time to now and start it.
+      const nowIso = getSimulatedDate().toISOString();
+      await updateDoc(doc(db, 'fantasy_leagues', activeLeagueId), { draftDate: nowIso });
+      await initializeDraft(activeLeagueId, lobbyOrder);
+    } catch (err) {
+      console.error("Failed to start draft instantly:", err);
+      toast(userErrorMessage(err, "Couldn't start the draft."), { tone: 'error' });
+    }
+  };
 
   // Render post-draft recap view
   if (draftState?.status === 'completed') {
@@ -827,6 +699,31 @@ export default function DraftRoom({ activeLeagueId, setCurrentTab }) {
 
         {cardModal}
       </div>
+    );
+  }
+
+  // ── Lobby and live draft: one device per manager ──
+  if (presence.status === 'checking') {
+    return (
+      <div className="flex flex-col gap-3 py-2">
+        <Skeleton className="h-24 w-full" />
+        <SkeletonRows count={8} />
+      </div>
+    );
+  }
+  if (presence.status === 'conflict') {
+    return (
+      <section aria-labelledby="switch-device-title" className={`${panel} max-w-md mx-auto mt-6 p-6 flex flex-col items-center text-center gap-4`}>
+        <MonitorSmartphone className="w-10 h-10 text-[var(--brand-primary)]" aria-hidden="true" />
+        <div>
+          <h1 id="switch-device-title" className="font-sports text-2xl font-bold text-[var(--text-primary)]">Switch devices?</h1>
+          <p className="mt-1 text-sm text-[var(--text-secondary)]">The draft is open on another device.</p>
+        </div>
+        <div className="w-full flex flex-col gap-2">
+          <Button variant="primary" size="lg" fullWidth onClick={presence.switchHere}>Switch here</Button>
+          <Button variant="ghost" fullWidth onClick={() => setCurrentTab('home')}>Not now</Button>
+        </div>
+      </section>
     );
   }
 
@@ -908,9 +805,26 @@ export default function DraftRoom({ activeLeagueId, setCurrentTab }) {
                 </Button>
               );
             }
+            const queued = queuedSet.has(String(player.id));
+            const star = (
+              <button
+                type="button"
+                onClick={() => handleToggleQueue(player)}
+                aria-pressed={queued}
+                aria-label={queued ? `Remove ${player.name} from queue` : `Add ${player.name} to queue`}
+                title={queued ? 'In your queue' : 'Add to queue'}
+                className="w-11 h-11 flex items-center justify-center rounded-lg hover:bg-slate-100 cursor-pointer"
+              >
+                <Star
+                  className={`w-5 h-5 ${queued ? 'text-[var(--brand-primary)] fill-[var(--brand-primary)]' : 'text-slate-400'}`}
+                  aria-hidden="true"
+                />
+              </button>
+            );
             return (
               <li key={player.id}>
                 <PlayerRow
+                  lead={star}
                   density={isWide ? 'default' : 'card'}
                   pos={player.pos}
                   name={player.name}
@@ -947,7 +861,8 @@ export default function DraftRoom({ activeLeagueId, setCurrentTab }) {
   const orderPanel = (
     <section className={`${panel} p-2`}>
       <DraftOrderList
-        order={draftOrder}
+        order={draftOrder.length ? draftOrder : lobbyOrder}
+        commissionerUid={leagueData?.ownerId}
         getTeamName={getTeamName}
         getTeamLogo={getTeamLogo}
         currentUid={currentUser?.uid}
@@ -1085,7 +1000,65 @@ export default function DraftRoom({ activeLeagueId, setCurrentTab }) {
     </section>
   );
 
-  const sidePanels = { order: orderPanel, roster: rosterPanel, picks: picksPanel };
+  // ── Queue ──
+  const eligibilityNote = (pl) => draftBlockReason(pl.pos, draftEligibility(pl.pos, myRosterIds, allPlayers, leagueData?.rosterSettings));
+  const queueItems = queue.map(id => {
+    const pl = processedPlayers.find(p => String(p.id) === id);
+    return {
+      id,
+      name: pl?.name || `Player ${id}`,
+      pos: pl?.pos || '',
+      // No team chip: at 375 px the name needs the room (the player card shows the team).
+      note: pl && draftStarted ? eligibilityNote(pl) : null,
+      player: pl || { id },
+    };
+  });
+  const firstDraftable = isMyTurn ? queueItems.find(it => it.pos && !it.note) : null;
+  const nextAuto = draftStarted || inLobby ? getTopAvailablePlayer({ draftState, allPlayers, leagueData, pickerUid: currentUser?.uid, queue }) : null;
+  const queuePanel = (
+    <section aria-label="Queue" className={`${panel} p-2 flex flex-col gap-2`}>
+      {queueItems.length === 0 ? (
+        <EmptyState
+          icon={<Star className="w-8 h-8" />}
+          title="Queue is empty"
+          action={(
+            <>
+              <p className="text-sm text-[var(--text-secondary)]">Star a player to add her.</p>
+              {!isWide && <Button variant="secondary" onClick={() => selectView('players')}>Players</Button>}
+            </>
+          )}
+        />
+      ) : (
+        <>
+          {firstDraftable && (
+            <Button
+              variant="primary"
+              size="lg"
+              fullWidth
+              loading={isSubmitting}
+              onClick={() => handleSelectPlayer(firstDraftable.player.id)}
+            >
+              Draft {firstDraftable.name}
+            </Button>
+          )}
+          {nextAuto && (
+            <p className="px-2 pt-1 text-sm text-[var(--text-secondary)] truncate">
+              Next auto-pick: <span className="font-semibold text-[var(--text-primary)]">{nextAuto.name}</span>
+              {!nextAuto.fromQueue && <span> (roster need)</span>}
+            </p>
+          )}
+          <QueueList
+            items={queueItems}
+            onMove={(from, to) => moveInQueue(from, to).catch(() => toast("Couldn't save the queue.", { tone: 'error' }))}
+            onRemove={(it) => removeFromQueue(it.id).catch(() => toast("Couldn't save the queue.", { tone: 'error' }))}
+            onOpen={(it) => openCard(it.player)}
+          />
+        </>
+      )}
+    </section>
+  );
+
+  const sidePanels = { queue: queuePanel, order: orderPanel, roster: rosterPanel, picks: picksPanel };
 
   return (
     <div className="flex flex-col gap-3 pb-4">
@@ -1098,7 +1071,16 @@ export default function DraftRoom({ activeLeagueId, setCurrentTab }) {
         secondsLeft={secondsLeft}
         autoPickOn={autoPickOn}
         onToggleAutoPick={handleToggleAutoDraft}
+        lobbyClock={inLobby && leagueData?.draftDate ? (
+          // Keyed on the lobby clock so a paused simulation clock also pauses the display.
+          <Countdown key={lobbySecondsLeft} target={new Date(leagueData.draftDate)} now={getSimulatedDate()} size="lg" className="text-[var(--brand-highlight)]" />
+        ) : null}
+        lobbyTime={inLobby && leagueData?.draftDate ? formatDraftTime(leagueData.draftDate) : null}
       />
+
+      {inLobby && isLM && simulationState?.testModeActive && (
+        <Button variant="secondary" onClick={handleStartNow}>Start now</Button>
+      )}
 
       <RosterNeeds needs={needs} />
 
@@ -1110,6 +1092,7 @@ export default function DraftRoom({ activeLeagueId, setCurrentTab }) {
           onChange={selectView}
           options={[
             { value: 'players', label: 'Players' },
+            { value: 'queue', label: 'Queue' },
             { value: 'order', label: 'Order' },
             { value: 'roster', label: 'Roster' },
             { value: 'picks', label: 'Picks' },
@@ -1129,6 +1112,7 @@ export default function DraftRoom({ activeLeagueId, setCurrentTab }) {
               value={sideView}
               onChange={selectSide}
               options={[
+                { value: 'queue', label: 'Queue' },
                 { value: 'order', label: 'Order' },
                 { value: 'roster', label: 'Roster' },
                 { value: 'picks', label: 'Picks' },

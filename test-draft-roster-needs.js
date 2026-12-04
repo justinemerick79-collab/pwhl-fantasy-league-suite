@@ -12,6 +12,13 @@
  * starter minimums, with a much higher-scoring player available at a position
  * it does not need. It must take the needed position anyway.
  *
+ * Scenario C — the queue. With slack left, the bot takes the first player in its
+ * queue (draft_queues/{uid}) over a higher-scoring player who is not queued.
+ *
+ * Scenario D — the queue never breaks the roster. The queue holds only forwards,
+ * forwards are at their maximum and a defender is still needed: the bot takes a
+ * defender that is not in the queue.
+ *
  * Run using:
  *   firebase emulators:start --only functions,firestore,auth
  *   FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099 \
@@ -61,7 +68,7 @@ async function seedPlayers(players) {
   }
 }
 
-async function runScenario({ title, leagueId, rosterSettings, botRoster, players, expect }) {
+async function runScenario({ title, leagueId, rosterSettings, botRoster, players, queue, expect }) {
   console.log(`\n══════ ${title}`);
   await seedPlayers(players);
 
@@ -82,6 +89,12 @@ async function runScenario({ title, leagueId, rosterSettings, botRoster, players
   const teamRef = doc(null, `fantasy_leagues/${leagueId}/teams`, "team_bot");
   await setDoc(teamRef, { ownerId: BOT_UID, teamName: "Bot Team", players: [...botRoster], isTestNode: true });
   createdDocs.push(teamRef);
+
+  if (queue) {
+    const queueRef = doc(null, `fantasy_leagues/${leagueId}/draft_queues`, BOT_UID);
+    await setDoc(queueRef, { playerIds: queue });
+    createdDocs.push(queueRef);
+  }
 
   const draftRef = doc(null, `fantasy_leagues/${leagueId}/draft`, "state");
   await setDoc(draftRef, {
@@ -168,9 +181,55 @@ async function main() {
       }
     });
 
-    if (a && b) console.log("\n🏆 STATUS: PASS - ROSTER NEEDS AND STALL ASSERTIONS PASSED!");
+    // ── C: the queue wins while the roster has slack ──
+    const c = await runScenario({
+      title: "C: takes the first queued player over a higher-scoring one",
+      leagueId: "rn_test_queue",
+      rosterSettings: { bench: 2, forwards: { starters: 1, max: 5 }, defense: { starters: 1, max: 5 }, goalies: { starters: 1, max: 5 } },
+      botRoster: [],
+      players: [
+        { id: "rn3_f1", pos: "F", points: 999, name: "Superstar F" },
+        { id: "rn3_f2", pos: "F", points: 5, name: "Queued F" },
+        { id: "rn3_d1", pos: "D", points: 4, name: "Queued D" },
+      ],
+      queue: ["rn3_drafted_elsewhere", "rn3_f2", "rn3_d1"],
+      expect: ({ newPicks }) => {
+        const got = newPicks[0]?.playerId;
+        console.log(`- picked: ${got || "none"}`);
+        if (got !== "rn3_f2") throw new Error(`C FAILED: expected the first queued player rn3_f2, got ${got}`);
+        console.log("⭐ C PASSED: the queue's first draftable player was taken");
+        return true;
+      }
+    });
+
+    // ── D: a queue of forwards cannot break the roster ──
+    const d = await runScenario({
+      title: "D: queue of forwards, forwards full, a defender still needed",
+      leagueId: "rn_test_queue_need",
+      rosterSettings: { bench: 1, forwards: { starters: 1, max: 2 }, defense: { starters: 1, max: 3 }, goalies: { starters: 0, max: 1 } },
+      botRoster: ["rn4_f1", "rn4_f2"],          // F at max (2); D 0 of 1; 1 pick left
+      players: [
+        { id: "rn4_f1", pos: "F", points: 10, name: "Rostered F1" },
+        { id: "rn4_f2", pos: "F", points: 10, name: "Rostered F2" },
+        { id: "rn4_f3", pos: "F", points: 500, name: "Queued F" },
+        { id: "rn4_d1", pos: "D", points: 1, name: "Not queued D" },
+      ],
+      queue: ["rn4_f3"],
+      expect: async ({ newPicks }) => {
+        const got = newPicks[0]?.playerId;
+        const pos = got ? await posOf(got) : null;
+        console.log(`- picked: ${got || "none"} (${pos})`);
+        // Earlier scenarios leave other defenders in the season pool, so any D passes; the queued F must not.
+        if (pos !== "D") throw new Error(`D FAILED: expected a needed defender, got ${got} (${pos})`);
+        console.log("⭐ D PASSED: roster needs beat the queue");
+        return true;
+      }
+    });
+
+    if (a && b && c && d) console.log("\n🏆 STATUS: PASS - ROSTER NEEDS, STALL AND QUEUE ASSERTIONS PASSED!");
   } catch (err) {
     console.log(`\n❌ STATUS: FAIL - ${err.message}`);
+    process.exitCode = 1;
   } finally {
     console.log("\n🧹 Cleaning up...");
     for (const ref of createdDocs) { try { await deleteDoc(ref); } catch { /* already gone */ } }
