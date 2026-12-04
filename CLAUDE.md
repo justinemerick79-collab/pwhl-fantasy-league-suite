@@ -464,8 +464,10 @@ admin). They are shown in LM Tools (`league/ToolsView.jsx` Teams card, `PlayoffS
   account has no league. Bottom bar: Home · Matchup · Roster · Players · League. The account sheet ("More") is the
   header avatar at every width. The logo and the Home tab go Home; the header league switcher is hidden there. A
   league chosen on Home becomes active and opens on its first tab. Other paths (`/roster` …) still open directly.
-  Cards (`home/LeagueCard.jsx`): one per league, side by side (scroll-snap, the next card peeks in), live draft first,
-  then the active league; a small "Join or start a league" card last, or alone when there is no league. What a card shows
+  Cards (`home/LeagueCard.jsx`): one per league, **one page at a time** (scroll-snap, full width; CEO 2026-12-03), live
+  draft first, then the active league; "Join or start a league" is the last page, reached by a swipe, or alone when
+  there is no league. Page dots below (`PageDots` in `Home.jsx`): the page in view is a wider pill, the last dot is a
+  "+", and each dot is a 44 px button that scrolls to its page (desktop has no swipe). What a card shows
   per stage is `services/homeCard.js#homeCardState` (pure; `test-home-cards.js`): filling (invite code), draft time,
   countdown, Go to draft, week 1 opponent, this week's matchup, bye, PWHL off week, playoff round or bye, eliminated,
   champion / final place. Matchup is greyed with the reason when there is no matchup. Each card listens to its league,
