@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
-import { Lock, Plus, Shield, SlidersHorizontal } from 'lucide-react';
+import { ArrowLeftRight, Lock, Plus, Shield, SlidersHorizontal } from 'lucide-react';
 import { db } from '../firebase.js';
 import { doc, getDoc, collection, query, where, getDocs } from 'firebase/firestore';
 import { useAuth } from '../contexts/AuthContext';
@@ -606,12 +606,14 @@ export default function Players({ activeLeagueId, onProposeTrade }) {
     );
   };
 
+  // Trade: an icon button (with its label for screen readers and as a tooltip), so the name keeps its room next to
+  // the "+" column and the headshot on a 375 px phone.
   const renderAction = (player) => {
     if (canTrade(player)) {
       return (
-        <Button variant="secondary" onClick={() => onProposeTrade(player)} aria-label={`Trade for ${player.name}`}>
-          Trade
-        </Button>
+        <IconButton label={`Trade for ${player.name}`} onClick={() => onProposeTrade(player)}>
+          <ArrowLeftRight className="w-5 h-5" aria-hidden="true" />
+        </IconButton>
       );
     }
     return null;
