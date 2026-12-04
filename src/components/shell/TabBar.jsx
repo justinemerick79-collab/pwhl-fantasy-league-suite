@@ -1,14 +1,13 @@
-import { Home, Swords, ListOrdered, ClipboardList, Search, Trophy } from 'lucide-react';
+import { Swords, ListOrdered, ClipboardList, Search, Trophy } from 'lucide-react';
 import { LEAGUE_TABS, LEAGUE_LANDING_TAB } from './navigation';
 
-// Main navigation. Phones: fixed bottom bar (thumb zone, safe area). From 768 px: a row under the header.
-// "League" is active for any League screen. Home ('/') is first (CEO, 2026-12-02); the account sheet that
-// "More" used to open is now the avatar in the header, so the bar keeps 5 items.
+// League navigation. Phones: fixed bottom bar (thumb zone, safe area). From 768 px: a row under the header.
+// "League" is active for any League screen. Shown only inside a league, never on Home; the logo in the header is
+// the way Home (CEO, 2026-12-03). The account sheet is the avatar in the header.
 // The Matchup tab keeps the 'matchup' route but reads "Draft" until the league's draft is done (CEO, 2026-12-01).
 
 export default function TabBar({ currentTab, onSelect, preDraft = false }) {
   const items = [
-    { key: 'home', label: 'Home', Icon: Home },
     preDraft
       ? { key: 'matchup', label: 'Draft', Icon: ListOrdered }
       : { key: 'matchup', label: 'Matchup', Icon: Swords },
