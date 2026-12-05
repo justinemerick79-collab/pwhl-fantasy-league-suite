@@ -162,8 +162,13 @@ try {
 
   console.log("\n6. DAILY LINEUP CONTENT");
   const day = "2099-01-01";
-  await denied("lineup with a player not on the roster", () => setDoc(doc(db, `fantasy_leagues/${lg.leagueId}/teams/${teamB.id}/daily_lineups`, day), { date: day, activeLineup: { F1: "8804" }, bench: [] }));
-  await allowed("lineup with own players and empty slots", () => setDoc(doc(db, `fantasy_leagues/${lg.leagueId}/teams/${teamB.id}/daily_lineups`, day), { date: day, activeLineup: { F1: "8801", F2: "", D1: null }, bench: [] }));
+  // Lineups are saved only by the saveLineup callable (functions/lineups.js) since 2026-12-04.
+  await denied("a browser write of a lineup (server only)", () => setDoc(doc(db, `fantasy_leagues/${lg.leagueId}/teams/${teamB.id}/daily_lineups`, day), { date: day, activeLineup: {}, bench: ["8801"] }));
+  err = await callErr(() => svc.saveDailyLineup(lg.leagueId, teamB.id, day, { F1: "8804" }, []));
+  check(/master franchise roster/i.test(err || ""), `a lineup with a player not on the roster is refused ("${err}")`);
+  await allowed("lineup with own players and empty slots (server)", () => svc.saveDailyLineup(lg.leagueId, teamB.id, day, { F2: "", D1: null }, ["8801"]));
+  err = await callErr(() => svc.saveDailyLineup(lg.leagueId, teamA.id, day, {}, []));
+  check(/only your own lineup/i.test(err || ""), `saving another team's lineup is refused ("${err}")`);
 
   console.log("\n7. DRAFT PICKS (server)");
   await adb.doc(`fantasy_leagues/${lg.leagueId}/draft/state`).set({

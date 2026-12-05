@@ -30,6 +30,14 @@ const RULES = [
   [/remove a team first/i, 'Remove a team first.'],
   [/own team can't be removed/i, "You can't remove your own team."],
   [/playoffs are locked/i, 'Playoffs lock when the draft is done.'],
+  // Lineup saves (functions/lineups.js)
+  [/game has already started/i, 'Locked — that game has started.'],
+  [/lineup for a past date/i, "Past days can't be changed."],
+  [/master franchise roster/i, 'A player has moved. Refresh and try again.'],
+  [/only forwards fit/i, 'Only forwards fit F slots.'],
+  [/only defenders fit/i, 'Only defenders fit D slots.'],
+  [/only goalies fit/i, 'Only goalies fit G slots.'],
+  [/limit exceeded\. Max active/i, 'Too many starters at that position.'],
 ];
 
 export function userErrorMessage(err, fallback) {

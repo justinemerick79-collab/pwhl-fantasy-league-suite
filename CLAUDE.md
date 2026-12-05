@@ -28,7 +28,7 @@ Issues. Write for the CEO with `.claude/team/WRITING_STANDARD.md` (ASD-STE100 ba
 ```bash
 npm run dev        # Vite dev server — REQUIRED for any live PWHL API work (see API proxy below)
 npm run build      # Vite build to dist/
-npm run lint       # eslint (7 findings, all accepted — see Linting below)
+npm run lint       # eslint (6 findings, all accepted — see Linting below)
 
 node check-pwhl-feed.js   # upstream PWHL feed health check — read-only, no emulator needed
 ```
@@ -220,9 +220,9 @@ parity run over 10 real games showed 0 differences). Server game days are **Paci
   `src/services/matchupScore.js` (browser copy: the day's lineup, else the last saved one, else the default lineup —
   keep in step); `test-live-scores.js` checks server, settlement and screen give the same score.
 - **A player scores only in a slot of her own position** (F1… forward, D1… defence, G1… goalie):
-  `dailyGameStats.eligibleLineup` in settlement and live scores, the same check in `matchupScore.js`. The lineup
-  screen keeps positions right, but `daily_lineups` is written by the browser and `firestore.rules` can't check
-  positions (one read per player; the rule's read limit is ~10). A player with no position data still counts.
+  `dailyGameStats.eligibleLineup` in settlement and live scores, the same check in `matchupScore.js`. Since
+  2026-12-04 the `saveLineup` callable refuses a wrong-position starter too (see "Lineup saves run on the server");
+  settlement keeps its own check for lineups saved before that. A player with no position data still counts.
   Before 2026-12-02 settlement counted any player in any slot, so a hand-made write could start two goalies.
 - `pwhl_game_summaries` is written only when a game becomes official — that write fires the heavy
   `onGameSummaryWritten` season-totals rebuild, which must not run every 5 minutes.
@@ -263,6 +263,9 @@ real leagues (weekly scheduler) and per-league simulations. The legacy global si
 
 ### The daily_lineups date comparison
 
+**History:** since 2026-12-04 `daily_lineups` is server-only (`allow write: if false`); the date check below now
+lives in `functions/lineups.js` with `rosterActions.leagueNow`. The rule text is kept here for the reason it exists.
+
 `daily_lineups/{date}` document ids are date-only (`YYYY-MM-DD`), but `current_simulated_date` may carry a
 time — `getSimulatedDate()` in `TimeTravelContext` explicitly accepts both forms. The rule compared the two
 as plain strings, and `"2023-12-28" >= "2023-12-28T12:00:00-08:00"` is **false**, because the shorter
@@ -272,12 +275,13 @@ lineup save for the current day, silently.
 The rule now compares `current_simulated_date[0:10]`. The security property is unchanged and still tested:
 `test-daily-lineups.js` STEP 3 confirms past-date edits are still rejected.
 
-**Which clock the rule uses** (`firestore.rules#lineupDateOpen`, since 2026-12-04): the league's own
+**Which clock** (`rosterActions.leagueNow`, used by `saveLineup`; the rule `lineupDateOpen` until it was removed): the league's own
 `simulatedDate` when `isSimulation`, else the global `current_simulated_date` **only while `testModeActive` is
 true**, else today in Pacific time (UTC−8 all year, so summer time keeps yesterday open one extra hour and never
 shuts today early). Before, the rule used the global date whenever the document existed, even with test mode
-off: a stale future date refused every real save, and a stale past date opened past days. The browser's
-`saveDailyLineup` uses the same order (`lineupNow`). `test-daily-lineups.js` STEPS 9–10 check all three.
+off: a stale future date refused every real save, and a stale past date opened past days. A league
+`simulatedDate` that is a bare date is 08:00 Pacific (before 2026-12-04 `leagueNow` read it as midnight UTC, the
+previous evening in Pacific). `test-daily-lineups.js` STEPS 9–10 check all three through the callable.
 
 **Keep comparing dates to dates.** If another rule ever compares a document-id date against a stored
 timestamp, slice it the same way.
@@ -297,15 +301,48 @@ Phase 1 of the speed plan (Drive, folder 05, "Plan — App Speed, Freshness and 
   on the team, benches a starter in a slot of another position, and benches every unplaced team player. It writes
   nothing (`source`: `day` | `previous` | `default`). Before, a day with no doc showed the draft default, so a move
   "vanished" the next day, and a lineup holding a dropped player could not be saved.
-- **Saves**: reads run in parallel and read only the day's games (it used to read every `pwhl_games` doc of every
-  season); the transaction reads only the team and the day's lineup. Roster moves are **optimistic**: the screen
-  changes at once and goes back with a toast if the save fails. Roster passes `positionOf` so the save does not
-  re-read player docs.
+- **Saves** read only the day's games (it used to read every `pwhl_games` doc of every season). Roster moves are
+  **optimistic**: the screen changes at once and goes back with a toast if the save fails. Since Phase 2 the save
+  runs on the server (next section).
 - **Retries** (`services/retry.js#withRetry`): the league list, seasons, season data and Roster's reads try 3 times
   (12 s each, 30 s for a season download). The league list used to stop after 5 s with no retry, so Home stayed empty.
 - **No placeholder season**: `TimeTravelContext` exposes `activeSeasonReady`; Players, Matchup and Roster wait for it
   (or the league's own `season_id`) instead of downloading season `'5'` first. A season never asked for counts as
   loading, so a screen does not flash "no players".
+
+### Phase 2: server lineup saves, season file, live Roster, smaller first load
+
+Speed plan Phase 2 (CEO, 2026-12-04: PWHL reference data may be public; lineup saves on one small warm server).
+
+- **Lineup saves run on the server.** `saveDailyLineup` calls the `saveLineup` callable (`functions/lineups.js`):
+  owner only, today or later (`leagueNow`), every player on the team, each starter in a slot of her position, starter
+  limits, and on today no player whose slot changes may have a started game. The lineup it compares with is the one
+  that scores — `resolveLineup` there is a copy of `leagueService.resolveLineup`, **keep the two in step**.
+  `firestore.rules` makes `daily_lineups` read-only for members; `test-league-rules.js` §6 and
+  `test-daily-lineups.js` (needs the Functions emulator) check it. Error texts map in `services/userErrors.js`.
+- **The warm server:** `minInstances: 1`, `cpu: "gcf_gen1"`, 256 MiB, `concurrency: 1` (a CPU below 1 cannot serve
+  more). About $2.70 a month idle. One instance serves one save at a time; saves at the same moment start more
+  instances, which can cold-start. If that shows in `lineup_save` timings, move to the default CPU with concurrency
+  80 (about $8 a month).
+- **Season file** (`functions/seasonBundle.js`, `src/services/seasonBundle.js`): `/bundles/season/<S>` (Hosting
+  rewrite to the `seasonBundle` function, before the `**` rewrite in `firebase.json`) is a Firestore bundle with named
+  queries `season-<S>-players|teams|games|projections` — keep the names in step on both sides. The CDN keeps it 30 min,
+  the browser 5 min. `DataContext.loadSeasonData` loads it (`loadBundle` → `namedQuery` → `getDocsFromCache`) and
+  falls back to the old direct reads on any failure. A bundle skips security rules, so it may hold **only public
+  data**. The player list follows the season fallback rule (`X-Resolved-Season`, `X-Fallback-Season` headers).
+  Under `npm run dev` without the emulator it is fetched from the production Hosting URL; in `?emulator` mode from the
+  Functions emulator. Data can be up to 35 min old in the Players and Draft room lists; live points do not use it.
+- **Roster listens** to the league and team docs (`onSnapshot`, stamped with the league/team they belong to), so a
+  draft completing, a trade or a waiver shows without a reload. The day load is keyed by strings
+  (`leagueDayKey`, `teamDayKey`), so a listener update that changes nothing roster-related does not reload the day.
+- **Screens load on demand:** `App.jsx` loads Matchup, Roster, Players, League, DraftRoom, AdminPanel, HelpCenter and
+  Suggestions with `React.lazy`, and fetches the league screens' code at idle time once a league is active. The app code
+  downloaded first fell from about 630 KB to about 265 KB (index + App; Firebase is a further ~430 KB either way).
+- **Timings** (`services/perf.js#timeTrace`, Firebase Performance Monitoring): `roster_ready`, `lineup_save`
+  (`result`), `league_list` (`count`). The SDK loads only when the first timing ends; nothing on localhost or when
+  the manager opted out of usage data. Attributes carry ids and counts only.
+- **Deploy order:** functions → hosting → rules. Rules last: an old browser still writing `daily_lineups` directly
+  keeps working until the new page is out.
 
 ### Auto-draft must never stall
 
@@ -619,8 +656,7 @@ league). `test-league-rules.js` checks each line below as real signed-in users.
 - **Teams:** created only by the server. The owner may change only `avatar` and a preset `logo` (the name goes through
   `setTeamName`); the commissioner and
   admins may edit any team (commissioner power, as on other fantasy sites).
-- **Daily lineups:** the team owner, for today or later (date rule below), and every player in `activeLineup` and
-  `bench` must be on the team's `players` (empty slots `''` / `null` allowed). Never deleted from the browser.
+- **Daily lineups:** members read; **server only** writes (`saveLineup` callable, since 2026-12-04).
 - **draft:** commissioner (start/restart); any member through `startDueDraft`. **draft_presence, draft_queues:** each
   manager their own doc only. **matchups, waivers, waiver_claims, trades, activity:** server only.
 - **Delete:** through the `deleteLeague` callable (`functions/leagueMembership.js`, commissioner or admin), which
@@ -1043,22 +1079,22 @@ Getting this wrong is what previously made lint unusable: browser globals were a
 Node scripts produced a flood of spurious `'process' is not defined`. `no-unused-vars` is tuned project-wide
 to allow an unused `catch (e)` binding and `_`-prefixed parameters.
 
-**`npm run lint` reports 7 findings, down from 415, and all 7 are accepted (below). Treat lint as a clean
+**`npm run lint` reports 6 findings, down from 415, and all 6 are accepted (below). Treat lint as a clean
 gate: any new finding is yours.** Every other rule is at zero, and several mean a real bug if they fire —
 `no-undef` (a `ReferenceError` waiting to happen), `react-hooks/rules-of-hooks` (hook-order corruption),
 `react-hooks/refs` (impure render), `react-hooks/immutability` (use before declaration),
 `react-hooks/exhaustive-deps` (stale closure).
 
-**The 7 `set-state-in-effect` findings are accepted, not outstanding.** They are all the fetch-in-effect
+**The 6 `set-state-in-effect` findings are accepted, not outstanding.** They are all the fetch-in-effect
 pattern — setting a loading flag before an `await`, or calling a function that does. The rule's prescribed
 fix is to stop fetching in effects, which needs a data-fetching library (TanStack Query/SWR) or React 19
 `use()` + Suspense; there is no local edit that satisfies it. Do not scatter `eslint-disable` lines to
 lower the number, and do not "fix" one of these in isolation. If a fetching library is ever adopted, these
-are the call sites to migrate: `App.jsx`, `Matchup.jsx` (2), `Players.jsx` (2), `Roster.jsx`,
-`PlayerCardModal.jsx`.
+are the call sites to migrate: `App.jsx`, `Matchup.jsx` (2), `Players.jsx` (2),
+`PlayerCardModal.jsx`. (Roster's left the list when it moved to listeners, 2026-12-04.)
 
 **Do not grow this list.** A refresh indicator was briefly added to Matchup as a flag set inside its effect,
-taking the count to 9; it was reworked into derived state instead (see below) to keep the gate at 8 (now 7). When new
+taking the count to 9; it was reworked into derived state instead (see below) to keep the gate at 8 (now 6). When new
 work seems to need a loading flag in an effect, derive it from a stamp rather than adding to this group.
 
 `react-refresh/only-export-components` is switched off for `src/contexts/**`. Those files pair a provider

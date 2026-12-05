@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef, useMemo } from 'react';
 import { Lock, Pencil, Users } from 'lucide-react';
 import { db } from '../firebase.js';
-import { doc, getDoc, collection, query, where, getDocs, orderBy, limit } from 'firebase/firestore';
+import { doc, getDoc, collection, query, where, getDocs, orderBy, limit, onSnapshot } from 'firebase/firestore';
 import { useAuth } from '../contexts/AuthContext';
 import { useTimeTravel } from '../contexts/TimeTravelContext';
 import { useData } from '../contexts/DataContext';
@@ -9,6 +9,7 @@ import { normalizePosition, resolveUniverseSeason } from '../services/pwhlServic
 import { saveDailyLineup, getDailyLineup, getLocalDateStr, getPSTDateStr } from '../services/leagueService';
 import { dayPointsFromDoc } from '../services/dayPoints';
 import { withRetry } from '../services/retry';
+import { timeTrace } from '../services/perf';
 import PlayerCardModal from './PlayerCardModal';
 import { useLiveDay } from '../hooks/useLiveStats';
 import LiveBadge from './LiveBadge';
@@ -70,11 +71,20 @@ export default function Roster({ activeLeagueId }) {
   const { seasons } = useData();
   const toast = useToast();
 
-  const [loading, setLoading] = useState(true);
-  const [loadingLeague, setLoadingLeague] = useState(true);
-  const [myTeam, setMyTeam] = useState(null);
+  // The league and the manager's team, from live listeners (Phase 2 speed plan): with the local cache the first
+  // snapshot comes from the device at once, and later changes (a trade, a waiver award, a rename) arrive by themselves.
+  // Each is stamped with what it belongs to and the exposed values are derived, so another league's data never shows.
+  const [leagueSnap, setLeagueSnap] = useState({ id: null, data: null, error: false });
+  const [teamSnap, setTeamSnap] = useState({ key: null, team: null, error: false });
   const [editingTeam, setEditingTeam] = useState(false);
-  const [leagueData, setLeagueData] = useState(null);
+  const uid = currentUser?.uid || null;
+  const teamKey = activeLeagueId && uid ? `${activeLeagueId}|${uid}` : null;
+  const leagueData = leagueSnap.id === activeLeagueId ? leagueSnap.data : null;
+  const loadingLeague = !!activeLeagueId && leagueSnap.id !== activeLeagueId;
+  const leagueFailed = leagueSnap.id === activeLeagueId && leagueSnap.error;
+  const myTeam = teamSnap.key === teamKey ? teamSnap.team : null;
+  const loading = !!teamKey && teamSnap.key !== teamKey;
+  const teamFailed = teamSnap.key === teamKey && teamSnap.error;
 
   // The league's season; the app's active season only when the league stores none, and never the '5' placeholder.
   const seasonId = leagueData?.season_id
@@ -109,56 +119,42 @@ export default function Roster({ activeLeagueId }) {
   const [moveFor, setMoveFor] = useState(null);
   const [movingId, setMovingId] = useState(null);
 
-  // Load failures, stamped with what failed so a stamp from another league or day never shows (RO-23).
-  const [leagueErrorFor, setLeagueErrorFor] = useState(null);
-  const [teamErrorFor, setTeamErrorFor] = useState(null);
+  // Day-load failures, stamped with what failed so a stamp from another league or day never shows (RO-23).
   const [lineupErrorKey, setLineupErrorKey] = useState(null);
   // Bumped by Retry to run the lineup load again.
   const [lineupReload, setLineupReload] = useState(0);
 
-  // Load league data
+  // The league, live. State is set only in the listener's callbacks.
   useEffect(() => {
-    if (!activeLeagueId) return;
-    setLoadingLeague(true);
-    const docRef = doc(db, 'fantasy_leagues', activeLeagueId);
-    withRetry(() => getDoc(docRef), { label: 'League' }).then((snap) => {
-      if (snap.exists()) {
-        setLeagueData(snap.data());
+    if (!activeLeagueId) return undefined;
+    return onSnapshot(
+      doc(db, 'fantasy_leagues', activeLeagueId),
+      (snap) => setLeagueSnap(prev => ({
+        id: activeLeagueId,
+        // A missing doc keeps the last data of this league (as before), never another league's.
+        data: snap.exists() ? snap.data() : (prev.id === activeLeagueId ? prev.data : null),
+        error: false,
+      })),
+      (err) => {
+        console.error("Error listening to the league:", err);
+        setLeagueSnap(prev => ({ id: activeLeagueId, data: prev.id === activeLeagueId ? prev.data : null, error: true }));
       }
-      setLoadingLeague(false);
-    }).catch(err => {
-      console.error("Error fetching league status:", err);
-      setLeagueErrorFor(activeLeagueId);
-      setLoadingLeague(false);
-    });
+    );
   }, [activeLeagueId]);
 
-  // Load team data
+  // The manager's team in this league, live.
   useEffect(() => {
-    if (!activeLeagueId || !currentUser) return;
-    
-    async function fetchUserRoster() {
-      setLoading(true);
-      try {
-        const q = query(
-          collection(db, `fantasy_leagues/${activeLeagueId}/teams`), 
-          where('ownerId', '==', currentUser.uid)
-        );
-        const snap = await withRetry(() => getDocs(q), { label: 'Team' });
-        if (!snap.empty) {
-          setMyTeam({ id: snap.docs[0].id, ...snap.docs[0].data() });
-        } else {
-          setMyTeam(null);
-        }
-      } catch (err) {
-        console.error("Error fetching user roster:", err);
-        setTeamErrorFor(activeLeagueId);
-      } finally {
-        setLoading(false);
+    if (!activeLeagueId || !uid) return undefined;
+    const key = `${activeLeagueId}|${uid}`;
+    return onSnapshot(
+      query(collection(db, `fantasy_leagues/${activeLeagueId}/teams`), where('ownerId', '==', uid)),
+      (snap) => setTeamSnap({ key, team: snap.empty ? null : { id: snap.docs[0].id, ...snap.docs[0].data() }, error: false }),
+      (err) => {
+        console.error("Error listening to the team:", err);
+        setTeamSnap({ key, team: null, error: true });
       }
-    }
-    fetchUserRoster();
-  }, [activeLeagueId, currentUser]);
+    );
+  }, [activeLeagueId, uid]);
 
   // The season's week map and PWHL teams: once per season, not on every day change.
   useEffect(() => {
@@ -266,8 +262,21 @@ export default function Roster({ activeLeagueId }) {
   const weekDates = weekInfo.days;
   const scheduleMissing = weekInfo.missing;
 
+  // The listeners deliver a new league / team object on every write (and first from the cache, then from the
+  // server). The day load must re-run only when what it reads changes, so it keys on these strings and reads the
+  // latest objects from refs (updated in an effect, never during render).
+  const leagueDayKey = leagueData ? `${leagueData.season_id ?? ''}|${JSON.stringify(leagueData.rosterSettings || {})}` : '';
+  const teamDayKey = myTeam
+    ? [myTeam.id, teamPlayerIds(myTeam).join(','), (myTeam.activePlayers || []).join(','), (myTeam.benchPlayers || []).join(',')].join('|')
+    : '';
+  const latestRef = useRef({ league: null, team: null });
+  useEffect(() => {
+    latestRef.current = { league: leagueData, team: myTeam };
+  }, [leagueData, myTeam]);
+
   // The day's load: this team's player documents (cached across days), the day's games, then the lineup.
   useEffect(() => {
+    const { league: leagueData, team: myTeam } = latestRef.current;
     if (!activeLeagueId || !leagueData || !myTeam || !seasonId || !selectedDateStr) return;
 
     let cancelled = false;
@@ -330,15 +339,21 @@ export default function Roster({ activeLeagueId }) {
 
     loadDay();
     return () => { cancelled = true; };
-  // myTeam rather than myTeam?.id: the effect reads the team's players. It is set by the team-loading effect
-  // above (and the team edit sheet), never here, so tracking its identity cannot loop.
-  }, [activeLeagueId, leagueData, myTeam, seasonId, selectedDateStr, lineupReload]);
+  // leagueDayKey / teamDayKey stand for the league and team objects (read from latestRef above).
+  }, [activeLeagueId, leagueDayKey, teamDayKey, seasonId, selectedDateStr, lineupReload]);
 
   const simDate = getSimulatedDate();
   const simDateStr = getLocalDateStr(simDate);
   const lineupKey = `${activeLeagueId}|${myTeam?.id || ''}|${selectedDateStr}`;
   const dayData = rosterData?.lineupKey === lineupKey ? rosterData : null;
   const pwhlGamesToday = dayData?.games || [];
+
+  // Timing: Roster opened → first rows on screen (services/perf.js). Recorded once per opening.
+  const [readyTrace] = useState(() => timeTrace('roster_ready'));
+  const hasDayData = !!dayData;
+  useEffect(() => {
+    if (hasDayData) readyTrace.stop({ league_id: activeLeagueId });
+  }, [hasDayData, readyTrace, activeLeagueId]);
 
   // Points and stat lines of the viewed day, live from its document. A day after "today" shows none: in a
   // simulation the document of a later day already exists, and showing it would tell the future.
@@ -396,12 +411,12 @@ export default function Roster({ activeLeagueId }) {
     );
   }
 
-  if (leagueErrorFor === activeLeagueId && !leagueData) {
+  if (leagueFailed && !leagueData) {
     return <ErrorState title="Couldn't load league" />;
   }
 
   if (!myTeam) {
-    if (teamErrorFor === activeLeagueId) {
+    if (teamFailed) {
       return <ErrorState title="Couldn't load team" />;
     }
     return (
@@ -445,20 +460,19 @@ export default function Roster({ activeLeagueId }) {
     return false;
   };
 
-  // Saves a lineup. The screen changes at once (optimistic) and goes back if the save fails (Phase 1 speed plan).
-  // The players' positions come from this screen, so the save does not read them again.
-  const lineupPositionOf = (id) => {
-    const p = playersMap[id];
-    return p ? { pos: p.pos, teamId: p.teamId, name: p.name } : null;
-  };
+  // Saves a lineup on the server (saveLineup callable). The screen changes at once (optimistic) and goes back
+  // if the save fails.
   const saveLineup = async (newActiveLineup, newBench, failMessage) => {
     const previous = dailyLineup;
     setDailyLineup({ activeLineup: newActiveLineup, bench: newBench });
     setIsUpdating(true);
+    const saveTrace = timeTrace('lineup_save');
     try {
-      await saveDailyLineup(activeLeagueId, myTeam.id, selectedDateStr, newActiveLineup, newBench, { positionOf: lineupPositionOf });
+      await saveDailyLineup(activeLeagueId, myTeam.id, selectedDateStr, newActiveLineup, newBench);
+      saveTrace.stop({ result: 'saved' });
       return true;
     } catch (err) {
+      saveTrace.stop({ result: 'failed' });
       console.error(failMessage, err);
       setDailyLineup(previous);
       toast(userErrorMessage(err, 'Lineup not saved. Try again.'), { tone: 'error' });
@@ -899,7 +913,7 @@ export default function Roster({ activeLeagueId }) {
           leagueId={activeLeagueId}
           team={myTeam}
           onClose={() => setEditingTeam(false)}
-          onSaved={(changes) => setMyTeam(prev => (prev ? { ...prev, ...changes } : prev))}
+          onSaved={(changes) => setTeamSnap(prev => (prev.team ? { ...prev, team: { ...prev.team, ...changes } } : prev))}
         />
       )}
 

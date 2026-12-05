@@ -4,6 +4,7 @@ import { db } from '../firebase';
 import { collection, getDocs, query, where } from 'firebase/firestore';
 import { resolveUniverseSeason } from '../services/pwhlService';
 import { withRetry } from '../services/retry';
+import { loadSeasonBundle } from '../services/seasonBundle';
 
 // A full season is several hundred documents; on a slow phone link one try can take long. Wait longer than for
 // small reads before a retry, so a slow download is not cut off and started again.
@@ -91,32 +92,44 @@ export function DataProvider({ children }) {
     setLoadingStates(prev => ({ ...prev, [sId]: true }));
 
     try {
-      // 1. Fetch target players first to check if they are empty
-      const playersQuery = query(collection(db, 'pwhl_players'), where('season_id', 'in', [sId, Number(sId)]));
-      const playersSnap = await withRetry(() => getDocs(playersQuery), { label: `Season ${sId} players`, timeoutMs: SEASON_READ_TIMEOUT_MS });
-      
-      let rawPlayers = playersSnap.docs.map(d => d.data());
+      // Season data: the CDN season file first (services/seasonBundle.js, Phase 2 speed plan), else direct reads.
+      let rawPlayers, resolvedSeasonId, fallbackActive, teamsSnap, projectionsSnap, gamesSnap;
+      try {
+        const file = await loadSeasonBundle(sId);
+        rawPlayers = file.players.docs.map(d => d.data());
+        resolvedSeasonId = file.resolvedSeasonId;
+        fallbackActive = file.isFallback;
+        teamsSnap = file.teams;
+        projectionsSnap = file.projections;
+        gamesSnap = file.games;
+      } catch (bundleErr) {
+        console.warn(`Season file ${sId} not used; reading Firestore directly.`, bundleErr);
+        // 1. Fetch target players first to check if they are empty
+        const playersQuery = query(collection(db, 'pwhl_players'), where('season_id', 'in', [sId, Number(sId)]));
+        const playersSnap = await withRetry(() => getDocs(playersQuery), { label: `Season ${sId} players`, timeoutMs: SEASON_READ_TIMEOUT_MS });
+        rawPlayers = playersSnap.docs.map(d => d.data());
 
-      // Fallback resolution if upcoming season has no players yet (one rule: pwhlService.resolveUniverseSeason)
-      const universe = resolveUniverseSeason(sId, seasons, rawPlayers.length > 0);
-      const resolvedSeasonId = universe.seasonId;
-      const fallbackActive = universe.isFallback;
-      if (fallbackActive) {
-        console.log(`[DataContext Universe Resolver] Season ${sId} has no players. Falling back to Season ${resolvedSeasonId}`);
-        const prevPlayersQuery = query(collection(db, 'pwhl_players'), where('season_id', 'in', [resolvedSeasonId, Number(resolvedSeasonId)]));
-        const prevPlayersSnap = await withRetry(() => getDocs(prevPlayersQuery), { label: `Season ${resolvedSeasonId} players`, timeoutMs: SEASON_READ_TIMEOUT_MS });
-        rawPlayers = prevPlayersSnap.docs.map(d => d.data());
+        // Fallback resolution if upcoming season has no players yet (one rule: pwhlService.resolveUniverseSeason)
+        const universe = resolveUniverseSeason(sId, seasons, rawPlayers.length > 0);
+        resolvedSeasonId = universe.seasonId;
+        fallbackActive = universe.isFallback;
+        if (fallbackActive) {
+          console.log(`[DataContext Universe Resolver] Season ${sId} has no players. Falling back to Season ${resolvedSeasonId}`);
+          const prevPlayersQuery = query(collection(db, 'pwhl_players'), where('season_id', 'in', [resolvedSeasonId, Number(resolvedSeasonId)]));
+          const prevPlayersSnap = await withRetry(() => getDocs(prevPlayersQuery), { label: `Season ${resolvedSeasonId} players`, timeoutMs: SEASON_READ_TIMEOUT_MS });
+          rawPlayers = prevPlayersSnap.docs.map(d => d.data());
+        }
+
+        // Fetch remaining season details (teams, projections, games) in parallel
+        [teamsSnap, projectionsSnap, gamesSnap] = await Promise.all([
+          withRetry(() => getDocs(query(collection(db, 'pwhl_teams'), where('season_id', 'in', [resolvedSeasonId, Number(resolvedSeasonId)]))), { label: 'Teams', timeoutMs: SEASON_READ_TIMEOUT_MS }),
+          getDocs(collection(db, `pwhl_projections/${sId}/player_projections`)).catch(err => {
+            console.warn(`No projections found for season ${sId}:`, err);
+            return { docs: [] };
+          }),
+          withRetry(() => getDocs(query(collection(db, 'pwhl_games'), where('season_id', 'in', [resolvedSeasonId, Number(resolvedSeasonId)]))), { label: 'Games', timeoutMs: SEASON_READ_TIMEOUT_MS })
+        ]);
       }
-
-      // Fetch remaining season details (teams, projections, games) in parallel
-      const [teamsSnap, projectionsSnap, gamesSnap] = await Promise.all([
-        withRetry(() => getDocs(query(collection(db, 'pwhl_teams'), where('season_id', 'in', [resolvedSeasonId, Number(resolvedSeasonId)]))), { label: 'Teams', timeoutMs: SEASON_READ_TIMEOUT_MS }),
-        getDocs(collection(db, `pwhl_projections/${sId}/player_projections`)).catch(err => {
-          console.warn(`No projections found for season ${sId}:`, err);
-          return { docs: [] };
-        }),
-        withRetry(() => getDocs(query(collection(db, 'pwhl_games'), where('season_id', 'in', [resolvedSeasonId, Number(resolvedSeasonId)]))), { label: 'Games', timeoutMs: SEASON_READ_TIMEOUT_MS })
-      ]);
 
       // Map teams
       const teamsMap = {};

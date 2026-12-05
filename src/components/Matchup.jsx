@@ -330,8 +330,10 @@ export default function Matchup({ activeLeagueId, setCurrentTab }) {
     return teams.find(t => t.id === id) || null;
   }, [completedMatchup, myTeam, teams]);
 
-  const myScoreCalc = isHome ? homeScoreCalc : awayScoreCalc;
-  const oppScoreCalc = isHome ? awayScoreCalc : homeScoreCalc;
+  // In this screen "home" is the signed-in manager's team and "away" the opponent (the lineups are read that way),
+  // whatever the matchup doc's home/away. Before 2026-12-04 this swapped them again for an away team.
+  const myScoreCalc = homeScoreCalc;
+  const oppScoreCalc = awayScoreCalc;
 
 
 

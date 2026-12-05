@@ -60,7 +60,10 @@ function maxRosterSize(rosterSettings) {
  */
 async function leagueNow(db, league) {
   if (league.isSimulation === true && league.simulatedDate) {
-    const d = new Date(league.simulatedDate);
+    // A bare date is 08:00 Pacific, as in the browser (TimeTravelContext). Before 2026-12-04 it was read as
+    // midnight UTC, which is 4 pm the day before in Pacific time.
+    const raw = String(league.simulatedDate);
+    const d = new Date(/^\d{4}-\d{2}-\d{2}$/.test(raw) ? `${raw}T08:00:00-08:00` : raw);
     if (!isNaN(d.getTime())) return d;
   }
   const sim = await db.collection("admin_settings").doc("simulation_state").get();

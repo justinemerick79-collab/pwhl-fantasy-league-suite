@@ -173,32 +173,6 @@ service cloud.firestore {
     function canManageLeague(leagueId) {
       return isAuthenticated() && (isLeagueCommissioner(leagueId) || isAdmin());
     }
-    // Every player in a saved daily lineup (active slots and bench) must be on the
-    // team's roster. Empty slots may be '' or null.
-    function lineupPlayersOwned(leagueId, teamId) {
-      let owned = get(/databases/$(database)/documents/fantasy_leagues/$(leagueId)/teams/$(teamId)).data.get('players', []).toSet();
-      let empty = ['', null].toSet();
-      let d = request.resource.data;
-      return owned.hasAll(d.get('activeLineup', {}).values().toSet().difference(empty))
-        && owned.hasAll(d.get('bench', []).toSet().difference(empty));
-    }
-    // The first day a lineup may still be saved (Phase 1 speed plan, 2026-12-04). Same order as the app's clock:
-    // the league's own simulation date, else the global simulation date while test mode is ON, else today in
-    // Pacific time (UTC-8 all year: during summer time that keeps yesterday open one extra hour, never shuts
-    // today early). Before, the rule compared with the global simulation date whenever that document existed,
-    // even with test mode off — so a stale future date there refused every real save, and a stale past date
-    // let past days be edited.
-    function lineupDateOpen(leagueId, date) {
-      let league = get(/databases/$(database)/documents/fantasy_leagues/$(leagueId)).data;
-      let simPath = /databases/$(database)/documents/admin_settings/simulation_state;
-      let sim = exists(simPath) ? get(simPath).data : {};
-      let pt = request.time - duration.value(8, 'h');
-      return (league.get('isSimulation', false) == true && league.get('simulatedDate', null) is string)
-        ? date >= league.simulatedDate[0:10]
-        : ((sim.get('testModeActive', false) == true && sim.get('current_simulated_date', null) is string)
-          ? date >= sim.current_simulated_date[0:10]
-          : timestamp.date(int(date[0:4]), int(date[5:7]), int(date[8:10])) >= timestamp.date(pt.year(), pt.month(), pt.day()));
-    }
     function changedKeys() {
       return request.resource.data.diff(resource.data).affectedKeys();
     }
@@ -255,18 +229,10 @@ service cloud.firestore {
 
         match /daily_lineups/{date} {
           allow read: if canReadLeague(leagueId);
-          // The document id is a date ("YYYY-MM-DD"), while current_simulated_date
-          // may carry a time ("YYYY-MM-DDTHH:mm:ss-ZZ:ZZ") — getSimulatedDate() in
-          // TimeTravelContext explicitly accepts both. A plain string compare makes
-          // the shorter date-only id sort BEFORE the same date with a time suffix,
-          // so a timestamped clock silently blocked every lineup save for the
-          // current day. Compare the date portion only.
-          allow delete: if false;
-          allow create, update: if isAuthenticated()
-            && get(/databases/$(database)/documents/fantasy_leagues/$(leagueId)/teams/$(teamId)).data.ownerId == request.auth.uid
-            && lineupPlayersOwned(leagueId, teamId)
-            && date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
-            && lineupDateOpen(leagueId, date);
+          // Server only (since 2026-12-04): the saveLineup callable (functions/lineups.js) checks the day, team
+          // ownership, slot positions, starter limits and started games. A rule could check only ownership and
+          // the date — it cannot read each player's position.
+          allow write: if false;
         }
       }
 
