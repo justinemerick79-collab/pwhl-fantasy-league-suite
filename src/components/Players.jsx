@@ -55,16 +55,17 @@ function ScreenTitle() {
 
 export default function Players({ activeLeagueId, onProposeTrade }) {
   const { currentUser } = useAuth();
-  const { simulationState, leagueSimState, getSimulatedDate, activeSeasonId } = useTimeTravel();
+  const { simulationState, leagueSimState, getSimulatedDate, activeSeasonId, activeSeasonReady } = useTimeTravel();
   const { seasons, seasonsLoading, seasonCache, loadingStates, loadSeasonData } = useData();
   const toast = useToast();
   const seasonId = activeSeasonId ? String(activeSeasonId) : '5';
 
+  // Not before the real active season is known: the '5' placeholder would download a whole wrong season.
   useEffect(() => {
-    if (seasonId && !seasonsLoading) {
+    if (seasonId && !seasonsLoading && activeSeasonReady) {
       loadSeasonData(seasonId);
     }
-  }, [seasonId, seasonsLoading, loadSeasonData]);
+  }, [seasonId, seasonsLoading, activeSeasonReady, loadSeasonData]);
 
   const activeSeasonData = seasonCache[seasonId] || {
     playersList: [],
@@ -84,7 +85,9 @@ export default function Players({ activeLeagueId, onProposeTrade }) {
     isFallbackUniverse
   } = activeSeasonData;
 
-  const seasonDataLoading = loadingStates[seasonId] === true;
+  // Loading also while the season was never asked for (waiting for the real season id): otherwise the screen
+  // shows "no players" for a moment before the download starts. A failed load ends it (state false).
+  const seasonDataLoading = loadingStates[seasonId] === true || (!seasonCache[seasonId] && loadingStates[seasonId] === undefined);
 
   // pwhl_projections/{season}/player_projections, by bare player id ({ projected_season_stats, overallRank, … }).
   // Player docs carry no projections of their own.

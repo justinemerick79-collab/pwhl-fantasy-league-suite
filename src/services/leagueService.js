@@ -9,8 +9,11 @@ import {
   getDocs,
   Timestamp,
   getDoc,
-  setDoc,
-  updateDoc
+  updateDoc,
+  query,
+  where,
+  orderBy,
+  limit
 } from 'firebase/firestore';
 import { normalizePosition } from './pwhlService';
 
@@ -490,361 +493,242 @@ export function getPSTDateStr(date) {
   }
 }
 
+
+// ── Daily lineups (Phase 1 speed plan, 2026-12-04) ─────────────────────────────────────────────────────────────────
+// Before: a save downloaded every pwhl_games document of every season, then read ~17 documents one transaction get at
+// a time; a read showed the draft-time default on a day with no saved lineup, while scoring uses the LAST SAVED lineup
+// (functions/dailyGameStats.js#getTeamActiveLineup, src/services/matchupScore.js). So a move seemed to vanish the next
+// day, and a lineup that still held a dropped player could not be saved at all. Now reads run in parallel, a save
+// reads only the day's games, and the lineup shown is the one that scores: the day's, else the last saved, else the
+// default — cleaned against the team's current players.
+
+function teamPlayerIds(teamData) {
+  return (teamData?.players || []).map(p => String(typeof p === 'object' && p !== null ? (p.id || p.player_id || p) : p));
+}
+
+// Position from the built-in scouting pool's id ranges (8–11 D, 12–14 G); only when a player has no doc.
+function legacyPositionFromId(pId) {
+  const numId = parseInt(String(pId).replace(/^\D+/g, ''), 10);
+  if (!isNaN(numId)) {
+    if (numId >= 12 && numId <= 14) return 'G';
+    if (numId >= 8 && numId <= 11) return 'D';
+  }
+  return 'F';
+}
+
 /**
- * Atomic transaction to save daily lineup for a team.
- * Enforces roster rules and time-based slot locking.
+ * Positions ('F' | 'D' | 'G') and PWHL team ids of the given players, read in parallel from the league season's
+ * `pwhl_players/<season>_<player>` docs. `positionOf(id)` (optional, e.g. from the screen's player list) skips the
+ * read for a player it knows; it must return a position or a falsy value.
  */
-export async function saveDailyLineup(leagueId, teamId, dateStr, activeLineup, bench) {
-  const leagueRef = doc(db, "fantasy_leagues", leagueId);
+async function readLineupPlayers(seasonId, ids, positionOf) {
+  const info = {};
+  await Promise.all(ids.map(async (pId) => {
+    const known = positionOf ? positionOf(pId) : null;
+    if (known && known.pos) { info[pId] = { pos: known.pos, teamId: known.teamId || '', name: known.name || pId }; return; }
+    try {
+      const snap = await getDoc(doc(db, 'pwhl_players', `${seasonId}_${pId}`));
+      if (snap.exists()) {
+        const d = snap.data();
+        info[pId] = {
+          pos: normalizePosition(d.position),
+          teamId: String(d.current_team_id || d.team_id || ''),
+          name: d.name || `${d.first_name || ''} ${d.last_name || ''}`.trim() || pId,
+        };
+        return;
+      }
+    } catch (err) {
+      console.warn(`[lineup] Could not read player ${pId}; using the id range.`, err);
+    }
+    info[pId] = { pos: legacyPositionFromId(pId), teamId: '', name: pId };
+  }));
+  return info;
+}
+
+function rosterLimits(leagueData) {
+  const rs = leagueData?.rosterSettings || {};
+  return { F: rs.forwards?.starters ?? 6, D: rs.defense?.starters ?? 4, G: rs.goalies?.starters ?? 1 };
+}
+
+/**
+ * The lineup that applies to a day, as scoring sees it: the day's saved lineup, else the last one saved before it,
+ * else the default from the team's `activePlayers`. Then cleaned: players no longer on the team leave it, a starter
+ * in a slot of another position goes to the bench, and every team player not placed goes to the bench.
+ * Nothing is written. `source` says which lineup it came from: 'day' | 'previous' | 'default'.
+ */
+function resolveLineup({ dayData, prevData, teamData, leagueData, info }) {
+  const owned = teamPlayerIds(teamData);
+  const ownedSet = new Set(owned);
+  const limits = rosterLimits(leagueData);
+  const posOf = (id) => info[String(id)]?.pos || 'F';
+
+  let rawActive = {};
+  let rawBench = [];
+  let source = 'default';
+  const base = dayData || prevData;
+  if (base) {
+    source = dayData ? 'day' : 'previous';
+    rawActive = base.activeLineup || {};
+    rawBench = base.bench || [];
+  } else {
+    const counts = { F: 0, D: 0, G: 0 };
+    (teamData?.activePlayers || []).map(String).forEach(pId => {
+      const pos = posOf(pId);
+      if (counts[pos] < limits[pos]) { counts[pos]++; rawActive[`${pos}${counts[pos]}`] = pId; }
+      else rawBench.push(pId);
+    });
+    rawBench.push(...(teamData?.benchPlayers || []).map(String));
+  }
+
+  const activeLineup = {};
+  const placed = new Set();
+  Object.entries(rawActive).forEach(([slot, id]) => {
+    if (!id) return;
+    const pId = String(id);
+    if (!ownedSet.has(pId) || placed.has(pId)) return;
+    if (posOf(pId) !== slot.charAt(0)) return; // goes to the bench below
+    activeLineup[slot] = pId;
+    placed.add(pId);
+  });
+  const bench = [];
+  [...rawBench.map(String), ...Object.values(rawActive).filter(Boolean).map(String), ...owned].forEach(pId => {
+    if (ownedSet.has(pId) && !placed.has(pId)) { bench.push(pId); placed.add(pId); }
+  });
+  return { activeLineup, bench, source };
+}
+
+async function readLineupSources(leagueId, teamId, dateStr) {
+  const lineups = collection(db, `fantasy_leagues/${leagueId}/teams/${teamId}/daily_lineups`);
+  // Both at once (one round trip): the day's doc and the last saved one before it. Same query as the server's.
+  const [daySnap, prevSnap] = await Promise.all([
+    getDoc(doc(lineups, dateStr)),
+    getDocs(query(lineups, where('date', '<', dateStr), orderBy('date', 'desc'), limit(1))),
+  ]);
+  return {
+    dayData: daySnap.exists() ? daySnap.data() : null,
+    prevData: prevSnap.empty ? null : prevSnap.docs[0].data(),
+  };
+}
+
+/**
+ * The team's lineup for a day (see resolveLineup). Pass `team` / `league` (doc data, with the team's id outside)
+ * and `positionOf(id) → { pos, teamId?, name? }` when the screen has them, to skip those reads.
+ */
+export async function getDailyLineup(leagueId, teamId, dateStr, { team = null, league = null, positionOf = null } = {}) {
+  const [teamData, leagueData, sources] = await Promise.all([
+    team || getDoc(doc(db, `fantasy_leagues/${leagueId}/teams`, teamId)).then(s => {
+      if (!s.exists()) throw new Error('Team not found.');
+      return s.data();
+    }),
+    league || getDoc(doc(db, 'fantasy_leagues', leagueId)).then(s => (s.exists() ? s.data() : {})),
+    readLineupSources(leagueId, teamId, dateStr),
+  ]);
+  const seasonId = leagueData?.season_id || '1';
+  const info = await readLineupPlayers(String(seasonId), teamPlayerIds(teamData), positionOf);
+  const { activeLineup, bench, source } = resolveLineup({ ...sources, teamData, leagueData, info });
+  return { date: dateStr, activeLineup, bench, source };
+}
+
+/** "Now" for lineup rules: the league's simulation date, else the global one (test mode on), else the clock. */
+function lineupNow(leagueData, simData) {
+  const fromString = (s) => (String(s).includes('T') ? new Date(s) : new Date(`${s}T08:00:00-08:00`));
+  if (leagueData?.isSimulation === true && typeof leagueData.simulatedDate === 'string' && leagueData.simulatedDate) {
+    return { dateStr: leagueData.simulatedDate.slice(0, 10), at: fromString(leagueData.simulatedDate) };
+  }
+  if (simData?.testModeActive === true && typeof simData.current_simulated_date === 'string' && simData.current_simulated_date) {
+    return { dateStr: simData.current_simulated_date.slice(0, 10), at: fromString(simData.current_simulated_date) };
+  }
+  const at = new Date();
+  return { dateStr: getLocalDateStr(at), at };
+}
+
+/**
+ * Saves a team's lineup for a day. Checks: not a past day, every player on the team, each starter in a slot of her
+ * position, starter limits, and on today no moved player whose game has started.
+ * `positionOf(id)` (optional): see getDailyLineup.
+ */
+export async function saveDailyLineup(leagueId, teamId, dateStr, activeLineup, bench, { positionOf = null } = {}) {
+  const leagueRef = doc(db, 'fantasy_leagues', leagueId);
   const teamRef = doc(db, `fantasy_leagues/${leagueId}/teams`, teamId);
   const dailyLineupRef = doc(db, `fantasy_leagues/${leagueId}/teams/${teamId}/daily_lineups`, dateStr);
 
-  const simSnap = await getDoc(doc(db, "admin_settings", "simulation_state"));
-  let simDateStr = "";
-  let simDateObj = new Date();
-  if (simSnap.exists()) {
-    const simData = simSnap.data();
-    if (simData.testModeActive === true && simData.current_simulated_date) {
-      simDateStr = simData.current_simulated_date.split('T')[0];
-      simDateObj = simData.current_simulated_date.includes('T')
-        ? new Date(simData.current_simulated_date)
-        : new Date(`${simData.current_simulated_date}T08:00:00-08:00`);
+  // One round trip for everything outside the transaction. Games: only this day's (date_played may carry a time).
+  const [simSnap, leagueSnap, teamSnap, gamesSnap, sources] = await Promise.all([
+    getDoc(doc(db, 'admin_settings', 'simulation_state')),
+    getDoc(leagueRef),
+    getDoc(teamRef),
+    getDocs(query(collection(db, 'pwhl_games'),
+      where('date_played', '>=', dateStr), where('date_played', '<=', `${dateStr}`), limit(50))),
+    readLineupSources(leagueId, teamId, dateStr),
+  ]);
+  if (!leagueSnap.exists() || !teamSnap.exists()) throw new Error('League or team not found.');
+  const leagueData = leagueSnap.data();
+
+  const now = lineupNow(leagueData, simSnap.exists() ? simSnap.data() : null);
+  if (dateStr < now.dateStr) {
+    throw new Error('Cannot modify a roster lineup for a past date.');
+  }
+  const dailyGames = gamesSnap.docs.map(d => d.data());
+
+  const newActiveIds = Object.values(activeLineup).filter(Boolean).map(String);
+  const newBenchIds = bench.filter(Boolean).map(String);
+  const info = await readLineupPlayers(String(leagueData.season_id || '1'),
+    [...new Set([...teamPlayerIds(teamSnap.data()), ...newActiveIds, ...newBenchIds])], positionOf);
+
+  // Starter slots: right position, within limits.
+  const limits = rosterLimits(leagueData);
+  const counts = { F: 0, D: 0, G: 0 };
+  for (const [slot, pId] of Object.entries(activeLineup)) {
+    if (!pId) continue;
+    const slotPos = slot.charAt(0);
+    const p = info[String(pId)];
+    if (p && p.pos !== slotPos) {
+      throw new Error(`Cannot place ${p.name} in slot ${slot}: only ${slotPos === 'F' ? 'forwards' : slotPos === 'D' ? 'defenders' : 'goalies'} fit.`);
     }
+    if (slotPos in counts) counts[slotPos]++;
   }
-  if (!simDateStr) {
-    simDateStr = getLocalDateStr(new Date());
-    simDateObj = new Date();
-  }
+  if (counts.F > limits.F) throw new Error(`Forwards limit exceeded. Max active forwards: ${limits.F}.`);
+  if (counts.D > limits.D) throw new Error(`Defensemen limit exceeded. Max active defensemen: ${limits.D}.`);
+  if (counts.G > limits.G) throw new Error(`Goalies limit exceeded. Max active goalies: ${limits.G}.`);
 
-  // Reject if dateStr is in the past
-  if (dateStr < simDateStr) {
-    throw new Error("Cannot modify a roster lineup for a past date.");
-  }
-
-  // Fetch games for dateStr outside the transaction
-  const gamesSnap = await getDocs(collection(db, "pwhl_games"));
-  const dailyGames = gamesSnap.docs.map(d => d.data()).filter(g => {
-    const gDateStr = g.date_played || g.date;
-    if (!gDateStr) return false;
-    return (gDateStr || '').split('T')[0].split(' ')[0] === dateStr;
-  });
-
+  // Two transaction reads only: the team (who owns which players, now) and the day's lineup.
   await runTransaction(db, async (transaction) => {
-    const leagueSnap = await transaction.get(leagueRef);
-    const teamSnap = await transaction.get(teamRef);
-
-    if (!leagueSnap.exists() || !teamSnap.exists()) {
-      throw new Error("League or team not found.");
-    }
-
-    const teamData = teamSnap.data();
-    const ownedPlayers = (teamData.players || []).map(p => String(typeof p === 'object' && p !== null ? (p.id || p.player_id || p) : p));
-
-    // Validate that all players in activeLineup and bench are owned by this team
-    const newActiveIds = Object.values(activeLineup).filter(Boolean).map(String);
-    const newBenchIds = bench.filter(Boolean).map(String);
-
+    const [teamNow, dayNow] = await Promise.all([transaction.get(teamRef), transaction.get(dailyLineupRef)]);
+    if (!teamNow.exists()) throw new Error('League or team not found.');
+    const teamData = teamNow.data();
+    const owned = teamPlayerIds(teamData);
     for (const pId of [...newActiveIds, ...newBenchIds]) {
-      if (!ownedPlayers.includes(pId)) {
-        throw new Error(`Player ${pId} is not on your master franchise roster.`);
-      }
+      if (!owned.includes(pId)) throw new Error(`Player ${pId} is not on your master franchise roster.`);
     }
 
-    const seasonId = leagueSnap.data().season_id || "1";
-    // Load all owned player documents to check positions & team IDs
-    const playerSnaps = await Promise.all(
-      ownedPlayers.map(pId => transaction.get(doc(db, "pwhl_players", `${seasonId}_${pId}`)))
-    );
-
-    const playersInfo = {};
-    ownedPlayers.forEach((pId, idx) => {
-      const pSnap = playerSnaps[idx];
-      let pos = 'F';
-      let teamId = '';
-      let name = pId;
-      if (pSnap && pSnap.exists()) {
-        const pData = pSnap.data();
-        pos = normalizePosition(pData.position);
-        teamId = String(pData.current_team_id || pData.team_id || '');
-        name = pData.name || `${pData.first_name || ''} ${pData.last_name || ''}`.trim() || pId;
-      } else {
-        const numId = parseInt(String(pId).replace(/^\D+/g, ''), 10);
-        if (!isNaN(numId)) {
-          if (numId >= 12 && numId <= 14) pos = "G";
-          else if (numId >= 8 && numId <= 11) pos = "D";
-        }
-      }
-      playersInfo[String(pId)] = { pos, teamId, name };
-    });
-
-    // Validate active lineup limits
-    const rosterSettings = leagueSnap.data().rosterSettings || { bench: 4, forwards: { starters: 6 }, defense: { starters: 4 }, goalies: { starters: 1 } };
-    const fLimit = rosterSettings.forwards?.starters ?? 6;
-    const dLimit = rosterSettings.defense?.starters ?? 4;
-    const gLimit = rosterSettings.goalies?.starters ?? 1;
-
-    let fCount = 0, dCount = 0, gCount = 0;
-    for (const [slot, pId] of Object.entries(activeLineup)) {
-      if (!pId) continue;
-      const info = playersInfo[String(pId)];
-      if (!info) continue;
-      if (slot.startsWith('F')) fCount++;
-      else if (slot.startsWith('D')) dCount++;
-      else if (slot.startsWith('G')) gCount++;
-
-      // Verify player fits the slot position
-      if (slot.startsWith('F') && info.pos !== 'F') throw new Error(`Cannot place non-Forward ${info.name} in slot ${slot}.`);
-      if (slot.startsWith('D') && info.pos !== 'D') throw new Error(`Cannot place non-Defenseman ${info.name} in slot ${slot}.`);
-      if (slot.startsWith('G') && info.pos !== 'G') throw new Error(`Cannot place non-Goalie ${info.name} in slot ${slot}.`);
-    }
-
-    if (fCount > fLimit) throw new Error(`Forwards limit exceeded. Max active forwards: ${fLimit}.`);
-    if (dCount > dLimit) throw new Error(`Defensemen limit exceeded. Max active defensemen: ${dLimit}.`);
-    if (gCount > gLimit) throw new Error(`Goalies limit exceeded. Max active goalies: ${gLimit}.`);
-
-    // Fetch existing lineup
-    const dailyLineupSnap = await transaction.get(dailyLineupRef);
-    let existingActive = {};
-    let existingBench = [];
-
-    if (dailyLineupSnap.exists()) {
-      const dData = dailyLineupSnap.data();
-      existingActive = dData.activeLineup || {};
-      existingBench = dData.bench || [];
-    } else {
-      // Fallback: build default lineup
-      let fc = 0, dc = 0, gc = 0;
-      const activeIds = (teamData.activePlayers || []).map(String);
-      const benchIds = (teamData.benchPlayers || []).map(String);
-
-      activeIds.forEach(pId => {
-        const info = playersInfo[String(pId)];
-        if (!info) return;
-        if (info.pos === 'F' && fc < fLimit) { fc++; existingActive[`F${fc}`] = pId; }
-        else if (info.pos === 'D' && dc < dLimit) { dc++; existingActive[`D${dc}`] = pId; }
-        else if (info.pos === 'G' && gc < gLimit) { gc++; existingActive[`G${gc}`] = pId; }
-        else { existingBench.push(pId); }
+    // Lock check (today only): a player whose slot changes must not have a started game.
+    if (dateStr === now.dateStr) {
+      const existing = resolveLineup({
+        dayData: dayNow.exists() ? dayNow.data() : null,
+        prevData: sources.prevData,
+        teamData, leagueData, info,
       });
-      benchIds.forEach(pId => {
-        existingBench.push(pId);
-      });
-    }
-
-    // Detect moved players
-    const movedPlayerIds = new Set();
-    const allPlayerIds = new Set([...ownedPlayers]);
-
-    allPlayerIds.forEach(pId => {
-      let currentSlot = 'none';
-      if (existingBench.includes(pId)) {
-        currentSlot = 'bench';
-      } else {
-        const slotKey = Object.keys(existingActive).find(k => existingActive[k] === pId);
-        if (slotKey) currentSlot = slotKey;
-      }
-
-      let newSlot = 'none';
-      if (newBenchIds.includes(pId)) {
-        newSlot = 'bench';
-      } else {
-        const slotKey = Object.keys(activeLineup).find(k => activeLineup[k] === pId);
-        if (slotKey) newSlot = slotKey;
-      }
-
-      if (currentSlot !== newSlot) {
-        movedPlayerIds.add(pId);
-      }
-    });
-
-    // Enforce lock checking for current day writes
-    if (dateStr === simDateStr && movedPlayerIds.size > 0) {
-      for (const pId of movedPlayerIds) {
-        const info = playersInfo[pId];
-        if (!info) continue;
-
-        // Find game for player's team today
-        const playerGame = dailyGames.find(g => {
-          return String(g.home_team) === info.teamId || String(g.visiting_team) === info.teamId;
-        });
-
-        if (playerGame) {
-          const gameStart = parseDateSafe(playerGame.GameDateISO8601 || playerGame.date_time_played || playerGame.date_played || playerGame.date);
-          if (simDateObj >= gameStart) {
-            throw new Error(`Cannot swap ${info.name}. Their game has already started.`);
-          }
-        }
+      const slotOf = (lineup, benchIds, pId) => (benchIds.includes(pId) ? 'bench'
+        : (Object.keys(lineup).find(k => String(lineup[k]) === pId) || 'none'));
+      for (const pId of owned) {
+        if (slotOf(existing.activeLineup, existing.bench, pId) === slotOf(activeLineup, newBenchIds, pId)) continue;
+        const p = info[pId];
+        if (!p?.teamId) continue;
+        const game = dailyGames.find(g => String(g.home_team) === p.teamId || String(g.visiting_team) === p.teamId);
+        if (!game) continue;
+        const gameStart = parseDateSafe(game.GameDateISO8601 || game.date_time_played || game.date_played || game.date);
+        if (now.at >= gameStart) throw new Error(`Cannot swap ${p.name}. Their game has already started.`);
       }
     }
 
-    // If validation passes, write the lineup
     transaction.set(dailyLineupRef, {
       date: dateStr,
       activeLineup,
       bench: newBenchIds,
-      source: "user"
+      source: 'user',
     });
   });
   track('lineup_change', { league_id: leagueId, lineup_date: dateStr });
-}
-
-/**
- * Fetches a team's lineup for a given day, falling back to default if document not found.
- */
-export async function getDailyLineup(leagueId, teamId, dateStr) {
-  const teamRef = doc(db, `fantasy_leagues/${leagueId}/teams`, teamId);
-  const dailyLineupRef = doc(db, `fantasy_leagues/${leagueId}/teams/${teamId}/daily_lineups`, dateStr);
-
-  const teamSnap = await getDoc(teamRef);
-  if (!teamSnap.exists()) {
-    throw new Error("Team not found.");
-  }
-  const teamData = teamSnap.data();
-
-  const dailyLineupSnap = await getDoc(dailyLineupRef);
-  if (dailyLineupSnap.exists()) {
-    const data = dailyLineupSnap.data();
-    const activeLineup = data.activeLineup || {};
-    const bench = data.bench || [];
-
-    // Load league to get seasonId
-    const leagueRef = doc(db, "fantasy_leagues", leagueId);
-    let seasonId = "1";
-    try {
-      const leagueSnap = await getDoc(leagueRef);
-      if (leagueSnap.exists()) {
-        seasonId = leagueSnap.data().season_id || "1";
-      }
-    } catch (err) {
-      console.warn("[getDailyLineup] Failed to fetch league details, defaulting to season 1:", err);
-    }
-
-    // Fetch player positions in parallel with try-catch blocks to prevent permission denied crashes
-    const activeEntries = Object.entries(activeLineup).filter(([_, pId]) => !!pId);
-    const playerPositions = {};
-    
-    await Promise.all(
-      activeEntries.map(async ([_, pId]) => {
-        let pos = 'F';
-        try {
-          const pSnap = await getDoc(doc(db, "pwhl_players", `${seasonId}_${pId}`));
-          if (pSnap.exists()) {
-            pos = normalizePosition(pSnap.data().position);
-          } else {
-            const numId = parseInt(String(pId).replace(/^\D+/g, ''), 10);
-            if (!isNaN(numId)) {
-              if (numId >= 12 && numId <= 14) pos = "G";
-              else if (numId >= 8 && numId <= 11) pos = "D";
-            }
-          }
-        } catch (err) {
-          console.warn(`[getDailyLineup] Failed to fetch player ${pId} details, falling back:`, err);
-          const numId = parseInt(String(pId).replace(/^\D+/g, ''), 10);
-          if (!isNaN(numId)) {
-            if (numId >= 12 && numId <= 14) pos = "G";
-            else if (numId >= 8 && numId <= 11) pos = "D";
-          }
-        }
-        playerPositions[String(pId)] = pos;
-      })
-    );
-
-    let needsUpdate = false;
-    const cleanedActive = {};
-    const cleanedBench = [...bench];
-
-    for (const [slot, pId] of Object.entries(activeLineup)) {
-      if (!pId) continue;
-      const pos = playerPositions[String(pId)] || 'F';
-
-      const isEligible = (slot.startsWith('F') && pos === 'F') ||
-                         (slot.startsWith('D') && pos === 'D') ||
-                         (slot.startsWith('G') && pos === 'G');
-
-      if (isEligible) {
-        cleanedActive[slot] = pId;
-      } else {
-        needsUpdate = true;
-        if (!cleanedBench.includes(String(pId))) {
-          cleanedBench.push(String(pId));
-        }
-      }
-    }
-
-    if (needsUpdate) {
-      console.log(`[Roster Migration] Stale lineup detected for team ${teamId} on ${dateStr}. Moving ineligible players to bench.`);
-      try {
-        await setDoc(dailyLineupRef, {
-          activeLineup: cleanedActive,
-          bench: cleanedBench
-        }, { merge: true });
-      } catch (err) {
-        console.warn("Failed to auto-update daily lineup:", err);
-      }
-      return {
-        date: dateStr,
-        activeLineup: cleanedActive,
-        bench: cleanedBench
-      };
-    }
-
-    return {
-      date: dateStr,
-      activeLineup,
-      bench
-    };
-  }
-
-  // Fallback: build default lineup
-  const leagueRef = doc(db, "fantasy_leagues", leagueId);
-  const leagueSnap = await getDoc(leagueRef);
-  const rosterSettings = leagueSnap.exists() ? (leagueSnap.data().rosterSettings || {}) : {};
-  const fLimit = rosterSettings.forwards?.starters ?? 6;
-  const dLimit = rosterSettings.defense?.starters ?? 4;
-  const gLimit = rosterSettings.goalies?.starters ?? 1;
-
-  const activeIds = (teamData.activePlayers || []).map(String);
-  const benchIds = (teamData.benchPlayers || []).map(String);
-
-  const seasonId = leagueSnap.exists() ? (leagueSnap.data().season_id || "1") : "1";
-  // Fetch all owned player positions to build mapping
-  const ownedPlayers = (teamData.players || []).map(p => String(typeof p === 'object' && p !== null ? (p.id || p.player_id || p) : p));
-  const playersInfo = {};
-  for (const pId of ownedPlayers) {
-    const pSnap = await getDoc(doc(db, "pwhl_players", `${seasonId}_${pId}`));
-    let pos = 'F';
-    if (pSnap.exists()) {
-      pos = normalizePosition(pSnap.data().position);
-    } else {
-      const numId = parseInt(String(pId).replace(/^\D+/g, ''), 10);
-      if (!isNaN(numId)) {
-        if (numId >= 12 && numId <= 14) pos = "G";
-        else if (numId >= 8 && numId <= 11) pos = "D";
-      }
-    }
-    playersInfo[String(pId)] = pos;
-  }
-
-  const activeLineup = {};
-  const bench = [];
-  let fc = 0, dc = 0, gc = 0;
-
-  activeIds.forEach(pId => {
-    const pos = playersInfo[String(pId)] || 'F';
-    if (pos === 'F' && fc < fLimit) { fc++; activeLineup[`F${fc}`] = pId; }
-    else if (pos === 'D' && dc < dLimit) { dc++; activeLineup[`D${dc}`] = pId; }
-    else if (pos === 'G' && gc < gLimit) { gc++; activeLineup[`G${gc}`] = pId; }
-    else { bench.push(pId); }
-  });
-
-  benchIds.forEach(pId => {
-    bench.push(pId);
-  });
-
-  return {
-    date: dateStr,
-    activeLineup,
-    bench
-  };
 }
 
 /**

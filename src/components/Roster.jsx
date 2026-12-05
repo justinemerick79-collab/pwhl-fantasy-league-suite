@@ -1,12 +1,14 @@
 import { useState, useEffect, useRef, useMemo } from 'react';
 import { Lock, Pencil, Users } from 'lucide-react';
 import { db } from '../firebase.js';
-import { doc, getDoc, collection, query, where, getDocs } from 'firebase/firestore';
+import { doc, getDoc, collection, query, where, getDocs, orderBy, limit } from 'firebase/firestore';
 import { useAuth } from '../contexts/AuthContext';
 import { useTimeTravel } from '../contexts/TimeTravelContext';
 import { useData } from '../contexts/DataContext';
-import { normalizePosition } from '../services/pwhlService';
+import { normalizePosition, resolveUniverseSeason } from '../services/pwhlService';
 import { saveDailyLineup, getDailyLineup, getLocalDateStr, getPSTDateStr } from '../services/leagueService';
+import { dayPointsFromDoc } from '../services/dayPoints';
+import { withRetry } from '../services/retry';
 import PlayerCardModal from './PlayerCardModal';
 import { useLiveDay } from '../hooks/useLiveStats';
 import LiveBadge from './LiveBadge';
@@ -19,7 +21,7 @@ import { DayPicker } from './ui/DayPicker';
 import { TeamAvatar } from './ui/TeamAvatar';
 import EditTeamSheet from './roster/EditTeamSheet';
 import { StatusPill } from './ui/StatusPill';
-import { EmptyState, ErrorState, Skeleton, SkeletonRows, UpdatingIndicator } from './ui/States';
+import { EmptyState, ErrorState, Skeleton, SkeletonRows } from './ui/States';
 import LineupSlotRow from './roster/LineupSlotRow';
 import { SlotPill, BENCH_LABEL } from './roster/SlotPill';
 import MoveSheet from './roster/MoveSheet';
@@ -32,90 +34,72 @@ import { ownerFullName } from '../services/ownerName';
 const FINE_POINTER = typeof window !== 'undefined' && typeof window.matchMedia === 'function'
   && window.matchMedia('(pointer: fine)').matches;
 
+const NO_WEEKS = [];
+const NO_TEAMS = {};
+
+// Safe parser: avoids UTC midnight shift when parsing "YYYY-MM-DD" strings
+function parseDateStr(dateStr) {
+  if (!dateStr) return new Date();
+  if (dateStr.includes('T') || dateStr.includes(' ')) return new Date(dateStr);
+  const [y, m, d] = dateStr.split('-').map(Number);
+  return new Date(y, m - 1, d, 12, 0, 0);
+}
+
+// When a game starts; the same fields, in the same order, as the save's lock check (leagueService.saveDailyLineup).
+function gameStartOf(game) {
+  return parseDateStr(String(game.GameDateISO8601 || game.date_time_played || game.date_played || game.date || ''));
+}
+
+// This day's PWHL games only: `date_played` is "YYYY-MM-DD", sometimes with a time after it.
+function dayGamesQuery(dateStr) {
+  return query(collection(db, 'pwhl_games'),
+    where('date_played', '>=', dateStr), where('date_played', '<=', `${dateStr}`), limit(50));
+}
+
+function teamPlayerIds(team) {
+  return (team?.players || []).map(p => String(typeof p === 'object' && p !== null ? (p.id || p.player_id || p) : p));
+}
+
+// Roster reads only what it shows (Phase 1 speed plan, 2026-12-04): the league, the team, the season's week map and
+// PWHL teams, the documents of this team's players, the day's games and the day's lineup — about 25 documents. Before,
+// it waited for the whole season (every player, projection and game: about 1,000 documents) on every visit.
+// The day's points come from the daily_game_stats listener (useLiveDay), so a live update needs no reload.
 export default function Roster({ activeLeagueId }) {
   const { currentUser } = useAuth();
-  const { activeSeasonId, getSimulatedDate } = useTimeTravel();
-  const { seasons, seasonsLoading, seasonCache, loadingStates, loadSeasonData } = useData();
+  const { activeSeasonId, activeSeasonReady, getSimulatedDate } = useTimeTravel();
+  const { seasons } = useData();
   const toast = useToast();
-  
+
   const [loading, setLoading] = useState(true);
   const [loadingLeague, setLoadingLeague] = useState(true);
   const [myTeam, setMyTeam] = useState(null);
   const [editingTeam, setEditingTeam] = useState(false);
   const [leagueData, setLeagueData] = useState(null);
 
-  // Season data from DataContext — must be after leagueData declaration
-  const seasonId = leagueData?.season_id 
-    ? String(leagueData.season_id) 
-    : (activeSeasonId ? String(activeSeasonId) : '5');
+  // The league's season; the app's active season only when the league stores none, and never the '5' placeholder.
+  const seasonId = leagueData?.season_id
+    ? String(leagueData.season_id)
+    : (activeSeasonReady && activeSeasonId ? String(activeSeasonId) : null);
 
-  useEffect(() => {
-    if (seasonId && !seasonsLoading) {
-      loadSeasonData(seasonId);
-    }
-  }, [seasonId, seasonsLoading, loadSeasonData]);
-
-  const activeSeasonData = seasonCache[seasonId] || {
-    playersList: [],
-    pwhlTeams: {},
-    projectionsList: [],
-    gamesList: [],
-    resolvedSeasonId: seasonId,
-    isFallbackUniverse: false
-  };
-
-  const {
-    playersList,
-    pwhlTeams,
-    gamesList
-    } = activeSeasonData;
-
-  const seasonDataLoading = loadingStates[seasonId] === true;
-  // Sorted game days of the season ("YYYY-MM-DD"), or null until the season's games are cached.
-  // Used only for the preseason default day; a stable value so the week effect does not re-run per render.
-  const seasonGames = seasonCache[seasonId]?.gamesList;
-  const seasonGameDays = useMemo(() => {
-    if (!seasonGames) return null;
-    const days = new Set();
-    seasonGames.forEach(g => {
-      const d = String(g.date_played || g.date || '').split('T')[0].split(' ')[0];
-      if (d) days.add(d);
-    });
-    return [...days].sort();
-  }, [seasonGames]);
-  const [playersMap, setPlayersMap] = useState({});
   const [isUpdating, setIsUpdating] = useState(false);
   const [selectedCardPlayer, setSelectedCardPlayer] = useState(null);
 
-  // Safe parser: avoids UTC midnight shift when parsing "YYYY-MM-DD" strings
-  const parseDateStr = (dateStr) => {
-    if (!dateStr) return new Date();
-    if (dateStr.includes('T') || dateStr.includes(' ')) return new Date(dateStr);
-    const [y, m, d] = dateStr.split('-').map(Number);
-    return new Date(y, m - 1, d, 12, 0, 0);
-  };
-
   // Daily lineups states
-  const [resolvedCurrentWeek, setResolvedCurrentWeek] = useState(1);
   const [selectedDateStr, setSelectedDateStr] = useState(''); // "YYYY-MM-DD"
-  // Live status of the day being viewed; its version reloads the day's points
-  // whenever the server updates them during games.
+  // The viewed day's points document, live: its status (LiveBadge) and its points (rows).
   const liveDay = useLiveDay(selectedDateStr);
-  const liveVersion = liveDay?.version || 0;
   const lastSimDateStrRef = useRef('');
   const lastLeagueIdRef = useRef('');
   // league|today for which the preseason default day was already chosen (it is chosen once per today).
   const preseasonDefaultRef = useRef('');
-  const [weekDates, setWeekDates] = useState([]);
-  const [seasonWeeks, setSeasonWeeks] = useState([]);
   const [dailyLineup, setDailyLineup] = useState({ activeLineup: {}, bench: [] });
-  const [pwhlGamesToday, setPwhlGamesToday] = useState([]);
-  const [dailyPointsMap, setDailyPointsMap] = useState({});
-  // Stamp of the last finished lineup load: { lineupKey: league|team|day, fetchKey: lineupKey|liveVersion }.
-  // Set after the awaits, so "loading" and "updating" are derived, not set in the effect.
-  const [loadedLineup, setLoadedLineup] = useState(null);
-  // True when the season has no week map: no days are shown (week boundaries are never invented).
-  const [scheduleMissing, setScheduleMissing] = useState(false);
+  // The season's week map and PWHL teams, stamped with the season they belong to.
+  const [seasonRef, setSeasonRef] = useState({ seasonId: null, weeks: NO_WEEKS, teams: NO_TEAMS });
+  // The last finished day load, stamped with league|team|day: { lineupKey, games, playerDocs }.
+  // Set after the awaits, so "loading" is derived, not set in the effect.
+  const [rosterData, setRosterData] = useState(null);
+  // Player documents already read, by season, kept across day changes (a ref: read only inside the effect).
+  const playerDocsRef = useRef({ seasonId: null, byId: {} });
 
   // Drag and drop states
   const [draggingPlayerId, setDraggingPlayerId] = useState(null);
@@ -137,7 +121,7 @@ export default function Roster({ activeLeagueId }) {
     if (!activeLeagueId) return;
     setLoadingLeague(true);
     const docRef = doc(db, 'fantasy_leagues', activeLeagueId);
-    getDoc(docRef).then((snap) => {
+    withRetry(() => getDoc(docRef), { label: 'League' }).then((snap) => {
       if (snap.exists()) {
         setLeagueData(snap.data());
       }
@@ -160,7 +144,7 @@ export default function Roster({ activeLeagueId }) {
           collection(db, `fantasy_leagues/${activeLeagueId}/teams`), 
           where('ownerId', '==', currentUser.uid)
         );
-        const snap = await getDocs(q);
+        const snap = await withRetry(() => getDocs(q), { label: 'Team' });
         if (!snap.empty) {
           setMyTeam({ id: snap.docs[0].id, ...snap.docs[0].data() });
         } else {
@@ -176,6 +160,41 @@ export default function Roster({ activeLeagueId }) {
     fetchUserRoster();
   }, [activeLeagueId, currentUser]);
 
+  // The season's week map and PWHL teams: once per season, not on every day change.
+  useEffect(() => {
+    if (!seasonId) return undefined;
+    let cancelled = false;
+    (async () => {
+      try {
+        const teamsFor = (sId) => withRetry(() => getDocs(query(collection(db, 'pwhl_teams'),
+          where('season_id', 'in', [sId, Number(sId)]))), { label: 'PWHL teams' });
+        const [seasonSnap, teamsSnapFirst] = await Promise.all([
+          withRetry(() => getDoc(doc(db, 'pwhl_seasons', seasonId)), { label: 'Season' }),
+          teamsFor(seasonId),
+        ]);
+        let teamsSnap = teamsSnapFirst;
+        // An upcoming season may have no teams yet: use the season the app falls back to (one rule, pwhlService).
+        if (teamsSnap.empty) {
+          const universe = resolveUniverseSeason(seasonId, seasons, false);
+          if (universe.isFallback) teamsSnap = await teamsFor(universe.seasonId);
+        }
+        const teams = {};
+        teamsSnap.docs.forEach(d => {
+          const t = d.data();
+          teams[String(t.id)] = { code: t.code || t.name || t.id, logo: t.team_logo_url || '' };
+        });
+        if (!cancelled) setSeasonRef({ seasonId, weeks: (seasonSnap.exists() && seasonSnap.data().weeks) || NO_WEEKS, teams });
+      } catch (err) {
+        console.error('Error loading the season week map:', err);
+        if (!cancelled) setSeasonRef({ seasonId, weeks: NO_WEEKS, teams: NO_TEAMS });
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [seasonId, seasons]);
+  const seasonReady = !!seasonId && seasonRef.seasonId === seasonId;
+  const seasonWeeks = seasonReady ? seasonRef.weeks : NO_WEEKS;
+  const pwhlTeams = seasonReady ? seasonRef.teams : NO_TEAMS;
+
   // Effect 1: Sync selectedDateStr to simDateStr when simulation date or league changes
   useEffect(() => {
     const simDate = getSimulatedDate();
@@ -190,225 +209,184 @@ export default function Roster({ activeLeagueId }) {
     }
   }, [activeLeagueId, getSimulatedDate, selectedDateStr]);
 
-  // Effect 2: Resolve week, seasonWeeks, and weekDates based on selectedDateStr
+  // Preseason (drafted, first scheduled week not started): open on the first game day of that week instead of
+  // today. Only while the selection is still the default "today", once per league and today.
   useEffect(() => {
-    if (!leagueData || !selectedDateStr) return;
+    if (!leagueData || !seasonReady || !selectedDateStr) return;
+    const simDate = getSimulatedDate();
+    const simDateStr = getLocalDateStr(simDate);
+    const defaultKey = `${activeLeagueId}|${simDateStr}`;
+    if (selectedDateStr !== simDateStr || preseasonDefaultRef.current === defaultKey) return;
+    preseasonDefaultRef.current = defaultKey;
+    if (getLeagueStage(leagueData, { now: simDate, seasonWeeks }) !== 'preseason') return;
+    const firstWeek = leagueData.schedule?.regularSeasonWeeks?.[0];
+    const fw = seasonWeeks.find(w => Number(w.week) === Number(firstWeek));
+    const startStr = getPSTDateStr(fw?.start);
+    const endStr = getPSTDateStr(fw?.end) || startStr;
+    if (!startStr) return;
+    // The week's first game: one document, not the season's games.
+    getDocs(query(collection(db, 'pwhl_games'),
+      where('date_played', '>=', startStr), where('date_played', '<=', `${endStr}`), orderBy('date_played'), limit(1)))
+      .then(snap => {
+        const first = snap.empty ? '' : String(snap.docs[0].data().date_played || '').split('T')[0].split(' ')[0];
+        const target = first || startStr;
+        // Only if the manager has not picked another day meanwhile.
+        setSelectedDateStr(cur => (cur === simDateStr ? target : cur));
+      })
+      .catch(err => console.warn('Could not find the first game day of week 1:', err));
+  }, [leagueData, seasonReady, seasonWeeks, selectedDateStr, activeLeagueId, getSimulatedDate]);
 
-    async function resolveWeekAndDays() {
-      try {
-        const seasonId = leagueData?.season_id 
-          ? String(leagueData.season_id) 
-          : (activeSeasonId ? String(activeSeasonId) : '5');
-        const seasonDoc = await getDoc(doc(db, 'pwhl_seasons', seasonId));
-        let weeks = [];
-        if (seasonDoc.exists() && seasonDoc.data().weeks) {
-          weeks = seasonDoc.data().weeks;
-        }
-        setSeasonWeeks(weeks);
-
-        // Preseason (drafted, first scheduled week not started): open on the first game day of that week
-        // instead of today. Only while the selection is still the default "today", once per league and today.
-        const simDate = getSimulatedDate();
-        const simDateStr = getLocalDateStr(simDate);
-        const defaultKey = `${activeLeagueId}|${simDateStr}`;
-        if (seasonGameDays && selectedDateStr === simDateStr && preseasonDefaultRef.current !== defaultKey) {
-          preseasonDefaultRef.current = defaultKey;
-          if (getLeagueStage(leagueData, { now: simDate, seasonWeeks: weeks }) === 'preseason') {
-            const firstWeek = leagueData.schedule?.regularSeasonWeeks?.[0];
-            const fw = weeks.find(w => Number(w.week) === Number(firstWeek));
-            const startStr = getPSTDateStr(fw?.start);
-            const endStr = getPSTDateStr(fw?.end);
-            const firstGameDay = seasonGameDays.find(d => d >= startStr && (!endStr || d <= endStr));
-            const target = firstGameDay || startStr;
-            if (target && target !== selectedDateStr) {
-              setSelectedDateStr(target);
-              return; // this effect runs again for the new day
-            }
-          }
-        }
-
-        const targetDate = parseDateStr(selectedDateStr);
-        targetDate.setHours(12, 0, 0, 0);
-        let cw = leagueData.currentWeek || 1;
-
-        if (weeks.length > 0) {
-          const matchedWeek = weeks.find(w => {
-            const s = parseDateStr(getPSTDateStr(w.start));
-            s.setHours(0, 0, 0, 0);
-            const e = parseDateStr(getPSTDateStr(w.end));
-            e.setHours(23, 59, 59, 999);
-            return targetDate >= s && targetDate <= e;
-          });
-          if (matchedWeek) {
-            cw = matchedWeek.week;
-          }
-        }
-        setResolvedCurrentWeek(cw);
-
-        // Week boundaries come only from the season's week map (CLAUDE.md). No map, no days.
-        const wk = weeks.find(w => w.week === cw);
-        if (!wk) {
-          setScheduleMissing(true);
-          setWeekDates([]);
-          return;
-        }
-        setScheduleMissing(false);
-
-        const weekStart = parseDateStr(String(wk.start).split('T')[0]);
-        weekStart.setHours(12, 0, 0, 0);
-        const days = [];
-        for (let i = 0; i < 7; i++) {
-          const d = new Date(weekStart);
-          d.setDate(weekStart.getDate() + i);
-          const dStr = getLocalDateStr(d);
-          const label = d.toLocaleDateString('en-US', { weekday: 'short', day: 'numeric' });
-          days.push({ date: d, dateStr: dStr, label });
-        }
-        setWeekDates(days);
-      } catch (err) {
-        console.error("Error resolving week dates:", err);
-      }
+  // The week of the selected day and its 7 days. Week boundaries come only from the season's week map (CLAUDE.md).
+  const weekInfo = useMemo(() => {
+    if (!leagueData || !selectedDateStr || !seasonReady) return { week: leagueData?.currentWeek || 1, days: [], missing: false };
+    const targetDate = parseDateStr(selectedDateStr);
+    targetDate.setHours(12, 0, 0, 0);
+    let cw = leagueData.currentWeek || 1;
+    const matchedWeek = seasonWeeks.find(w => {
+      const s = parseDateStr(getPSTDateStr(w.start));
+      s.setHours(0, 0, 0, 0);
+      const e = parseDateStr(getPSTDateStr(w.end));
+      e.setHours(23, 59, 59, 999);
+      return targetDate >= s && targetDate <= e;
+    });
+    if (matchedWeek) cw = matchedWeek.week;
+    const wk = seasonWeeks.find(w => w.week === cw);
+    if (!wk) return { week: cw, days: [], missing: true };
+    const weekStart = parseDateStr(String(wk.start).split('T')[0]);
+    weekStart.setHours(12, 0, 0, 0);
+    const days = [];
+    for (let i = 0; i < 7; i++) {
+      const d = new Date(weekStart);
+      d.setDate(weekStart.getDate() + i);
+      days.push({ date: d, dateStr: getLocalDateStr(d), label: d.toLocaleDateString('en-US', { weekday: 'short', day: 'numeric' }) });
     }
+    return { week: cw, days, missing: false };
+  }, [leagueData, selectedDateStr, seasonReady, seasonWeeks]);
+  const resolvedCurrentWeek = weekInfo.week;
+  const weekDates = weekInfo.days;
+  const scheduleMissing = weekInfo.missing;
 
-    resolveWeekAndDays();
-  }, [leagueData, activeSeasonId, selectedDateStr, activeLeagueId, getSimulatedDate, seasonGameDays]);
-
-  // Load dynamic players map & daily stats from context cached data
+  // The day's load: this team's player documents (cached across days), the day's games, then the lineup.
   useEffect(() => {
-    if (!activeLeagueId || !leagueData || !selectedDateStr || seasonsLoading || seasonDataLoading) return;
-    
+    if (!activeLeagueId || !leagueData || !myTeam || !seasonId || !selectedDateStr) return;
+
     let cancelled = false;
-    const lineupKey = `${activeLeagueId}|${myTeam?.id || ''}|${selectedDateStr}`;
-    const fetchKey = `${lineupKey}|${liveVersion}`;
+    const lineupKey = `${activeLeagueId}|${myTeam.id}|${selectedDateStr}`;
 
-    async function loadDynamicPlayersAndStats() {
+    async function loadDay() {
       try {
-        const seasonId = leagueData?.season_id 
-          ? String(leagueData.season_id) 
-          : (activeSeasonId ? String(activeSeasonId) : '5');
-        
-        // Filter daily games list for the selected date from context cached games
-        const dailyGames = gamesList.filter(g => {
-          const gDateStr = g.date_played || g.date;
-          if (!gDateStr) return false;
-          return (gDateStr || '').split('T')[0].split(' ')[0] === selectedDateStr;
-        });
-        if (cancelled) return;
-        setPwhlGamesToday(dailyGames);
-        
-        // Fetch daily stats and points for the selected date
-        let pointsMap = {};
-        let statsMap = {};
-        const isFallback = playersList.length === 0 || (seasons.find(s => String(s.season_id) === String(seasonId))?.start_date && !playersList.some(p => String(p.season_id) === String(seasonId)));
+        if (playerDocsRef.current.seasonId !== seasonId) playerDocsRef.current = { seasonId, byId: {} };
+        const cache = playerDocsRef.current.byId;
 
-        if (!isFallback) {
-          const { fetchDailyPlayerPointsFromSnapshot } = await import('../services/statsEngine');
-          const simDate = getSimulatedDate();
-          
-          const dayStart = parseDateStr(selectedDateStr);
-          dayStart.setHours(0, 0, 0, 0);
-          const dayEnd = parseDateStr(selectedDateStr);
-          dayEnd.setHours(23, 59, 59, 999);
-          
-          const result = await fetchDailyPlayerPointsFromSnapshot(seasonId, dayStart, dayEnd, simDate, leagueData?.scoringSettings, activeLeagueId);
-          pointsMap = result.pointsMap[selectedDateStr] || {};
-          statsMap = result.statsMap[selectedDateStr] || {};
-          if (cancelled) return;
-          setDailyPointsMap(pointsMap);
-        }
-        
-        const map = {};
-        playersList.forEach(p => {
-          const pId = p.id;
-          if (!pId) return;
-          
-          const normPos = normalizePosition(p.position);
-          const isGoalie = normPos === 'G';
-          const actualTeamId = String(p.current_team_id || p.team_id || '');
-          
-          const statsObj = statsMap[pId];
-          const game = dailyGames.find(g => 
-            String(g.home_team) === actualTeamId || 
-            String(g.visiting_team) === actualTeamId
-          );
-          // Second line of the row: the game before it starts, the stat line once there are stats.
-          const gameText = game ? gameLineText(game, actualTeamId, pwhlTeams) : '';
-          const statLine = game && statsObj ? (dayStatLine(normPos, statsObj) || '\u2014') : '';
-          
-          const rating = p.rating || (isGoalie ? 85 : (normPos === 'D' ? 82 : 84));
-          
-          map[String(pId)] = {
-            ...p,
-            id: String(pId),
-            name: p.name || `${p.first_name || ''} ${p.last_name || ''}`.trim() || 'Unknown Player',
-            pos: normPos,
-            jersey_number: p.tp_jersey_number || p.jersey_number || '',
-            teamId: actualTeamId,
-            teamCode: pwhlTeams[actualTeamId]?.code || p.team_name || 'FA',
-            teamLogo: pwhlTeams[actualTeamId]?.logo,
-            team: pwhlTeams[actualTeamId]?.code || p.team_name || 'FA',
-            rating,
-            gameText,
-            statLine,
-            points: pointsMap[pId] || 0.0,
-            raw: p
+        // A player on this fantasy roster must never vanish, even with no doc in this season (the server keeps one,
+        // but the screen must not depend on it): use her doc from any season, marked so she shows team FA.
+        const ensurePlayers = async (ids) => {
+          const missing = ids.filter(id => !(id in cache));
+          await Promise.all(missing.map(async (id) => {
+            const snap = await getDoc(doc(db, 'pwhl_players', `${seasonId}_${id}`));
+            cache[id] = snap.exists() ? snap.data() : null;
+          }));
+          const none = missing.filter(id => cache[id] === null);
+          for (let i = 0; i < none.length; i += 30) {
+            const snap = await getDocs(query(collection(db, 'pwhl_players'), where('player_id', 'in', none.slice(i, i + 30))));
+            snap.forEach(d => { const x = d.data(); cache[String(x.player_id)] = { ...x, otherSeason: true }; });
+          }
+        };
+
+        const ownedIds = teamPlayerIds(myTeam);
+        const [, gamesSnap] = await Promise.all([
+          withRetry(() => ensurePlayers(ownedIds), { label: 'Roster players' }),
+          withRetry(() => getDocs(dayGamesQuery(selectedDateStr)), { label: 'Day games' }),
+        ]);
+
+        const positionOf = (id) => {
+          const d = cache[id];
+          if (!d) return null;
+          return {
+            pos: normalizePosition(d.position),
+            teamId: d.otherSeason ? '' : String(d.current_team_id || d.team_id || ''),
+            name: d.name || `${d.first_name || ''} ${d.last_name || ''}`.trim() || id,
           };
-        });
+        };
+        const lineup = await withRetry(() => getDailyLineup(activeLeagueId, myTeam.id, selectedDateStr,
+          { team: myTeam, league: leagueData, positionOf }), { label: 'Lineup' });
 
-        // Fetch daily lineup state
-        const lineup = myTeam ? await getDailyLineup(activeLeagueId, myTeam.id, selectedDateStr) : null;
-
-        // Safeguard: a player on this fantasy roster must never vanish, even with no
-        // player doc in this season's list (the server keeps one, but the screen must
-        // not depend on it). Use the player's doc from any season for the name, the
-        // lineup slot for the position, and show no PWHL team.
-        const slotPos = {};
-        Object.entries(lineup?.activeLineup || {}).forEach(([slot, id]) => { if (id) slotPos[String(id)] = slot[0]; });
-        const rosterIds = new Set([...(myTeam?.players || []), ...Object.keys(slotPos), ...(lineup?.bench || [])].map(String));
-        const missingIds = [...rosterIds].filter(id => !map[id]);
-        const namesById = {};
-        for (let i = 0; i < missingIds.length; i += 30) {
-          const chunk = missingIds.slice(i, i + 30);
-          const snap = await getDocs(query(collection(db, 'pwhl_players'), where('player_id', 'in', chunk)));
-          snap.forEach(d => { const x = d.data(); namesById[String(x.player_id)] = x; });
-        }
-        missingIds.forEach(id => {
-          const older = namesById[id] || {};
-          const pos = slotPos[id] || normalizePosition(older.position) || 'F';
-          map[id] = {
-            id, name: older.name || `${older.first_name || ''} ${older.last_name || ''}`.trim() || `Player ${id}`,
-            pos, jersey_number: older.tp_jersey_number || '', player_image: older.player_image || '', teamId: '', teamCode: 'FA', team: 'FA',
-            rating: pos === 'G' ? 85 : pos === 'D' ? 82 : 84,
-            gameText: '', statLine: '', points: pointsMap[id] || 0.0, raw: older,
-          };
-        });
+        const playerDocs = {};
+        ownedIds.forEach(id => { playerDocs[id] = cache[id] || null; });
 
         if (cancelled) return;
-        setPlayersMap(map);
-        if (lineup) setDailyLineup(lineup);
+        setRosterData({ lineupKey, games: gamesSnap.docs.map(d => ({ id: d.id, ...d.data() })), playerDocs });
+        setDailyLineup({ activeLineup: lineup.activeLineup, bench: lineup.bench });
         setLineupErrorKey(null);
       } catch (err) {
-        console.error("Error loading dynamic players and stats:", err);
-        if (!cancelled) setLineupErrorKey(lineupKey);
-      } finally {
-        // Stamp in finally so a failed load does not leave the screen loading forever.
-        if (!cancelled) setLoadedLineup({ lineupKey, fetchKey });
+        console.error("Error loading the roster day:", err);
+        if (!cancelled) {
+          setLineupErrorKey(lineupKey);
+          // Stamp in the catch too, so a failed load does not leave the screen loading forever.
+          setRosterData(prev => (prev?.lineupKey === lineupKey ? prev : { lineupKey, games: [], playerDocs: {} }));
+        }
       }
     }
-    
-    loadDynamicPlayersAndStats();
+
+    loadDay();
     return () => { cancelled = true; };
-  // myTeam rather than myTeam?.id: the effect also branches on the object
-  // itself. It is set by the league-loading effect above, never here, so
-  // tracking its identity cannot loop.
-  }, [activeLeagueId, activeSeasonId, leagueData, selectedDateStr, myTeam, playersList, pwhlTeams,
-      gamesList, seasonsLoading, seasonDataLoading, getSimulatedDate, seasons, liveVersion, lineupReload]);
+  // myTeam rather than myTeam?.id: the effect reads the team's players. It is set by the team-loading effect
+  // above (and the team edit sheet), never here, so tracking its identity cannot loop.
+  }, [activeLeagueId, leagueData, myTeam, seasonId, selectedDateStr, lineupReload]);
+
+  const simDate = getSimulatedDate();
+  const simDateStr = getLocalDateStr(simDate);
+  const lineupKey = `${activeLeagueId}|${myTeam?.id || ''}|${selectedDateStr}`;
+  const dayData = rosterData?.lineupKey === lineupKey ? rosterData : null;
+  const pwhlGamesToday = dayData?.games || [];
+
+  // Points and stat lines of the viewed day, live from its document. A day after "today" shows none: in a
+  // simulation the document of a later day already exists, and showing it would tell the future.
+  const shownDayDoc = selectedDateStr && selectedDateStr <= simDateStr ? (liveDay?.doc || null) : null;
+  const { pointsMap: dailyPointsMap, statsMap: dailyStatsMap } = useMemo(
+    () => dayPointsFromDoc(shownDayDoc, activeLeagueId),
+    [shownDayDoc, activeLeagueId]
+  );
+
+  // One row model per player on the team.
+  const playersMap = useMemo(() => {
+    const map = {};
+    if (!dayData) return map;
+    Object.entries(dayData.playerDocs).forEach(([id, p]) => {
+      const raw = p || {};
+      const inSeason = p && !p.otherSeason;
+      const normPos = normalizePosition(raw.position) || 'F';
+      const actualTeamId = inSeason ? String(raw.current_team_id || raw.team_id || '') : '';
+      const game = actualTeamId ? dayData.games.find(g => String(g.home_team) === actualTeamId || String(g.visiting_team) === actualTeamId) : null;
+      const statsObj = dailyStatsMap[id];
+      const teamCode = actualTeamId ? (pwhlTeams[actualTeamId]?.code || raw.team_name || 'FA') : 'FA';
+      map[id] = {
+        ...raw,
+        id,
+        name: raw.name || `${raw.first_name || ''} ${raw.last_name || ''}`.trim() || `Player ${id}`,
+        pos: normPos,
+        jersey_number: raw.tp_jersey_number || raw.jersey_number || '',
+        player_image: raw.player_image || '',
+        teamId: actualTeamId,
+        teamCode,
+        teamLogo: actualTeamId ? pwhlTeams[actualTeamId]?.logo : undefined,
+        team: teamCode,
+        rating: raw.rating || (normPos === 'G' ? 85 : (normPos === 'D' ? 82 : 84)),
+        // Second line of the row: the game before it starts, the stat line once there are stats.
+        gameText: game ? gameLineText(game, actualTeamId, pwhlTeams) : '',
+        statLine: game && statsObj ? (dayStatLine(normPos, statsObj) || '—') : '',
+        points: dailyPointsMap[id] || 0.0,
+        raw,
+      };
+    });
+    return map;
+  }, [dayData, pwhlTeams, dailyPointsMap, dailyStatsMap]);
 
   if (!activeLeagueId) {
     return <EmptyState icon={<Users className="w-8 h-8" />} title="Join or start a league" className="min-h-[60dvh]" />;
   }
 
-  if (loading || loadingLeague || seasonsLoading || seasonDataLoading) {
+  if (loading || loadingLeague) {
     return (
       <div className="flex flex-col gap-4">
         <Skeleton className="h-8 w-40" />
@@ -443,14 +421,9 @@ export default function Roster({ activeLeagueId }) {
 
   const isPending = isLeaguePreDraft(leagueData);
 
-  // First load for this team/day: no rows to show yet. A reload of the same day
-  // (live points update) keeps the rows on screen and shows "Updating".
-  const lineupKey = `${activeLeagueId}|${myTeam?.id || ''}|${selectedDateStr}`;
-  const lineupFirstLoad = !!leagueData && !!selectedDateStr && loadedLineup?.lineupKey !== lineupKey;
-  const lineupUpdating = !lineupFirstLoad && loadedLineup?.fetchKey !== `${lineupKey}|${liveVersion}`;
+  // First load for this team/day: no rows to show yet.
+  const lineupFirstLoad = !!leagueData && !!selectedDateStr && !dayData;
 
-  const simDate = getSimulatedDate();
-  const simDateStr = getLocalDateStr(simDate);
   const isReadOnly = isPending || (selectedDateStr < simDateStr);
 
 
@@ -467,10 +440,32 @@ export default function Roster({ activeLeagueId }) {
     });
 
     if (game) {
-      const gameStart = new Date(game.date_played || game.date);
-      return simDate >= gameStart;
+      return simDate >= gameStartOf(game);
     }
     return false;
+  };
+
+  // Saves a lineup. The screen changes at once (optimistic) and goes back if the save fails (Phase 1 speed plan).
+  // The players' positions come from this screen, so the save does not read them again.
+  const lineupPositionOf = (id) => {
+    const p = playersMap[id];
+    return p ? { pos: p.pos, teamId: p.teamId, name: p.name } : null;
+  };
+  const saveLineup = async (newActiveLineup, newBench, failMessage) => {
+    const previous = dailyLineup;
+    setDailyLineup({ activeLineup: newActiveLineup, bench: newBench });
+    setIsUpdating(true);
+    try {
+      await saveDailyLineup(activeLeagueId, myTeam.id, selectedDateStr, newActiveLineup, newBench, { positionOf: lineupPositionOf });
+      return true;
+    } catch (err) {
+      console.error(failMessage, err);
+      setDailyLineup(previous);
+      toast(userErrorMessage(err, 'Lineup not saved. Try again.'), { tone: 'error' });
+      return false;
+    } finally {
+      setIsUpdating(false);
+    }
   };
 
   // Click validation and movement actions
@@ -499,17 +494,7 @@ export default function Roster({ activeLeagueId }) {
       newBench.push(activePlayerId);
     }
 
-    setIsUpdating(true);
-    try {
-      await saveDailyLineup(activeLeagueId, myTeam.id, selectedDateStr, newActiveLineup, newBench);
-      setDailyLineup({ activeLineup: newActiveLineup, bench: newBench });
-      return true;
-    } catch (err) {
-      console.error("Error swapping player:", err);
-      toast(userErrorMessage(err, 'Lineup not saved. Try again.'), { tone: 'error' });
-    } finally {
-      setIsUpdating(false);
-    }
+    return saveLineup(newActiveLineup, newBench, 'Error swapping player:');
   };
 
   const handleMoveToBench = async (playerId, slotKey) => {
@@ -521,17 +506,7 @@ export default function Roster({ activeLeagueId }) {
     newActiveLineup[slotKey] = null;
     const newBench = [...dailyLineup.bench, playerId];
 
-    setIsUpdating(true);
-    try {
-      await saveDailyLineup(activeLeagueId, myTeam.id, selectedDateStr, newActiveLineup, newBench);
-      setDailyLineup({ activeLineup: newActiveLineup, bench: newBench });
-      return true;
-    } catch (err) {
-      console.error("Error moving player to bench:", err);
-      toast(userErrorMessage(err, 'Lineup not saved. Try again.'), { tone: 'error' });
-    } finally {
-      setIsUpdating(false);
-    }
+    return saveLineup(newActiveLineup, newBench, 'Error moving player to bench:');
   };
 
   // HTML5 Drag and Drop handlers
@@ -610,17 +585,7 @@ export default function Roster({ activeLeagueId }) {
 
     newBench = newBench.filter(Boolean);
 
-    setIsUpdating(true);
-    try {
-      await saveDailyLineup(activeLeagueId, myTeam.id, selectedDateStr, newActiveLineup, newBench);
-      setDailyLineup({ activeLineup: newActiveLineup, bench: newBench });
-      return true;
-    } catch (err) {
-      console.error("Failed to save daily lineup:", err);
-      toast(userErrorMessage(err, 'Lineup not saved. Try again.'), { tone: 'error' });
-    } finally {
-      setIsUpdating(false);
-    }
+    return saveLineup(newActiveLineup, newBench, 'Failed to save daily lineup:');
   };
 
   const handleDrop = async (e, target) => {
@@ -927,7 +892,6 @@ export default function Roster({ activeLeagueId }) {
             )}
           </div>
         </div>
-        {!isPreDraft && <UpdatingIndicator show={lineupUpdating} className="mt-2 shrink-0" />}
       </header>
 
       {editingTeam && myTeam && (

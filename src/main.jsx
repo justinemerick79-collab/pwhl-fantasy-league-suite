@@ -8,15 +8,29 @@ const dbNames = [
   "firestore/[DEFAULT]/pwhl-fantasy-mobile-26/(default)"
 ];
 
-// The clean-up waits at most this long. A browser that never answers deleteDatabase (seen on phones after a
-// frozen tab) must not keep the app from mounting on refresh.
-const CLEANUP_TIMEOUT_MS = 2000;
+// Which Firestore the local cache was filled from. The emulator now uses a memory cache (src/firebase.js), so this is
+// a safety net for the first load after a switch, and for caches left by builds before 2026-12-04.
+const CACHE_MODE_KEY = 'jb_firestore_cache_mode';
+const CACHE_MODE_VERSION = 'v1';
+
+function currentCacheMode() {
+  const host = window.location.hostname;
+  const local = host === 'localhost' || host === '127.0.0.1';
+  const params = new URLSearchParams(window.location.search);
+  let emulator = local && localStorage.getItem('devEmulator') === 'true';
+  if (local && params.get('emulator') === 'off') emulator = false;
+  else if (local && params.has('emulator')) emulator = true;
+  return `${CACHE_MODE_VERSION}:${emulator ? 'emulator' : 'production'}`;
+}
 
 async function init() {
+  // Keep the Firestore cache between visits (Phase 1 speed plan, 2026-12-04). Before, it was deleted on every load,
+  // so each visit downloaded everything again. Now it is deleted only when the mode changes (production ↔ emulator).
   if (typeof window !== 'undefined' && window.indexedDB) {
-    try {
-      const cleanup = Promise.all(dbNames.map(name => {
-        return new Promise((resolve) => {
+    const mode = currentCacheMode();
+    if (localStorage.getItem(CACHE_MODE_KEY) !== mode) {
+      try {
+        await Promise.all(dbNames.map(name => new Promise((resolve) => {
           const req = window.indexedDB.deleteDatabase(name);
           req.onsuccess = () => resolve();
           req.onerror = () => resolve();
@@ -24,16 +38,11 @@ async function init() {
             console.warn(`Deletion of local database ${name} was blocked by an open connection.`);
             resolve();
           };
-        });
-      })).then(() => true);
-      let timer;
-      const timeout = new Promise((resolve) => { timer = setTimeout(() => resolve(false), CLEANUP_TIMEOUT_MS); });
-      const finished = await Promise.race([cleanup, timeout]);
-      clearTimeout(timer);
-      if (!finished) console.warn(`Local IndexedDB clean-up did not finish in ${CLEANUP_TIMEOUT_MS} ms; starting the app anyway.`);
-      else console.log("🧹 Cleaned native local Firestore IndexedDB databases before App load.");
-    } catch (e) {
-      console.warn("Failed to delete local IndexedDB:", e);
+        })));
+        localStorage.setItem(CACHE_MODE_KEY, mode);
+      } catch (e) {
+        console.warn("Failed to delete local IndexedDB:", e);
+      }
     }
   }
 

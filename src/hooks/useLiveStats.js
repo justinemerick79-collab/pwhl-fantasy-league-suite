@@ -5,7 +5,9 @@ import { db } from '../firebase.js';
 /**
  * Live status of one day's fantasy points (daily_game_stats/{dateStr}), kept current
  * by functions/liveStats.js. Returns { status: 'live'|'final'|'official', version,
- * updatedAt } or null when the day has no points document.
+ * updatedAt, doc } or null when the day has no points document. `doc` is the whole
+ * document (the listener downloads it anyway): Roster reads the day's points from it
+ * (services/dayPoints.js) instead of reading the document a second time.
  *
  * Screens add `version` to their data-loading effect, so every server update
  * triggers one reload of the data they already load.
@@ -20,7 +22,7 @@ export function useLiveDay(dateStr) {
       doc(db, 'daily_game_stats', dateStr),
       (s) => {
         const d = s.exists() ? s.data() : null;
-        setSnap({ date: dateStr, data: d ? { status: d.status || null, version: d.version || 0, updatedAt: d.updatedAt?.toDate?.() || null } : null });
+        setSnap({ date: dateStr, data: d ? { status: d.status || null, version: d.version || 0, updatedAt: d.updatedAt?.toDate?.() || null, doc: d } : null });
       },
       () => setSnap({ date: dateStr, data: null })
     );
