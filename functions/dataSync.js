@@ -70,7 +70,8 @@ async function syncSeason(db, season, { log, maxSummaries, api = fetchFromApi, f
   } else {
     await commitInChunks(db, [...rosters].map(([pid, r]) => [db.collection("pwhl_players").doc(`${sId}_${pid}`), { ...r.row, player_id: pid, current_team_id: r.teamId, season_id: sId }]));
   }
-  const seasonUpdate = { ...season };
+  // Changes the season file's URL (functions/seasonBundle.js), so the CDN serves this sync's data at once.
+  const seasonUpdate = { ...season, dataVersion: Date.now() };
   if (games.length > 0 && season.start_date && season.end_date) {
     seasonUpdate.weeks = buildSeasonWeeks(season.start_date, season.end_date, games);
     seasonUpdate.weeksUpdatedAt = Timestamp.now();

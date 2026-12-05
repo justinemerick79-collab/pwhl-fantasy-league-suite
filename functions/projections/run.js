@@ -71,6 +71,9 @@ async function runProjections(db, seasonId, { log = console.log, options = {} } 
     linked, unmatchedDraftees, ambiguous: report.ambiguous.slice(0, 50), ambiguousCount: report.ambiguous.length, draftedNotOnRoster,
   };
   await db.collection("pwhl_projection_models").doc(S).set({ ...model, summary, builtAt: FieldValue.serverTimestamp() });
+  // New projections change the season file (functions/seasonBundle.js): a new version gives it a new URL.
+  const seasonRef = db.collection("pwhl_seasons").doc(S);
+  if ((await seasonRef.get()).exists) await seasonRef.set({ dataVersion: Date.now() }, { merge: true });
   log(`[Projections] ${S} (${inputs.target.label}): ${projections.length} players, ${summary.rookies} rookies (${summary.rookiesWithOutsideData} with outside data), ${linked} linked, ${stale.length} stale removed, ${unmatchedDraftees.length} draftees unmatched, ${report.ambiguous.length} ambiguous`);
   return { success: true, processedCount: projections.length, baselines, linked, unmatchedDraftees, draftedNotOnRoster, ambiguous: summary.ambiguous, ambiguousCount: report.ambiguous.length, removedStale: stale.length };
 }

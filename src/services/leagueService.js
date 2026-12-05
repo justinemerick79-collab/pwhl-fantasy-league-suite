@@ -588,6 +588,22 @@ function resolveLineup({ dayData, prevData, teamData, leagueData, info }) {
   return { activeLineup, bench, source };
 }
 
+/**
+ * A day's saved lineup doc, cleaned against the team as resolveLineup does, with no reads: for a live listener
+ * (Roster). `positionOf(id) → { pos, teamId?, name? }`; a player it does not know uses the id range.
+ */
+export function lineupFromDayDoc(dayData, { team, league, positionOf }) {
+  const info = {};
+  teamPlayerIds(team).forEach((pId) => {
+    const known = positionOf ? positionOf(pId) : null;
+    info[pId] = known?.pos
+      ? { pos: known.pos, teamId: known.teamId || '', name: known.name || pId }
+      : { pos: legacyPositionFromId(pId), teamId: '', name: pId };
+  });
+  const { activeLineup, bench } = resolveLineup({ dayData, prevData: null, teamData: team, leagueData: league, info });
+  return { activeLineup, bench };
+}
+
 async function readLineupSources(leagueId, teamId, dateStr) {
   const lineups = collection(db, `fantasy_leagues/${leagueId}/teams/${teamId}/daily_lineups`);
   // Both at once (one round trip): the day's doc and the last saved one before it. Same query as the server's.

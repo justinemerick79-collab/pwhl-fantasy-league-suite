@@ -326,20 +326,26 @@ Speed plan Phase 2 (CEO, 2026-12-04: PWHL reference data may be public; lineup s
   80 (about $8 a month).
 - **Season file** (`functions/seasonBundle.js`, `src/services/seasonBundle.js`): `/bundles/season/<S>` (Hosting
   rewrite to the `seasonBundle` function, before the `**` rewrite in `firebase.json`) is a Firestore bundle with named
-  queries `season-<S>-players|teams|games|projections` — keep the names in step on both sides. The CDN keeps it 30 min,
-  the browser 5 min. `DataContext.loadSeasonData` loads it (`loadBundle` → `namedQuery` → `getDocsFromCache`) and
+  queries `season-<S>-players|teams|games|projections` — keep the names in step on both sides. The URL carries
+  `?v=<pwhl_seasons/{S}.dataVersion>`, which the sync (`dataSync.syncSeason`) and each projections run write, so a
+  change gives the file a new URL and the CDN and browser keep each version a day. Without `v` (the seasons list not
+  loaded yet) the CDN keeps it 30 min, the browser 5 min; `loadSeasonData` waits up to 3 s for the seasons list so it
+  almost always has the version. A new writer of season data must also bump `dataVersion`. `DataContext.loadSeasonData` loads it (`loadBundle` → `namedQuery` → `getDocsFromCache`) and
   falls back to the old direct reads on any failure. A bundle skips security rules, so it may hold **only public
   data**. The player list follows the season fallback rule (`X-Resolved-Season`, `X-Fallback-Season` headers).
   Under `npm run dev` without the emulator it is fetched from the production Hosting URL; in `?emulator` mode from the
-  Functions emulator. Data can be up to 35 min old in the Players and Draft room lists; live points do not use it.
+  Functions emulator. Live game status inside the file can be a day old; live points and scores do not use it.
 - **Roster listens** to the league and team docs (`onSnapshot`, stamped with the league/team they belong to), so a
-  draft completing, a trade or a waiver shows without a reload. The day load is keyed by strings
+  draft completing, a trade or a waiver shows without a reload. After the day load it also listens to the viewed day's
+  `daily_lineups` doc and cleans it with `leagueService.lineupFromDayDoc` (no reads), so a move made on another device
+  shows at once; the screen's own optimistic lineup wins while its save is in flight. A day with no doc of its own
+  (it shows the last saved lineup) is not listened to. The day load is keyed by strings
   (`leagueDayKey`, `teamDayKey`), so a listener update that changes nothing roster-related does not reload the day.
 - **Screens load on demand:** `App.jsx` loads Matchup, Roster, Players, League, DraftRoom, AdminPanel, HelpCenter and
   Suggestions with `React.lazy`, and fetches the league screens' code at idle time once a league is active. The app code
   downloaded first fell from about 630 KB to about 265 KB (index + App; Firebase is a further ~430 KB either way).
-- **Timings** (`services/perf.js#timeTrace`, Firebase Performance Monitoring): `roster_ready`, `lineup_save`
-  (`result`), `league_list` (`count`). The SDK loads only when the first timing ends; nothing on localhost or when
+- **Timings** (`services/perf.js#timeTrace`, Firebase Performance Monitoring): `roster_ready`, `matchup_ready`,
+  `lineup_save` (`result`), `league_list` (`count`). The SDK loads only when the first timing ends; nothing on localhost or when
   the manager opted out of usage data. Attributes carry ids and counts only.
 - **Deploy order:** functions → hosting → rules. Rules last: an old browser still writing `daily_lineups` directly
   keeps working until the new page is out.
