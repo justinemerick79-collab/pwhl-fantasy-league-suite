@@ -8,10 +8,14 @@ const dbNames = [
   "firestore/[DEFAULT]/pwhl-fantasy-mobile-26/(default)"
 ];
 
+// The clean-up waits at most this long. A browser that never answers deleteDatabase (seen on phones after a
+// frozen tab) must not keep the app from mounting on refresh.
+const CLEANUP_TIMEOUT_MS = 2000;
+
 async function init() {
   if (typeof window !== 'undefined' && window.indexedDB) {
     try {
-      await Promise.all(dbNames.map(name => {
+      const cleanup = Promise.all(dbNames.map(name => {
         return new Promise((resolve) => {
           const req = window.indexedDB.deleteDatabase(name);
           req.onsuccess = () => resolve();
@@ -21,8 +25,13 @@ async function init() {
             resolve();
           };
         });
-      }));
-      console.log("🧹 Cleaned native local Firestore IndexedDB databases before App load.");
+      })).then(() => true);
+      let timer;
+      const timeout = new Promise((resolve) => { timer = setTimeout(() => resolve(false), CLEANUP_TIMEOUT_MS); });
+      const finished = await Promise.race([cleanup, timeout]);
+      clearTimeout(timer);
+      if (!finished) console.warn(`Local IndexedDB clean-up did not finish in ${CLEANUP_TIMEOUT_MS} ms; starting the app anyway.`);
+      else console.log("🧹 Cleaned native local Firestore IndexedDB databases before App load.");
     } catch (e) {
       console.warn("Failed to delete local IndexedDB:", e);
     }

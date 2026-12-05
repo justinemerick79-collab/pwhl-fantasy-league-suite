@@ -1,8 +1,29 @@
+import { memo, useEffect, useState } from 'react';
 import { Switch } from '../ui/Form';
+import { Countdown } from '../ui/Countdown';
 import { formatCountdown } from '../ui/format';
 
 // Who is picking, which pick, and the pick clock. Ink band, sticky under the app header.
-// Display only: the clock value and the auto-pick handler come from DraftRoom, which owns the timer.
+//
+// The banner owns the once-a-second clock (2026-12-04): only this band redraws each second, not the whole draft
+// room (on the CEO's phone the room's per-second redraw queued taps during a live draft). Memoised, so a room
+// render with the same props does not redraw it either. DraftRoom still owns the run-out-clock auto-pick; it
+// checks the deadline on its own timer without re-rendering.
+
+const timestampMs = (t) => (t ? t.seconds * 1000 + Math.floor((t.nanoseconds || 0) / 1e6) : null);
+
+// Ticks once a second while `active`; returns the real clock (ms) at the last tick.
+function useTick(active) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!active) return;
+    const tick = () => setNow(Date.now());
+    const first = setTimeout(tick, 0); // start from the current second, not the mount time
+    const id = setInterval(tick, 1000);
+    return () => { clearTimeout(first); clearInterval(id); };
+  }, [active]);
+  return now;
+}
 
 function timerTone(secondsLeft, isMyTurn) {
   if (secondsLeft <= 5) return 'text-red-400';
@@ -10,20 +31,42 @@ function timerTone(secondsLeft, isMyTurn) {
   return isMyTurn ? 'text-[var(--brand-highlight)]' : 'text-white';
 }
 
-export default function OnTheClockBanner({
+function OnTheClockBanner({
   started,
   isMyTurn,
   teamName,
   round,
   pickNumber,
-  secondsLeft,
+  deadline = null,      // draft/state pickDeadline (Firestore Timestamp); real-clock basis, set by the server
   autoPickOn,
+  autoPickSaving = false, // an auto-pick change is being saved: the switch ignores taps
   onToggleAutoPick,
-  lobbyClock = null, // before pick 1: a Countdown to the draft time (lobby)
-  lobbyTime = null,  // and the time it starts, "Sat, Dec 6 · 7:00 PM"
+  lobbyTarget = null,   // before pick 1: the draft time (ISO string) for the lobby countdown
+  getNow = null,        // and the league clock (simulated date) it counts on
+  lobbyTime = null,     // and the time it starts, "Sat, Dec 6 · 7:00 PM"
 }) {
+  const showLobbyClock = !started && !!lobbyTarget && !!getNow;
+  const now = useTick(started || showLobbyClock);
+
+  const deadlineMs = timestampMs(deadline);
+  const secondsLeft = deadlineMs == null ? 60 : Math.max(0, Math.floor((deadlineMs - now) / 1000));
   const warn = started && isMyTurn && secondsLeft <= 10;
   const clock = formatCountdown(secondsLeft * 1000);
+
+  // Keyed on the league clock's second, so a paused simulation clock also pauses the display.
+  let lobbyClock = null;
+  if (showLobbyClock) {
+    const lobbyNow = getNow();
+    lobbyClock = (
+      <Countdown
+        key={Math.floor(lobbyNow.getTime() / 1000)}
+        target={new Date(lobbyTarget)}
+        now={lobbyNow}
+        size="lg"
+        className="text-[var(--brand-highlight)]"
+      />
+    );
+  }
 
   return (
     <section
@@ -41,7 +84,7 @@ export default function OnTheClockBanner({
           )}
           {!started && lobbyTime && <p className="text-sm text-white/70">{lobbyTime}</p>}
         </div>
-        {!started && lobbyClock && <div className="shrink-0">{lobbyClock}</div>}
+        {lobbyClock && <div className="shrink-0">{lobbyClock}</div>}
         {started && (
           <span
             className={`shrink-0 font-sports font-black text-4xl leading-none tabular-nums transition-colors ${timerTone(secondsLeft, isMyTurn)}`}
@@ -69,6 +112,7 @@ export default function OnTheClockBanner({
         <Switch
           checked={autoPickOn}
           onChange={onToggleAutoPick}
+          disabled={autoPickSaving}
           label="Auto-pick"
           className="!text-white"
         />
@@ -77,3 +121,5 @@ export default function OnTheClockBanner({
     </section>
   );
 }
+
+export default memo(OnTheClockBanner);

@@ -24,7 +24,6 @@ import { Button } from './ui/Button';
 import { SearchField, SegmentedControl } from './ui/Form';
 import { PlayerRow } from './ui/PlayerRow';
 import { TeamAvatar } from './ui/TeamAvatar';
-import { Countdown } from './ui/Countdown';
 import { EmptyState, ErrorState, Skeleton, SkeletonRows } from './ui/States';
 import { inputClass } from './ui/styles';
 import OnTheClockBanner from './draft/OnTheClockBanner';
@@ -53,6 +52,40 @@ import { leagueMemberIds } from '../services/leagueStatus.js';
 const PAGE_SIZE = 50;
 const PICKS_SHOWN = 20;
 const NO_PICKS = []; // a stable empty list, so the memoised pick strip does not re-render every second
+
+// Scoring settings when a league has none (same defaults as leagueService.js).
+const DEFAULT_SCORING = {
+  skaters: { goals: 2, assists: 1, plusMinus: 0.5, ppp: 0.5, shp: 0.5, sog: 0.1, hits: 0.1, blocks: 0.5, defensePoints: 0.5 },
+  goalies: { wins: 4, otl: 1, ga: -2, saves: 0.2, shutouts: 3 }
+};
+
+// Fantasy points from a stat line under the league's scoring.
+function statLinePoints(pos, activeStats, leagueScoring) {
+  let fpts = 0;
+  if (pos === 'G') {
+    const matrix = leagueScoring.goalies || DEFAULT_SCORING.goalies;
+    fpts += (activeStats.wins || 0) * (matrix.wins || 0);
+    fpts += (activeStats.overtimeLosses || activeStats.otl || 0) * (matrix.otl || 0);
+    fpts += (activeStats.goalsAgainst || activeStats.ga || 0) * (matrix.ga || 0);
+    fpts += (activeStats.shotsSaved || activeStats.saves || 0) * (matrix.saves || 0);
+    fpts += (activeStats.shutouts || 0) * (matrix.shutouts || 0);
+  } else {
+    const matrix = leagueScoring.skaters || DEFAULT_SCORING.skaters;
+    fpts += (activeStats.goals || 0) * (matrix.goals || 0);
+    fpts += (activeStats.assists || 0) * (matrix.assists || 0);
+    fpts += (activeStats.plusMinus || 0) * (matrix.plusMinus || 0);
+    fpts += (activeStats.powerPlayPoints || activeStats.ppp || 0) * (matrix.ppp || 0);
+    fpts += (activeStats.shortHandedPoints || activeStats.shp || 0) * (matrix.shp || 0);
+    fpts += (activeStats.shotsOnGoal || activeStats.shots || 0) * (matrix.sog || 0);
+    fpts += (activeStats.hits || 0) * (matrix.hits || 0);
+    fpts += (activeStats.blockedShots || activeStats.blocks || 0) * (matrix.blocks || 0);
+    // Defense bonus: extra points per point scored by defensemen
+    if (pos === 'D' || pos === 'Defense') {
+      fpts += ((activeStats.goals || 0) + (activeStats.assists || 0)) * (matrix.defensePoints || 0);
+    }
+  }
+  return Math.round(fpts * 100) / 100;
+}
 
 export default function DraftRoom({ activeLeagueId, setCurrentTab }) {
   const { currentUser } = useAuth();
@@ -94,10 +127,13 @@ export default function DraftRoom({ activeLeagueId, setCurrentTab }) {
   const [selectedRosterUserId, setSelectedRosterUserId] = useState(null);
   const [selectedRecapTab, setSelectedRecapTab] = useState('round'); // 'round' | 'team'
 
-  // Timer Countdown state
-  const [secondsLeft, setSecondsLeft] = useState(60);
-  const [lobbySecondsLeft, setLobbySecondsLeft] = useState(0);
+  // The pick clock and the lobby countdown are drawn by OnTheClockBanner, which owns the per-second tick, so the
+  // room does not redraw every second (2026-12-04).
   const [isSubmitting, setIsSubmitting] = useState(false);
+  // An auto-pick switch change in flight: further taps are ignored until it is saved (taps queued on a busy phone
+  // used to send the change several times).
+  const [autoDraftSaving, setAutoDraftSaving] = useState(false);
+  const autoDraftSavingRef = useRef(false);
 
   // Refs to hold current state to prevent stale closures inside timer loop.
   // Assigned in an effect rather than during render: writing to a ref while
@@ -279,7 +315,8 @@ export default function DraftRoom({ activeLeagueId, setCurrentTab }) {
     return () => unsubscribe();
   }, [activeLeagueId, loadAttempt]);
 
-  // Lobby countdown, and start the draft (server, any member) when it reaches 0. Asked at most every 10 s.
+  // Start the draft (server, any member) when its time comes. Asked at most every 10 s. Sets no state, so the
+  // check does not redraw the room; the banner shows the countdown.
   const startAskedRef = useRef(0);
   useEffect(() => {
     if (!leagueData || !leagueData.draftDate) return;
@@ -289,10 +326,7 @@ export default function DraftRoom({ activeLeagueId, setCurrentTab }) {
     const checkAndStart = async () => {
       const now = getSimulatedDate().getTime();
       const startDate = new Date(leagueData.draftDate).getTime();
-      const diff = Math.max(0, Math.floor((startDate - now) / 1000));
-      setLobbySecondsLeft(diff);
-
-      if (diff === 0 && !draftState && Date.now() - startAskedRef.current > 10000) {
+      if (now >= startDate && !draftState && Date.now() - startAskedRef.current > 10000) {
         startAskedRef.current = Date.now();
         try {
           const draftStateRef = doc(db, `fantasy_leagues/${activeLeagueId}/draft`, 'state');
@@ -330,6 +364,44 @@ export default function DraftRoom({ activeLeagueId, setCurrentTab }) {
     onKicked: goHomeKicked,
   });
 
+  // ── Derived lists, memoised: recomputed only when their data changes, never for a re-render alone ──
+  const activeSeasonIdStr = activeSeasonId ? String(activeSeasonId) : '5';
+  const resolvedStatKey = statViewMode === 'projections' ? activeSeasonIdStr : (prevSeasonId || activeSeasonIdStr);
+  const leagueScoring = leagueData?.scoringSettings || DEFAULT_SCORING;
+
+  // Rank by value over replacement in this league (services/leagueValue.js), not the projection docs' fixed-size rank.
+  const leagueBoard = useMemo(() => leagueValues(
+    allPlayers.filter(p => p.rankLine).map(p => ({ id: String(p.id), pos: p.pos, points: projectedPoints(p.rankLine, leagueScoring, p.pos) })),
+    leagueData,
+    leagueData?.maxTeams || leagueMemberIds(leagueData).length
+  ), [allPlayers, leagueData, leagueScoring]);
+
+  const processedPlayers = useMemo(() => allPlayers.map(player => {
+    const activeStats = player.stats?.[resolvedStatKey] || {};
+    const pTeam = pwhlTeams[player.teamId] || {};
+    const fpts = statLinePoints(player.pos, activeStats, leagueScoring);
+    const value = leagueBoard.get(String(player.id));
+    return { ...player, activeStats, pTeam, fpts, leagueRank: value?.rank ?? 999, vorp: value?.vorp ?? null };
+  }), [allPlayers, resolvedStatKey, pwhlTeams, leagueScoring, leagueBoard]);
+
+  const processedById = useMemo(() => new Map(processedPlayers.map(p => [String(p.id), p])), [processedPlayers]);
+
+  // Available players sorted and filtered
+  const filteredPlayers = useMemo(() => {
+    const q = searchQuery.toLowerCase();
+    return processedPlayers
+      .filter(p => !draftedSet.has(p.id))
+      .filter(p => posFilter === 'ALL' || p.pos === posFilter)
+      .filter(p => p.name.toLowerCase().includes(q))
+      .sort((a, b) => (statViewMode === 'projections' ? a.leagueRank - b.leagueRank : (b.fpts || 0) - (a.fpts || 0)));
+  }, [processedPlayers, draftedSet, posFilter, searchQuery, statViewMode]);
+
+  // "Next auto-pick": what an automatic pick would take now (browser copy of the server rule). Lobby and live draft.
+  const nextAuto = useMemo(() => {
+    if (draftState?.status === 'completed') return null;
+    return getTopAvailablePlayer({ draftState, allPlayers, leagueData, pickerUid: currentUser?.uid, queue });
+  }, [draftState, allPlayers, leagueData, currentUser?.uid, queue]);
+
   // A run-out clock: ask the server to auto-pick. The picker's own browser asks at once; other browsers wait
   // a few seconds so one call usually does it. `expectedPickIndex` makes a late call a no-op on the server.
   const autoPickAskedRef = useRef({ index: -1, at: 0 });
@@ -349,18 +421,18 @@ export default function DraftRoom({ activeLeagueId, setCurrentTab }) {
     }
   }, [activeLeagueId]);
 
-  // 4. Timer loop. Uses Date.now() to match the deadline's real-clock basis (set on the server: now + 60 s).
+  // 4. Run-out clock check. Uses Date.now() to match the deadline's real-clock basis (set on the server: now + 60 s).
   // A manager on auto-draft (and a bot) is picked for by the server as soon as the clock reaches them; this
-  // loop only covers a clock that ran out.
+  // loop only covers a clock that ran out. It sets no state: the banner draws the seconds.
+  const draftActive = draftState?.status === 'active';
   useEffect(() => {
-    if (!draftState || draftState.status !== 'active') return;
+    if (!draftActive) return;
 
     const updateTimer = () => {
       const deadline = draftStateRef.current?.pickDeadline;
       if (!deadline) return;
       const deadlineMs = deadline.seconds * 1000 + Math.floor((deadline.nanoseconds || 0) / 1000000);
       const msLeft = deadlineMs - Date.now();
-      setSecondsLeft(Math.max(0, Math.floor(msLeft / 1000)));
 
       const ds = draftStateRef.current;
       if (ds?.status !== 'active' || isSubmittingRef.current || !ds.currentTeamOnClock) return;
@@ -371,7 +443,7 @@ export default function DraftRoom({ activeLeagueId, setCurrentTab }) {
     updateTimer();
     const interval = setInterval(updateTimer, 1000);
     return () => clearInterval(interval);
-  }, [draftState, triggerAutoPickForUser, currentUser?.uid]);
+  }, [draftActive, triggerAutoPickForUser, currentUser?.uid]);
 
   const handleSelectPlayer = async (playerId) => {
     if (isSubmitting || !draftState) return;
@@ -476,74 +548,6 @@ export default function DraftRoom({ activeLeagueId, setCurrentTab }) {
     return idx >= 0 ? `Team ${idx + 1}` : 'Open slot';
   };
 
-  // Resolve active stats for each player based on statViewMode
-  const activeSeasonIdStr = activeSeasonId ? String(activeSeasonId) : '5';
-  const resolvedStatKey = statViewMode === 'projections' ? activeSeasonIdStr : (prevSeasonId || activeSeasonIdStr);
-
-  // Scoring settings from this league (same defaults as leagueService.js)
-  const defaultScoring = {
-    skaters: { goals: 2, assists: 1, plusMinus: 0.5, ppp: 0.5, shp: 0.5, sog: 0.1, hits: 0.1, blocks: 0.5, defensePoints: 0.5 },
-    goalies: { wins: 4, otl: 1, ga: -2, saves: 0.2, shutouts: 3 }
-  };
-  const leagueScoring = leagueData?.scoringSettings || defaultScoring;
-
-  // Rank by value over replacement in this league (services/leagueValue.js), not the projection docs' fixed-size
-  // rank. Plain computation, not a hook: this part of the component runs after early returns.
-  const leagueBoard = leagueValues(
-    allPlayers.filter(p => p.rankLine).map(p => ({ id: String(p.id), pos: p.pos, points: projectedPoints(p.rankLine, leagueScoring, p.pos) })),
-    leagueData,
-    leagueData?.maxTeams || leagueMemberIds(leagueData).length
-  );
-
-  const processedPlayers = allPlayers.map(player => {
-    const activeStats = player.stats?.[resolvedStatKey] || {};
-    const pTeam = pwhlTeams[player.teamId] || {};
-    
-    // Calculate fantasy points using the league's scoring settings
-    let fpts = 0;
-    if (player.pos === 'G') {
-      const matrix = leagueScoring.goalies || defaultScoring.goalies;
-      fpts += (activeStats.wins || 0) * (matrix.wins || 0);
-      fpts += (activeStats.overtimeLosses || activeStats.otl || 0) * (matrix.otl || 0);
-      fpts += (activeStats.goalsAgainst || activeStats.ga || 0) * (matrix.ga || 0);
-      fpts += (activeStats.shotsSaved || activeStats.saves || 0) * (matrix.saves || 0);
-      fpts += (activeStats.shutouts || 0) * (matrix.shutouts || 0);
-    } else {
-      const matrix = leagueScoring.skaters || defaultScoring.skaters;
-      fpts += (activeStats.goals || 0) * (matrix.goals || 0);
-      fpts += (activeStats.assists || 0) * (matrix.assists || 0);
-      fpts += (activeStats.plusMinus || 0) * (matrix.plusMinus || 0);
-      fpts += (activeStats.powerPlayPoints || activeStats.ppp || 0) * (matrix.ppp || 0);
-      fpts += (activeStats.shortHandedPoints || activeStats.shp || 0) * (matrix.shp || 0);
-      fpts += (activeStats.shotsOnGoal || activeStats.shots || 0) * (matrix.sog || 0);
-      fpts += (activeStats.hits || 0) * (matrix.hits || 0);
-      fpts += (activeStats.blockedShots || activeStats.blocks || 0) * (matrix.blocks || 0);
-      // Defense bonus: extra points per point scored by defensemen
-      if (player.pos === 'D' || player.pos === 'Defense') {
-        fpts += ((activeStats.goals || 0) + (activeStats.assists || 0)) * (matrix.defensePoints || 0);
-      }
-    }
-    fpts = Math.round(fpts * 100) / 100;
-
-    const value = leagueBoard.get(String(player.id));
-    return { ...player, activeStats, pTeam, fpts, leagueRank: value?.rank ?? 999, vorp: value?.vorp ?? null };
-  });
-
-  // Available players sorted and filtered
-  const filteredPlayers = processedPlayers
-    .filter(p => !draftedSet.has(p.id))
-    .filter(p => {
-      if (posFilter === 'ALL') return true;
-      return p.pos === posFilter;
-    })
-    .filter(p => p.name.toLowerCase().includes(searchQuery.toLowerCase()))
-    .sort((a, b) => {
-      if (statViewMode === 'projections') {
-        return a.leagueRank - b.leagueRank;
-      }
-      return (b.fpts || 0) - (a.fpts || 0);
-    });
-
   const isDraftActiveOrCompleted = draftState && (draftState.status === 'active' || draftState.status === 'completed');
 
   // ── Display values (render only; nothing below changes how the draft works) ──
@@ -562,8 +566,19 @@ export default function DraftRoom({ activeLeagueId, setCurrentTab }) {
   };
 
   const handleToggleAutoDraft = async () => {
+    if (autoDraftSavingRef.current) return; // a change is still being saved: ignore the tap
+    autoDraftSavingRef.current = true;
+    setAutoDraftSaving(true);
     const currentStatus = draftState?.autoDraftUsers?.[currentUser?.uid] === true;
-    await toggleAutoDraftStatus(activeLeagueId, currentUser?.uid, !currentStatus);
+    try {
+      await toggleAutoDraftStatus(activeLeagueId, currentUser?.uid, !currentStatus);
+    } catch (err) {
+      console.error('Auto-pick change failed:', err);
+      toast(userErrorMessage(err, "Couldn't change auto-pick. Try again."), { tone: 'error' });
+    } finally {
+      autoDraftSavingRef.current = false;
+      setAutoDraftSaving(false);
+    }
   };
 
   // Commissioner force pick, behind a confirm sheet. The pick itself is handleLMForceAutoPick, unchanged.
@@ -602,7 +617,7 @@ export default function DraftRoom({ activeLeagueId, setCurrentTab }) {
 
   // Pick rows for the recap and the Picks view.
   const toPickRow = (pick, idx) => {
-    const player = processedPlayers.find(p => p.id === pick.playerId);
+    const player = processedById.get(String(pick.playerId));
     return {
       key: `${pick.pickNumber}-${idx}`,
       pickNumber: pick.pickNumber,
@@ -629,6 +644,7 @@ export default function DraftRoom({ activeLeagueId, setCurrentTab }) {
   // is open — players, queue, order — so managers build their queue before pick 1 (CEO, 2026-12-03).
   const inLobby = !isDraftActiveOrCompleted;
   const lobbyOrder = leagueData?.draftOrder || leagueData?.members || [];
+  const lobbyTarget = inLobby && leagueData?.draftDate ? leagueData.draftDate : null; // a string: a stable prop
   const handleStartNow = async () => {
     try {
       // Test mode only: move the draft time to now and start it.
@@ -737,6 +753,10 @@ export default function DraftRoom({ activeLeagueId, setCurrentTab }) {
   const needs = rosterNeeds(myRosterIds, allPlayers, leagueData?.rosterSettings);
   const picksUntilMine = draftStarted ? picksUntilTurn(draftState, currentUser?.uid, leagueData?.rosterSettings) : null;
   const shownPlayers = filteredPlayers.slice(0, visibleCount);
+  // Draft eligibility depends only on the position: work it out once per position, not once per row.
+  const blockReasonByPos = Object.fromEntries(['F', 'D', 'G'].map(pos =>
+    [pos, draftBlockReason(pos, draftEligibility(pos, myRosterIds, allPlayers, leagueData?.rosterSettings))]));
+  const eligibilityNote = (pl) => pl.pos in blockReasonByPos ? blockReasonByPos[pl.pos] : draftBlockReason(pl.pos, draftEligibility(pl.pos, myRosterIds, allPlayers, leagueData?.rosterSettings));
   const valueLabel = statViewMode === 'projections' ? 'Projected points' : 'Last season points';
 
   const selectView = (v) => {
@@ -798,7 +818,7 @@ export default function DraftRoom({ activeLeagueId, setCurrentTab }) {
             const rank = player.leagueRank !== 999 ? `Rank ${player.leagueRank}` : undefined;
             let action = null;
             if (isMyTurn) {
-              const reason = draftBlockReason(player.pos, draftEligibility(player.pos, myRosterIds, allPlayers, leagueData?.rosterSettings));
+              const reason = eligibilityNote(player);
               action = (
                 <Button
                   variant="primary"
@@ -1008,9 +1028,8 @@ export default function DraftRoom({ activeLeagueId, setCurrentTab }) {
   );
 
   // ── Queue ──
-  const eligibilityNote = (pl) => draftBlockReason(pl.pos, draftEligibility(pl.pos, myRosterIds, allPlayers, leagueData?.rosterSettings));
   const queueItems = queue.map(id => {
-    const pl = processedPlayers.find(p => String(p.id) === id);
+    const pl = processedById.get(id);
     return {
       id,
       name: pl?.name || `Player ${id}`,
@@ -1021,7 +1040,6 @@ export default function DraftRoom({ activeLeagueId, setCurrentTab }) {
     };
   });
   const firstDraftable = isMyTurn ? queueItems.find(it => it.pos && !it.note) : null;
-  const nextAuto = draftStarted || inLobby ? getTopAvailablePlayer({ draftState, allPlayers, leagueData, pickerUid: currentUser?.uid, queue }) : null;
   const queuePanel = (
     <section aria-label="Queue" className={`${panel} p-2 flex flex-col gap-2`}>
       {queueItems.length === 0 ? (
@@ -1075,13 +1093,12 @@ export default function DraftRoom({ activeLeagueId, setCurrentTab }) {
         teamName={getTeamName(currentTeamId)}
         round={currentRound}
         pickNumber={currentPickIndex + 1}
-        secondsLeft={secondsLeft}
+        deadline={draftState?.pickDeadline || null}
         autoPickOn={autoPickOn}
+        autoPickSaving={autoDraftSaving}
         onToggleAutoPick={handleToggleAutoDraft}
-        lobbyClock={inLobby && leagueData?.draftDate ? (
-          // Keyed on the lobby clock so a paused simulation clock also pauses the display.
-          <Countdown key={lobbySecondsLeft} target={new Date(leagueData.draftDate)} now={getSimulatedDate()} size="lg" className="text-[var(--brand-highlight)]" />
-        ) : null}
+        lobbyTarget={lobbyTarget}
+        getNow={getSimulatedDate}
         lobbyTime={inLobby && leagueData?.draftDate ? formatDraftTime(leagueData.draftDate) : null}
       />
 
