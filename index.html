@@ -5,15 +5,36 @@
     <link rel="icon" type="image/png" sizes="32x32" href="/brand/favicon-32.png" />
     <link rel="icon" type="image/png" sizes="64x64" href="/brand/favicon-64.png" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="preload" as="image" href="/brand/jailbreak-logo-144.webp" type="image/webp" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#FFFFFF" />
     <meta name="apple-mobile-web-app-title" content="Jailbreak" />
     <title>Jailbreak Fantasy Hockey</title>
-    <!-- Pinned: the unversioned Play CDN can change under us. A build step replaces this for the native app. -->
-    <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+    <style>
+      /* Splash (mobile speed plan A2, 2026-12-05): plain CSS, so it paints before any script loads. React replaces it. */
+      body { margin: 0; background: #F6F7FB; }
+      .jb-splash-bar { position: sticky; top: 0; background: #fff; border-bottom: 1px solid #E5E7EB; padding-top: env(safe-area-inset-top); }
+      .jb-splash-bar > div { max-width: 72rem; margin: 0 auto; height: 56px; padding: 0 16px; display: flex; align-items: center; }
+      .jb-splash-main { max-width: 42rem; margin: 0 auto; padding: 16px; display: flex; flex-direction: column; gap: 16px; }
+      .jb-splash-block { border-radius: 12px; background: #E9EBF2; animation: jb-pulse 1.4s ease-in-out infinite; }
+      @keyframes jb-pulse { 50% { opacity: .55; } }
+      @media (prefers-reduced-motion: reduce) { .jb-splash-block { animation: none; } }
+    </style>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <div aria-busy="true" aria-label="Loading">
+        <div class="jb-splash-bar"><div><img src="/brand/jailbreak-logo-144.webp" alt="" width="48" height="32" /></div></div>
+        <div class="jb-splash-main">
+          <div class="jb-splash-block" style="height: 224px"></div>
+          <div class="jb-splash-block" style="height: 20px; width: 40%"></div>
+          <div class="jb-splash-block" style="height: 96px"></div>
+        </div>
+      </div>
+    </div>
+    <!-- After the splash, so the browser can paint the splash first. Before the app script, which needs its classes. -->
+    <!-- Pinned: the unversioned Play CDN can change under us. A build step replaces this for the native app. -->
+    <script src="https://cdn.tailwindcss.com/3.4.17"></script>
     <script type="module" src="/src/main.jsx"></script>
   </body>
 </html>
