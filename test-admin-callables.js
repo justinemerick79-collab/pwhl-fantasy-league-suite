@@ -48,6 +48,7 @@ const ADMIN_ONLY = [
   "resolveLogoReport",
   "resolveNameReport",
   "rescanNames",
+  "resolveClientError",
 ];
 const TEST_EMAIL = "admin_callables_temp@example.com";
 const TEST_PASSWORD = "TempPassword123!";

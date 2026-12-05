@@ -4,9 +4,9 @@
 // becomes a ~20 KB WebP. The browser never writes the image itself: the uploadTeamLogo and importTeamLogo callables
 // re-encode it, run the image safety check, store our own copy and set the team's logo (storage.rules and
 // firestore.rules refuse a browser write). The previous file is deleted by the server when the team's logo changes.
-import { db, functions } from '../firebase.js';
+import { db } from '../firebase.js';
 import { doc, updateDoc } from 'firebase/firestore';
-import { httpsCallable } from 'firebase/functions';
+import { callFunction } from './errorReporting';
 
 export const LOGO_PX = 256;
 export const MAX_LOGO_INPUT_BYTES = 10 * 1024 * 1024; // what a manager may pick
@@ -81,8 +81,7 @@ function blobToBase64(blob) {
  * Returns the team's new `logo` value. A refused image throws with a message for the manager.
  */
 export async function uploadTeamLogo({ leagueId, teamId, blob }) {
-  const call = httpsCallable(functions, 'uploadTeamLogo');
-  const res = await call({ leagueId, teamId, image: await blobToBase64(blob) });
+  const res = await callFunction('uploadTeamLogo', { leagueId, teamId, image: await blobToBase64(blob) });
   return res.data.logo;
 }
 
@@ -97,43 +96,42 @@ export async function saveTeamProfile(leagueId, teamId, changes) {
 
 /** Import a logo from a web link on the server (checked, our own resized copy). Returns the saved `logo`. */
 export async function importTeamLogoFromUrl(leagueId, teamId, url) {
-  const call = httpsCallable(functions, 'importTeamLogo');
-  const res = await call({ leagueId, teamId, url });
+  const res = await callFunction('importTeamLogo', { leagueId, teamId, url });
   return res.data.logo;
 }
 
 /** Report another team's logo for review (functions/teamLogos.js#reportTeamLogo). Returns { alreadyReported }. */
 export async function reportTeamLogo(leagueId, teamId) {
-  const res = await httpsCallable(functions, 'reportTeamLogo')({ leagueId, teamId });
+  const res = await callFunction('reportTeamLogo', { leagueId, teamId });
   return res.data || {};
 }
 
 /** Admin: close a logo report — 'reset' (logo → initials) or 'keep'. Returns { status, logoChanged }. */
 export async function resolveLogoReport(reportId, action) {
-  const res = await httpsCallable(functions, 'resolveLogoReport')({ reportId, action });
+  const res = await callFunction('resolveLogoReport', { reportId, action });
   return res.data || {};
 }
 
 /** Rename a team through the name filter (functions/teamNames.js#setTeamName). Returns the saved name. */
 export async function saveTeamName(leagueId, teamId, teamName) {
-  const res = await httpsCallable(functions, 'setTeamName')({ leagueId, teamId, teamName });
+  const res = await callFunction('setTeamName', { leagueId, teamId, teamName });
   return res.data.teamName;
 }
 
 /** Rename the league (commissioner) through the name filter. Returns the saved name. */
 export async function saveLeagueName(leagueId, name) {
-  const res = await httpsCallable(functions, 'setLeagueName')({ leagueId, name });
+  const res = await callFunction('setLeagueName', { leagueId, name });
   return res.data.name;
 }
 
 /** Report another team's name ({ teamId }) or the league's name (no teamId). Returns { alreadyReported }. */
 export async function reportName(leagueId, teamId = null) {
-  const res = await httpsCallable(functions, 'reportName')(teamId ? { leagueId, teamId } : { leagueId });
+  const res = await callFunction('reportName', teamId ? { leagueId, teamId } : { leagueId });
   return res.data || {};
 }
 
 /** Admin: close a name report — 'reset' (default name) or 'keep'. */
 export async function resolveNameReport(reportId, action) {
-  const res = await httpsCallable(functions, 'resolveNameReport')({ reportId, action });
+  const res = await callFunction('resolveNameReport', { reportId, action });
   return res.data || {};
 }

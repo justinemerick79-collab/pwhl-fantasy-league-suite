@@ -192,6 +192,15 @@ exports.mergeSuggestion = onCall({ region: "us-central1" }, async (request) => {
   await support.requireStaff(db, request, "merge suggestions");
   return support.mergeSuggestion(db, request.auth, request.data || {});
 });
+/** Browser error reports (functions/clientErrors.js, issue #19). Signed-out visitors may report; only admins resolve. */
+const clientErrors = require("./clientErrors");
+exports.reportClientError = onCall({ region: "us-central1" }, async (request) => {
+  return clientErrors.reportClientError(db, request.auth, request.data || {});
+});
+exports.resolveClientError = onCall({ region: "us-central1" }, async (request) => {
+  await requireAdmin(request, "resolve browser errors");
+  return clientErrors.resolveClientError(db, request.auth, request.data || {});
+});
 exports.onTeamLogoChanged = onDocumentWritten(
   { document: "fantasy_leagues/{leagueId}/teams/{teamId}", region: "us-central1" },
   async (event) => {

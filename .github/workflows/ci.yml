@@ -1,0 +1,68 @@
+# CI for pull requests (issue #21). Two jobs:
+#  - checks: install, lint gate (the 6 accepted findings, no more), build, pure-logic tests. About 1 minute.
+#  - emulator-tests: every emulator test script through `firebase emulators:exec` (Java for the Firestore and Auth
+#    emulators). No Google credentials: the emulators need none, and nothing here can reach production.
+# It never deploys.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Lint gate (6 accepted findings, fail on any new one)
+        run: npm run lint:gate
+      - run: npm run build
+      - name: Pure-logic tests
+        run: npm run test:pure
+
+  emulator-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      # The test scripts refuse to run without the emulator hosts; emulators:exec sets them. Belt and braces: no
+      # credentials exist in this job, so a script that ignored them could not write to production either.
+      GOOGLE_APPLICATION_CREDENTIALS: ""
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            functions/package-lock.json
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Cache emulator downloads
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/firebase/emulators
+          key: firebase-emulators-${{ runner.os }}-15
+      - run: npm ci
+      - run: npm ci
+        working-directory: functions
+      - run: npm install -g firebase-tools@15
+      - name: Emulator tests
+        run: firebase emulators:exec --project pwhl-fantasy-mobile-26 --only functions,firestore,auth,storage "node scripts/runEmulatorTests.js"

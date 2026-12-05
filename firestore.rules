@@ -368,5 +368,11 @@ service cloud.firestore {
       allow read: if isAuthenticated() && isSupportStaff();
       allow write: if false;
     }
+    // Browser error reports (functions/clientErrors.js, issue #19): admins read; only the reportClientError callable
+    // writes. client_error_limits (rate limits) has no rule: server only.
+    match /client_errors/{id} {
+      allow read: if isAuthenticated() && isAdmin();
+      allow write: if false;
+    }
   }
 }
