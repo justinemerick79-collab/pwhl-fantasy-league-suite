@@ -1070,7 +1070,8 @@ G1 safety net, 2026-12-04. No outside vendor: browser errors go to our own Fires
 - `emulator-tests`: Java 21 (Temurin) + `firebase-tools@15`, `npm ci` in the root and `functions/`, then
   `firebase emulators:exec --project pwhl-fantasy-mobile-26 --only functions,firestore,auth,storage "node scripts/runEmulatorTests.js"`,
   then `test-live-scores.js` alone with `--only firestore,auth` (`--no-functions`: with the Functions emulator its own
-  trigger rewrites the scores it checks).
+  trigger rewrites the scores it checks). CI has no Firebase login, so the Functions emulator's default bucket is
+  `<project>.appspot.com`; the job sets `TEST_STORAGE_BUCKET` to it for `test-team-logos.js`.
   Three scripts read the live PWHL feed (`test-season-weeks`, `test-data-sync`, `test-beta-rehearsal`), so a feed outage
   can fail CI without a code fault; the summary names the script.
 

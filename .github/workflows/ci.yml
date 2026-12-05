@@ -42,6 +42,9 @@ jobs:
       # The test scripts refuse to run without the emulator hosts; emulators:exec sets them. Belt and braces: no
       # credentials exist in this job, so a script that ignored them could not write to production either.
       GOOGLE_APPLICATION_CREDENTIALS: ""
+      # Without a Firebase login the Functions emulator uses "<project>.appspot.com" as the default bucket; the logo
+      # test must store its files there for the onTeamLogoChanged trigger to find them (test-team-logos.js).
+      TEST_STORAGE_BUCKET: pwhl-fantasy-mobile-26.appspot.com
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
