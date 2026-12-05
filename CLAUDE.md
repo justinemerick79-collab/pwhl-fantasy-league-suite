@@ -1046,7 +1046,8 @@ a team name — add a new team there). The PWHL site has no RSS; Google News is 
 - A link must be https on the source's own host; an image must be https on its image hosts, else none. Titles are plain text.
 - **Small pictures** (2026-12-05): each article's image is fetched once (redirects refused, 15 MB, 8 s), re-encoded to a
   240×168 WebP and stored at `news-thumbs/{id}.webp` with a download token (works signed out; no Storage rule needed).
-  Fields `thumbUrl`, `thumbPath`, `thumbFrom` (the original it was made from). At most 20 a run; a failure is tried
+  Fields `thumbUrl`, `thumbPath`, `thumbFrom` (the original it was made from). Feed articles first, then kept articles
+  that left their feed (newest first). At most 20 a run; a failure is tried
   next run, and the app shows the original meanwhile. A pruned item's file is deleted. Daily Faceoff's feed gives
   only its 2560 px photo (~470 KB) for an 80×56 row.
 - A feed that fails or parses to nothing keeps its old items; status per source in `news_sources/{key}` (admin read).

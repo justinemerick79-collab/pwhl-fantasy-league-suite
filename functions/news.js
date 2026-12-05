@@ -192,6 +192,7 @@ async function runNewsSync(db, { fetchFeed = defaultFetchFeed, sources = SOURCES
   let updated = 0;
   let thumbsMade = 0;
   let thumbsTried = 0;
+  const thumbTriedIds = new Set(); // tried this run (made or failed): not tried again by the stored-articles pass
   const errors = {};
 
   for (const source of sources) {
@@ -223,6 +224,7 @@ async function runNewsSync(db, { fetchFeed = defaultFetchFeed, sources = SOURCES
           thumbChanged = true;
         } else if (thumbsTried < MAX_THUMBS_PER_RUN) {
           thumbsTried++;
+          thumbTriedIds.add(item.id);
           try {
             const t = await thumbs.make(item.id, item.imageUrl);
             Object.assign(doc, { thumbUrl: t.url, thumbPath: t.path, thumbFrom: item.imageUrl });
@@ -256,6 +258,27 @@ async function runNewsSync(db, { fetchFeed = defaultFetchFeed, sources = SOURCES
     if (path) await thumbs.remove(path).catch(() => {});
     await d.ref.delete();
   }));
+
+  // Kept articles that left their feed still need a small picture (2026-12-05: after the first deploy, 4 older Daily
+  // Faceoff articles on Home kept their 2560 px photo, because only articles in the current feed were handled).
+  // Newest first, within the same per-run limit.
+  const doomedIds = new Set(doomed.map(d => d.id));
+  for (const d of all.docs) {
+    if (thumbsTried >= MAX_THUMBS_PER_RUN) break;
+    if (doomedIds.has(d.id) || thumbTriedIds.has(d.id)) continue;
+    const item = d.data();
+    if (!item.imageUrl || item.thumbFrom === item.imageUrl) continue;
+    thumbsTried++;
+    try {
+      const t = await thumbs.make(d.id, item.imageUrl);
+      await d.ref.update({ thumbUrl: t.url, thumbPath: t.path, thumbFrom: item.imageUrl });
+      if (item.thumbPath && item.thumbPath !== t.path) await thumbs.remove(item.thumbPath).catch(() => {});
+      thumbsMade++;
+    } catch (err) {
+      log(`[News] ${d.id}: no small picture (${err.message}); the original shows until a later run makes one`);
+    }
+  }
+
   log(`[News] +${added} new, ${updated} updated, ${doomed.length} removed, ${thumbsMade} small pictures${Object.keys(errors).length ? `, errors: ${JSON.stringify(errors)}` : ""}`);
   return { added, updated, removed: doomed.length, thumbsMade, errors };
 }

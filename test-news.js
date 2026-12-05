@@ -93,6 +93,18 @@ try {
   one = (await db.collection("news_items").doc(someone.id).get()).data();
   check(one.thumbFrom === someone.imageUrl && thumbCalls.made.length === 11, "the next run makes it");
 
+  // 2c. A kept article that is no longer in its feed still gets a small picture
+  await db.collection("news_items").doc("off-feed").set({
+    title: "Older PWHL story", url: "https://www.theixsports.com/older-story", source: "ixsports", sourceName: "The IX Sports",
+    imageUrl: "https://www.theixsports.com/older.jpg", publishedAt: Timestamp.fromMillis(NOW - 3600000), fetchedAt: Timestamp.fromMillis(NOW),
+  });
+  const madeBefore = thumbCalls.made.length;
+  await runNewsSync(db, { fetchFeed: fromFixtures, now: NOW, log: quiet, thumbs });
+  const off = (await db.collection("news_items").doc("off-feed").get()).data();
+  check(off.thumbFrom === off.imageUrl && off.thumbUrl === "https://example.test/news-thumbs/off-feed.webp" && thumbCalls.made.length === madeBefore + 1,
+    "an article no longer in its feed gets its small picture too (and only it)");
+  await db.collection("news_items").doc("off-feed").delete();
+
   // 3. A failing feed and an empty feed keep the old items
   const r3 = await runNewsSync(db, {
     fetchFeed: async (url) => { if (url === SOURCES[0].url) throw new Error("HTTP 503"); return "<rss><channel></channel></rss>"; },
