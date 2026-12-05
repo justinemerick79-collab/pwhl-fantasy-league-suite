@@ -51,7 +51,7 @@ import { leagueMemberIds } from '../services/leagueStatus.js';
 // Players shown before "Show more", and picks shown before "Show all".
 const PAGE_SIZE = 50;
 const PICKS_SHOWN = 20;
-const NO_PICKS = []; // a stable empty list, so the memoised pick strip does not re-render every second
+const NO_PICKS = []; // a stable empty list, so the memoised pick strip does not re-render when the room does
 
 // Scoring settings when a league has none (same defaults as leagueService.js).
 const DEFAULT_SCORING = {
