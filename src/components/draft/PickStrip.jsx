@@ -8,7 +8,7 @@ import { snakePickOwner } from './draftRules';
 // to the pick on the clock when the room opens and each time the clock moves on; swipe left for earlier picks. While
 // the manager is scrolling it by hand it does not jump back for a few seconds.
 //
-// Memoised on purpose: the room re-renders every second for the pick clock, and none of these props change then.
+// Memoised on purpose: the room re-renders for search, filters, the queue and other changes that do not touch these props.
 
 const FOLLOW_PAUSE_MS = 8000; // after the manager scrolls the strip, wait this long before following the clock again
 
