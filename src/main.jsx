@@ -1,6 +1,7 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import './index.css'
+import { keepCacheOnDisk } from './cachePolicy'
 
 const dbNames = [
   "firestore/[DEFAULT]/pwhl-fantasy-mobile-26/main",
@@ -20,8 +21,12 @@ function currentCacheMode() {
   let emulator = local && localStorage.getItem('devEmulator') === 'true';
   if (local && params.get('emulator') === 'off') emulator = false;
   else if (local && params.has('emulator')) emulator = true;
-  return `${CACHE_MODE_VERSION}:${emulator ? 'emulator' : 'production'}`;
+  // The memory cache (Safari / iPhone, src/cachePolicy.js) leaves no use for an IndexedDB cache from earlier builds.
+  return `${CACHE_MODE_VERSION}:${emulator ? 'emulator' : 'production'}${keepCacheOnDisk() ? '' : ':memory'}`;
 }
+
+// A deletion can wait for ever on a stuck IndexedDB (Safari): never let it stop the app from starting.
+const DELETE_WAIT_MS = 1500;
 
 async function init() {
   // Keep the Firestore cache between visits (Phase 1 speed plan, 2026-12-04). Before, it was deleted on every load,
@@ -31,6 +36,7 @@ async function init() {
     if (localStorage.getItem(CACHE_MODE_KEY) !== mode) {
       try {
         await Promise.all(dbNames.map(name => new Promise((resolve) => {
+          setTimeout(resolve, DELETE_WAIT_MS);
           const req = window.indexedDB.deleteDatabase(name);
           req.onsuccess = () => resolve();
           req.onerror = () => resolve();

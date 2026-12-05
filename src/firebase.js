@@ -2,6 +2,7 @@ import { initializeApp } from "firebase/app";
 import {
   initializeFirestore, connectFirestoreEmulator, persistentLocalCache, persistentMultipleTabManager, memoryLocalCache,
 } from "firebase/firestore";
+import { keepCacheOnDisk } from "./cachePolicy";
 import { getAuth, connectAuthEmulator } from "firebase/auth";
 import { getStorage, connectStorageEmulator } from "firebase/storage";
 import { getFunctions, connectFunctionsEmulator } from "firebase/functions";
@@ -42,7 +43,8 @@ export const auth = getAuth(app);
 // If IndexedDB is not available (some private windows), the SDK falls back to a memory cache by itself.
 export const db = initializeFirestore(app, {
   // Node (the test scripts import this file) has no IndexedDB: memory cache there too.
-  localCache: fullEmulator || typeof window === 'undefined' || !window.indexedDB
+  // Memory cache for the emulator, Node, and Safari / iPhone (src/cachePolicy.js).
+  localCache: fullEmulator || !keepCacheOnDisk()
     ? memoryLocalCache()
     : persistentLocalCache({ tabManager: persistentMultipleTabManager() }),
 });

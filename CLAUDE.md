@@ -484,7 +484,11 @@ learn → project → write. There is **one engine, on the server**; the old bro
 2. **Dynamically imports** the providers and `App` only after that cleanup, so nothing touches Firestore early.
 
 `src/firebase.js` turns on Firestore's **persistent multi-tab cache** in production (`persistentLocalCache` +
-`persistentMultipleTabManager`) and a **memory cache** in `?emulator` mode and under Node: the emulator uses the
+`persistentMultipleTabManager`) and a **memory cache** in `?emulator` mode, under Node, and on **Safari and every
+iPhone/iPad browser** (`src/cachePolicy.js#keepCacheOnDisk`; CEO report 2026-12-04: on iPhone Safari Roster's reads
+hung behind WebKit's IndexedDB after a reload and took several reloads to load). On those browsers the cache-mode
+key ends in `:memory`, so the old IndexedDB cache is deleted once; each deletion gives up after 1.5 s so a stuck
+IndexedDB never stops the app from starting: the emulator uses the
 same project id, so its data must never land in the production cache. The emulator decision is made before
 `initializeFirestore`, because the cache type depends on it.
 
