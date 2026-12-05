@@ -12,7 +12,7 @@ export default function AppHeader({ onHome, leagueName, onOpenLeagues, onOpenAcc
           aria-label="Jailbreak Fantasy Hockey, home"
           className="flex items-center gap-2 min-h-[44px] shrink-0 cursor-pointer"
         >
-          <img src="/brand/jailbreak-logo.png" alt="" className="h-8 w-auto" />
+          <img src="/brand/jailbreak-logo-144.webp" alt="" width="48" height="32" className="h-8 w-auto" />
           <span className="hidden sm:inline font-sports font-bold text-base tracking-tight text-[var(--text-primary)]">
             Jailbreak
           </span>

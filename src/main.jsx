@@ -68,11 +68,15 @@ async function init() {
   }
 
   try {
-    const { AuthProvider } = await import('./contexts/AuthContext.jsx');
-    const { TimeTravelProvider } = await import('./contexts/TimeTravelContext.jsx');
-    const { DataProvider } = await import('./contexts/DataContext.jsx');
-    const { FeedbackProvider } = await import('./contexts/FeedbackContext.jsx');
-    const { default: App } = await import('./App.jsx');
+    // All five at the same time (mobile speed plan A2, 2026-12-05). Awaited one by one they were five round trips
+    // in a row before the first screen: about 1 s on a fast link, more on a phone.
+    const [{ AuthProvider }, { TimeTravelProvider }, { DataProvider }, { FeedbackProvider }, { default: App }] = await Promise.all([
+      import('./contexts/AuthContext.jsx'),
+      import('./contexts/TimeTravelContext.jsx'),
+      import('./contexts/DataContext.jsx'),
+      import('./contexts/FeedbackContext.jsx'),
+      import('./App.jsx'),
+    ]);
 
     createRoot(document.getElementById('root')).render(
       <StrictMode>

@@ -2,7 +2,8 @@
  * PWHL news for the Home screen (CEO, 2026-12-02, Home plan step 4).
  *
  * Every 30 minutes `newsSyncScheduled` reads a fixed list of RSS feeds and writes one doc per article to
- * `news_items/{id}`: title, link, source, date, image. **No article text is stored** — the card links to the
+ * `news_items/{id}`: title, link, source, date, image, and a small copy of the image in Storage (`thumbUrl`,
+ * `news-thumbs/{id}.webp`). **No article text is stored** — the card links to the
  * publisher's page (new tab). Sources (checked 2026-12-02; both robots.txt files allow the feeds):
  *   - The IX Sports (formerly The Ice Garden), its PWHL category feed — PWHL only.
  *   - Daily Faceoff, its main feed — mostly NHL, so only articles that mention the PWHL are kept.
@@ -38,6 +39,15 @@ const MAX_ITEMS = 60;
 const FETCH_TIMEOUT_MS = 10000;
 const MAX_FEED_BYTES = 3 * 1024 * 1024;
 const USER_AGENT = "JailbreakFantasyHockey-News/1.0 (headlines and links only)";
+// Small copy of each article picture (mobile speed plan A3, 2026-12-05). Daily Faceoff's feed gives only the full
+// 2560 px photo (~470 KB, ~17 MB of phone memory to show) for an 80×56 row; Home showed 8 of them. 240×168 is 3× the
+// row size. Made once per picture; a run makes at most MAX_THUMBS_PER_RUN, so the first run after a deploy fills
+// the rest over the next runs. A failed copy is tried again next run; until then the app shows the original.
+const THUMB_W = 240;
+const THUMB_H = 168;
+const MAX_THUMBS_PER_RUN = 20;
+const THUMB_FETCH_TIMEOUT_MS = 8000;
+const MAX_IMAGE_BYTES = 15 * 1024 * 1024;
 // The league, or a team: nicknames that are unique alone, the rest only with their city (Frost, Fleet, Charge…).
 const PWHL_RE = new RegExp([
   String.raw`\bPWHL\b`, String.raw`Professional Women'?s Hockey League`,
@@ -125,14 +135,63 @@ async function defaultFetchFeed(url) {
   }
 }
 
+/** Storage path of an article's small picture. */
+const thumbPath = (id) => `news-thumbs/${id}.webp`;
+
+/** Download URL with a token (as functions/teamLogos.js): works signed out, so the public Home can show it. */
+function downloadUrl(bucketName, path, token) {
+  const emulator = process.env.FIREBASE_STORAGE_EMULATOR_HOST;
+  const origin = emulator ? `http://${emulator.replace(/^https?:\/\//, "")}` : "https://firebasestorage.googleapis.com";
+  return `${origin}/v0/b/${bucketName}/o/${encodeURIComponent(path)}?alt=media&token=${token}`;
+}
+
+/**
+ * Real picture copies: fetch the original (its host was checked by safeUrl; redirects refused so it cannot leave that
+ * host), re-encode to a 240×168 WebP and save it in Storage. → { url, path }
+ */
+const defaultThumbs = {
+  async make(id, imageUrl) {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), THUMB_FETCH_TIMEOUT_MS);
+    let bytes;
+    try {
+      const res = await fetch(imageUrl, { headers: { "User-Agent": USER_AGENT, Accept: "image/*" }, redirect: "error", signal: ctrl.signal });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      if (Number(res.headers.get("content-length")) > MAX_IMAGE_BYTES) throw new Error("image too large");
+      bytes = Buffer.from(await res.arrayBuffer());
+      if (bytes.length > MAX_IMAGE_BYTES) throw new Error("image too large");
+    } finally {
+      clearTimeout(timer);
+    }
+    const sharp = require("sharp");
+    const image = await sharp(bytes, { limitInputPixels: 50e6 }).rotate()
+      .resize(THUMB_W, THUMB_H, { fit: "cover" }).webp({ quality: 72 }).toBuffer();
+    const { getStorage } = require("firebase-admin/storage");
+    const bucket = getStorage().bucket();
+    const path = thumbPath(id);
+    const token = crypto.randomUUID();
+    await bucket.file(path).save(image, {
+      contentType: "image/webp",
+      metadata: { cacheControl: "public, max-age=31536000, immutable", metadata: { firebaseStorageDownloadTokens: token } },
+    });
+    return { url: downloadUrl(bucket.name, path, token), path };
+  },
+  async remove(path) {
+    const { getStorage } = require("firebase-admin/storage");
+    await getStorage().bucket().file(path).delete({ ignoreNotFound: true });
+  },
+};
+
 /**
  * Reads every source and updates news_items. @returns {Promise<{added:number, updated:number, removed:number, errors:object}>}
  */
-async function runNewsSync(db, { fetchFeed = defaultFetchFeed, sources = SOURCES, now = Date.now(), log = console.log } = {}) {
+async function runNewsSync(db, { fetchFeed = defaultFetchFeed, sources = SOURCES, now = Date.now(), log = console.log, thumbs = defaultThumbs } = {}) {
   const coll = db.collection("news_items");
   const fetchedAt = Timestamp.fromMillis(now);
   let added = 0;
   let updated = 0;
+  let thumbsMade = 0;
+  let thumbsTried = 0;
   const errors = {};
 
   for (const source of sources) {
@@ -149,20 +208,40 @@ async function runNewsSync(db, { fetchFeed = defaultFetchFeed, sources = SOURCES
     for (const item of items) {
       const ref = coll.doc(item.id);
       const snap = await ref.get();
+      const old = snap.exists ? snap.data() : null;
       const doc = {
         title: item.title, url: item.url, source: item.source, sourceName: item.sourceName,
         imageUrl: item.imageUrl,
-        publishedAt: Timestamp.fromMillis(item.publishedAtMs ?? (snap.exists ? snap.data().publishedAt.toMillis() : now)),
+        publishedAt: Timestamp.fromMillis(item.publishedAtMs ?? (old ? old.publishedAt.toMillis() : now)),
       };
-      if (!snap.exists) {
+      // The small picture: kept while it was made from the same original; else made now (within this run's limit).
+      // `thumbFrom` = the original it was made from. Left unset after a failure, so the next run tries again.
+      let thumbChanged = false;
+      if (!old || old.thumbFrom !== item.imageUrl) {
+        if (!item.imageUrl) {
+          Object.assign(doc, { thumbUrl: null, thumbPath: null, thumbFrom: null });
+          thumbChanged = true;
+        } else if (thumbsTried < MAX_THUMBS_PER_RUN) {
+          thumbsTried++;
+          try {
+            const t = await thumbs.make(item.id, item.imageUrl);
+            Object.assign(doc, { thumbUrl: t.url, thumbPath: t.path, thumbFrom: item.imageUrl });
+            thumbChanged = true;
+            thumbsMade++;
+          } catch (err) {
+            log(`[News] ${item.id}: no small picture (${err.message}); the original shows until a later run makes one`);
+          }
+        }
+        if (thumbChanged && old?.thumbPath && old.thumbPath !== doc.thumbPath) {
+          await thumbs.remove(old.thumbPath).catch(() => {});
+        }
+      }
+      if (!old) {
         await ref.set({ ...doc, fetchedAt });
         added++;
-      } else {
-        const old = snap.data();
-        if (old.title !== doc.title || old.imageUrl !== doc.imageUrl || old.publishedAt?.toMillis() !== doc.publishedAt.toMillis()) {
-          await ref.update(doc);
-          updated++;
-        }
+      } else if (thumbChanged || old.title !== doc.title || old.imageUrl !== doc.imageUrl || old.publishedAt?.toMillis() !== doc.publishedAt.toMillis()) {
+        await ref.update(doc);
+        updated++;
       }
     }
     await db.collection("news_sources").doc(source.key).set({ name: source.name, url: source.url, lastOkAt: fetchedAt, lastCount: items.length, lastError: null }, { merge: true });
@@ -172,9 +251,13 @@ async function runNewsSync(db, { fetchFeed = defaultFetchFeed, sources = SOURCES
   const cutoff = Timestamp.fromMillis(now - MAX_AGE_DAYS * 86400000);
   const all = await coll.orderBy("publishedAt", "desc").get();
   const doomed = all.docs.filter((d, i) => i >= MAX_ITEMS || d.data().publishedAt.toMillis() < cutoff.toMillis());
-  await Promise.all(doomed.map(d => d.ref.delete()));
-  log(`[News] +${added} new, ${updated} updated, ${doomed.length} removed${Object.keys(errors).length ? `, errors: ${JSON.stringify(errors)}` : ""}`);
-  return { added, updated, removed: doomed.length, errors };
+  await Promise.all(doomed.map(async (d) => {
+    const path = d.data().thumbPath;
+    if (path) await thumbs.remove(path).catch(() => {});
+    await d.ref.delete();
+  }));
+  log(`[News] +${added} new, ${updated} updated, ${doomed.length} removed, ${thumbsMade} small pictures${Object.keys(errors).length ? `, errors: ${JSON.stringify(errors)}` : ""}`);
+  return { added, updated, removed: doomed.length, thumbsMade, errors };
 }
 
-module.exports = { SOURCES, MAX_ITEMS, MAX_AGE_DAYS, parseFeed, runNewsSync };
+module.exports = { SOURCES, MAX_ITEMS, MAX_AGE_DAYS, MAX_THUMBS_PER_RUN, parseFeed, runNewsSync };

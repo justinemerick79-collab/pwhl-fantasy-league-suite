@@ -110,7 +110,7 @@ Current state when run against the emulator with the repo's own rules:
 | `test-live-scores.js` | **passes** — `--only firestore,auth` is enough (calls the module directly) |
 | `test-home-cards.js` | **passes** — pure logic, no emulator: `npx tsx test-home-cards.js` |
 | `test-team-logos.js` | **passes** — needs the Storage emulator too: `--only functions,firestore,auth,storage`; SafeSearch stubbed, no network |
-| `test-news.js` | **passes** — saved feeds in `test-fixtures/news/`, no network; `--only firestore,auth` |
+| `test-news.js` | **passes** — saved feeds in `test-fixtures/news/`, no network (small pictures through a stand-in); `--only firestore,auth` |
 | `test-public-home.js` | **passes** — what signed-out visitors may read (rules, REST, no token); `--only firestore,auth` |
 | `test-pwhl-schedule.js` | **passes** — pure logic, no emulator: `npx tsx test-pwhl-schedule.js` |
 | `test-league-value.js` | **passes** — pure logic, no emulator: `npx tsx test-league-value.js` |
@@ -343,6 +343,24 @@ Speed plan Phase 2 (CEO, 2026-12-04: PWHL reference data may be public; lineup s
   the manager opted out of usage data. Attributes carry ids and counts only.
 - **Deploy order:** functions → hosting → rules. Rules last: an old browser still writing `daily_lineups` directly
   keeps working until the new page is out.
+
+### Mobile speed quick wins (A1–A3, 2026-12-05)
+
+From the mobile performance review (CEO, 2026-12-05). Later steps (B1 server-made player records, B2 Tailwind build,
+B3 Home kept on the device, C1 Matchup slimmed) are not built yet.
+
+- **One season download for stats** (`services/seasonBoxScores.js#loadSeasonBoxScores`): the season's `pwhl_games` and
+  `pwhl_game_summaries`, shared for 2 minutes, one season kept, box scores cut to lineups, goalies and scoring plays.
+  `fetchAggregatedStats` and `fetchPlayerGameHistory` both read it. The player card used to download both lists twice
+  per tap (≈15 MB at season end) with a 5 s limit; Players read them again on every open. Do not add another direct
+  read of `pwhl_game_summaries` for a whole season in the browser.
+- **Player card** runs its reads at the same time and shows the header before the stats (`player_card_ready` timing).
+- **Startup:** `main.jsx` imports the providers and App at the same time. `AuthProvider` shows the app once the account
+  is known and loads the role after (a cold `/admin-console` still waits for it). `index.html` holds a plain-CSS splash
+  (`jb-splash-*` classes), painted before any script; `ui/AppSplash.jsx` is the same splash while the account is
+  restored. The Tailwind script sits after the splash in `<body>`, so the splash paints first.
+- **Images:** the header and sign-in logo are `public/brand/jailbreak-logo-144.webp` / `-360.webp` (the PNG stays as source
+  art). News pictures get a 240×168 WebP copy (see "Home news").
 
 ### Auto-draft must never stall
 
@@ -1026,6 +1044,11 @@ Sources: The IX Sports' PWHL feed (all items) and Daily Faceoff's main feed (onl
 a team name — add a new team there). The PWHL site has no RSS; Google News is not used.
 
 - A link must be https on the source's own host; an image must be https on its image hosts, else none. Titles are plain text.
+- **Small pictures** (2026-12-05): each article's image is fetched once (redirects refused, 15 MB, 8 s), re-encoded to a
+  240×168 WebP and stored at `news-thumbs/{id}.webp` with a download token (works signed out; no Storage rule needed).
+  Fields `thumbUrl`, `thumbPath`, `thumbFrom` (the original it was made from). At most 20 a run; a failure is tried
+  next run, and the app shows the original meanwhile. A pruned item's file is deleted. Daily Faceoff's feed gives
+  only its 2560 px photo (~470 KB) for an 80×56 row.
 - A feed that fails or parses to nothing keeps its old items; status per source in `news_sources/{key}` (admin read).
 - Pruned to 30 days and the newest 60. `news_items` is public (single items, lists of 50 at most), written only by the server.
 - `home/NewsSection.jsx` lists the newest 15 under the league cards; each row opens the article in a new tab

@@ -4,7 +4,9 @@
  * Home's PWHL news (functions/news.js) with saved feeds (test-fixtures/news/, article text removed) and a stubbed
  * fetch — no network. Checks: both sources parse, Daily Faceoff keeps only PWHL articles, links and images stay on
  * the sources' own https hosts, titles are plain text, a second run changes nothing, a failing or empty feed keeps
- * the old items, old and surplus items are pruned, and the rules (public read; news_sources admin only).
+ * the old items, old and surplus items are pruned, and the rules (public read; news_sources admin only). Small
+ * pictures (thumbUrl): made once per picture, tried again after a failure, deleted with a pruned item — through a
+ * stand-in for the picture step (no download, no Storage).
  * Writes only to the emulator and removes what it wrote.
  *
  *   firebase emulators:exec --only firestore,auth "npx tsx test-news.js"
@@ -35,6 +37,17 @@ const fromFixtures = async (url) => FEEDS[url];
 const NOW = Date.parse("2026-12-02T20:00:00Z");
 const quiet = () => {};
 
+// Stand-in for news.js's picture step: records calls instead of downloading and saving.
+const thumbCalls = { made: [], removed: [], failFor: null };
+const thumbs = {
+  async make(id, imageUrl) {
+    if (thumbCalls.failFor === id) throw new Error("HTTP 404");
+    thumbCalls.made.push(imageUrl);
+    return { url: `https://example.test/news-thumbs/${id}.webp`, path: `news-thumbs/${id}.webp` };
+  },
+  async remove(path) { thumbCalls.removed.push(path); },
+};
+
 const wipe = async () => {
   for (const c of ["news_items", "news_sources"]) {
     const snap = await db.collection(c).get();
@@ -47,7 +60,7 @@ try {
   await wipe();
 
   // 1. First run
-  const r1 = await runNewsSync(db, { fetchFeed: fromFixtures, now: NOW, log: quiet });
+  const r1 = await runNewsSync(db, { fetchFeed: fromFixtures, now: NOW, log: quiet, thumbs });
   let all = await items();
   const ix = all.filter(i => i.source === "ixsports");
   const df = all.filter(i => i.source === "dailyfaceoff");
@@ -59,15 +72,31 @@ try {
   check(all.every(i => i.publishedAt instanceof Timestamp && i.title && i.sourceName && !("description" in i) && !("content" in i)), "only title, link, source, date and image are stored");
   const src = (await db.collection("news_sources").doc("dailyfaceoff").get()).data();
   check(src.lastCount === 4 && src.lastError === null, "source status recorded");
+  check(all.every(i => i.thumbUrl === `https://example.test/news-thumbs/${i.id}.webp` && i.thumbPath === `news-thumbs/${i.id}.webp` && i.thumbFrom === i.imageUrl),
+    "every article gets a small picture, made from its own image");
+  check(thumbCalls.made.length === 10, `one small picture per article (${thumbCalls.made.length})`);
 
   // 2. Same feeds again: nothing changes
-  const r2 = await runNewsSync(db, { fetchFeed: fromFixtures, now: NOW, log: quiet });
+  const r2 = await runNewsSync(db, { fetchFeed: fromFixtures, now: NOW, log: quiet, thumbs });
   check(r2.added === 0 && r2.updated === 0 && r2.removed === 0, "second run changes nothing");
+  check(thumbCalls.made.length === 10, "second run makes no small picture again");
+
+  // 2b. A picture that changed and fails to copy: tried again next run, the old copy kept meanwhile
+  const someone = all[0];
+  await db.collection("news_items").doc(someone.id).update({ thumbFrom: "https://www.theixsports.com/older.jpg" });
+  thumbCalls.failFor = someone.id;
+  await runNewsSync(db, { fetchFeed: fromFixtures, now: NOW, log: quiet, thumbs });
+  let one = (await db.collection("news_items").doc(someone.id).get()).data();
+  check(one.thumbFrom === "https://www.theixsports.com/older.jpg" && one.thumbUrl === someone.thumbUrl, "a failed copy changes nothing (the app keeps the old picture)");
+  thumbCalls.failFor = null;
+  await runNewsSync(db, { fetchFeed: fromFixtures, now: NOW, log: quiet, thumbs });
+  one = (await db.collection("news_items").doc(someone.id).get()).data();
+  check(one.thumbFrom === someone.imageUrl && thumbCalls.made.length === 11, "the next run makes it");
 
   // 3. A failing feed and an empty feed keep the old items
   const r3 = await runNewsSync(db, {
     fetchFeed: async (url) => { if (url === SOURCES[0].url) throw new Error("HTTP 503"); return "<rss><channel></channel></rss>"; },
-    now: NOW, log: quiet,
+    now: NOW, log: quiet, thumbs,
   });
   all = await items();
   check(all.length === 10 && r3.errors.ixsports === "HTTP 503" && r3.errors.dailyfaceoff === "no articles parsed", "failed and empty feeds keep the old items");
@@ -97,13 +126,15 @@ try {
   }
   batch.set(db.collection("news_items").doc("ancient"), {
     title: "Old", url: "https://www.theixsports.com/old", source: "ixsports", sourceName: "The IX Sports", imageUrl: null,
+    thumbPath: "news-thumbs/ancient.webp",
     publishedAt: Timestamp.fromMillis(NOW - 40 * 86400000), fetchedAt: Timestamp.fromMillis(NOW),
   });
   await batch.commit();
-  await runNewsSync(db, { fetchFeed: fromFixtures, now: NOW, log: quiet });
+  await runNewsSync(db, { fetchFeed: fromFixtures, now: NOW, log: quiet, thumbs });
   all = await items();
   check(all.length === MAX_ITEMS, `at most ${MAX_ITEMS} items kept (${all.length})`);
   check(!all.some(i => i.id === "ancient"), "an item older than 30 days is removed");
+  check(thumbCalls.removed.includes("news-thumbs/ancient.webp"), "a removed item's small picture is deleted");
 
   // 6. Rules, through the emulator's REST API as real users
   const authHost = process.env.FIREBASE_AUTH_EMULATOR_HOST;

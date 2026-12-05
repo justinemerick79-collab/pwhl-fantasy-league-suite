@@ -37,6 +37,8 @@ function Thumb({ url }) {
     <img
       src={url}
       alt=""
+      width={80}
+      height={56}
       loading="lazy"
       decoding="async"
       referrerPolicy="no-referrer"
@@ -79,7 +81,8 @@ export default function NewsSection() {
                 onClick={() => track('news_open', { article_id: item.id, source: item.source, position: i + 1 })}
                 className="flex items-center gap-3 px-3 py-3 min-h-[72px] hover:bg-[var(--bg-surface-alt)] first:rounded-t-xl last:rounded-b-xl"
               >
-                <Thumb url={item.imageUrl} />
+                {/* The server's small copy (functions/news.js), else the original until one is made. */}
+                <Thumb url={isHttps(item.thumbUrl) ? item.thumbUrl : item.imageUrl} />
                 <span className="flex-1 min-w-0 flex flex-col gap-1">
                   <span className="text-sm font-semibold leading-snug text-[var(--text-primary)] line-clamp-2">{item.title}</span>
                   <span className="text-xs text-[var(--text-secondary)] flex items-center gap-1">

@@ -150,7 +150,7 @@ function PageDots({ count, index, onSelect, labelFor }) {
 function SignedOutCard({ onAuth }) {
   return (
     <section aria-label="Get started" className="rounded-xl border border-[var(--border-primary)] bg-white p-5 flex flex-col items-center gap-4 text-center">
-      <img src="/brand/jailbreak-logo.png" alt="" className="h-20 w-auto" />
+      <img src="/brand/jailbreak-logo-360.webp" alt="" width="119" height="80" className="h-20 w-auto" />
       <div className="flex flex-col gap-1">
         <h1 className="font-sports text-2xl font-bold tracking-tight text-[var(--text-primary)]">Jailbreak Fantasy Hockey</h1>
         <p className="text-sm text-[var(--text-secondary)]">Fantasy hockey for the PWHL.</p>

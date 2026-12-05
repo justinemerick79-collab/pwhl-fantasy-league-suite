@@ -110,7 +110,7 @@ export default function AuthModal({ isOpen, onClose, initialMode = 'login' }) {
   return (
     <Sheet open={isOpen} onClose={handleClose} ariaLabel={isLogin ? 'Sign in' : 'Create account'}>
       <div className="flex flex-col items-center gap-3 mb-5">
-        <img src="/brand/jailbreak-logo.png" alt="Jailbreak Fantasy Hockey" className="h-14 w-auto mx-auto" />
+        <img src="/brand/jailbreak-logo-360.webp" alt="Jailbreak Fantasy Hockey" width="83" height="56" className="h-14 w-auto mx-auto" />
         <h2 className="text-xl font-bold text-[var(--text-primary)]">{isLogin ? 'Sign in' : 'Create account'}</h2>
       </div>
 
