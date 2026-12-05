@@ -109,3 +109,44 @@ export function SegmentedControl({ options, value, onChange, label, fullWidth = 
     </div>
   );
 }
+
+/** Label + multi-line text box. Shows "n / max" under it when `maxLength` is set. Extra props go to the <textarea>. */
+export function TextArea({ label, hint, error, className = '', id, rows = 5, value = '', maxLength, ...rest }) {
+  const autoId = useId();
+  const fieldId = id || autoId;
+  const hintId = `${fieldId}-hint`;
+  return (
+    <div className={`flex flex-col gap-1.5 ${className}`}>
+      {label && <label htmlFor={fieldId} className="text-sm font-medium text-[var(--text-primary)]">{label}</label>}
+      <textarea
+        id={fieldId}
+        rows={rows}
+        value={value}
+        maxLength={maxLength}
+        aria-invalid={error ? true : undefined}
+        aria-describedby={hintId}
+        className={`${inputClass} py-2.5 leading-snug resize-y ${error ? 'border-red-500' : ''}`}
+        {...rest}
+      />
+      <div id={hintId} className="flex items-start justify-between gap-3">
+        {error ? <InlineError>{error}</InlineError> : <p className="text-xs text-[var(--text-secondary)]">{hint}</p>}
+        {maxLength && <span className="shrink-0 text-xs tabular-nums text-[var(--text-secondary)]">{value.length} / {maxLength}</span>}
+      </div>
+    </div>
+  );
+}
+
+/** Label + native select (the phone's own picker). `options`: [{ value, label }]. */
+export function SelectField({ label, options, value, onChange, placeholder, className = '', id }) {
+  const autoId = useId();
+  const fieldId = id || autoId;
+  return (
+    <div className={`flex flex-col gap-1.5 ${className}`}>
+      {label && <label htmlFor={fieldId} className="text-sm font-medium text-[var(--text-primary)]">{label}</label>}
+      <select id={fieldId} value={value} onChange={(e) => onChange(e.target.value)} className={`${inputClass} cursor-pointer`}>
+        {placeholder && <option value="" disabled>{placeholder}</option>}
+        {options.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
+      </select>
+    </div>
+  );
+}
