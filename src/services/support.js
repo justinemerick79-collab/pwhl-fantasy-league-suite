@@ -1,7 +1,6 @@
 // Customer support and suggestions: thin wrappers over the callables in functions/support.js (every write is on the
 // server; the browser only reads). Labels for categories and statuses live here so every screen words them the same.
-import { httpsCallable } from 'firebase/functions';
-import { functions } from '../firebase';
+import { callFunction } from './errorReporting';
 import { track } from './analytics';
 
 /** Same keys as functions/support.js#SUPPORT_CATEGORIES — keep in step. */
@@ -36,7 +35,7 @@ export const SUGGESTION_STATUS = {
 };
 export const BOARD_STATUSES = ['open', 'under_review', 'planned', 'in_progress', 'done', 'declined'];
 
-const call = async (name, data) => (await httpsCallable(functions, name)(data)).data;
+const call = async (name, data) => (await callFunction(name, data)).data;
 
 /** Sends a support request. `context` adds the page and league, so staff can find the problem. */
 export async function submitSupportRequest({ category, message, page, leagueId }) {

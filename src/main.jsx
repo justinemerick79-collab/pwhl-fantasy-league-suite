@@ -68,6 +68,10 @@ async function init() {
   }
 
   try {
+    // Error reporting first, so an error in a provider is reported too (issue #19).
+    const { installGlobalErrorHandlers } = await import('./services/errorReporting.js');
+    installGlobalErrorHandlers();
+    const { default: ErrorBoundary } = await import('./components/ErrorBoundary.jsx');
     const { AuthProvider } = await import('./contexts/AuthContext.jsx');
     const { TimeTravelProvider } = await import('./contexts/TimeTravelContext.jsx');
     const { DataProvider } = await import('./contexts/DataContext.jsx');
@@ -76,19 +80,22 @@ async function init() {
 
     createRoot(document.getElementById('root')).render(
       <StrictMode>
-        <AuthProvider>
-          <TimeTravelProvider>
-            <DataProvider>
-              <FeedbackProvider>
-                <App />
-              </FeedbackProvider>
-            </DataProvider>
-          </TimeTravelProvider>
-        </AuthProvider>
+        <ErrorBoundary name="root">
+          <AuthProvider>
+            <TimeTravelProvider>
+              <DataProvider>
+                <FeedbackProvider>
+                  <App />
+                </FeedbackProvider>
+              </DataProvider>
+            </TimeTravelProvider>
+          </AuthProvider>
+        </ErrorBoundary>
       </StrictMode>,
     );
   } catch (err) {
     console.error("❌ App Initialization Failed:", err);
+    import('./services/errorReporting.js').then(m => m.reportError(err, { kind: 'error', source: 'init' })).catch(() => {});
     if (typeof document !== 'undefined') {
       const rootEl = document.getElementById('root');
       if (rootEl) {

@@ -1,6 +1,6 @@
-import { db, auth, functions } from '../firebase.js';
-import { httpsCallable } from 'firebase/functions';
+import { db, auth } from '../firebase.js';
 import { track } from './analytics';
+import { callFunction } from './errorReporting';
 import { 
   collection, 
   doc, 
@@ -46,7 +46,7 @@ export function normalizeInviteCode(code) {
  */
 export async function createLeague(name, maxTeams, userId, teamName, seasonId, owner = {}) {
   assertSignedInAs(userId);
-  const { data } = await httpsCallable(functions, 'createLeague')({
+  const { data } = await callFunction('createLeague', {
     name, maxTeams, teamName, seasonId: seasonId ?? null,
     ownerFirstName: owner.firstName, ownerLastName: owner.lastName, // required by the server (CEO, 2026-12-04)
   });
@@ -65,7 +65,7 @@ export async function joinLeague(inviteCode, userId, teamName, owner = {}) {
     throw new Error("Invite code is required.");
   }
   assertSignedInAs(userId);
-  const { data } = await httpsCallable(functions, 'joinLeague')({
+  const { data } = await callFunction('joinLeague', {
     inviteCode, teamName, ownerFirstName: owner.firstName, ownerLastName: owner.lastName,
   });
   return data;
@@ -76,7 +76,7 @@ export async function joinLeague(inviteCode, userId, teamName, owner = {}) {
  * and returns its data. Errors keep the server's message, which the screens show.
  */
 async function callServer(name, payload) {
-  const { data } = await httpsCallable(functions, name)(payload);
+  const { data } = await callFunction(name, payload);
   return data;
 }
 

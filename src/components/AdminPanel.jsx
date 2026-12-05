@@ -14,6 +14,7 @@ import AdminCard from './admin/AdminCard';
 import SeasonSelect from './admin/SeasonSelect';
 import UsersList from './admin/UsersList';
 import LogoReportsCard from './admin/LogoReportsCard';
+import ClientErrorsCard from './admin/ClientErrorsCard';
 import NameReportsCard from './admin/NameReportsCard';
 import SupportRequests from './admin/SupportRequests';
 import SuggestionsAdmin from './admin/SuggestionsAdmin';
@@ -455,6 +456,8 @@ export default function AdminPanel() {
               </Button>
             </div>
           </AdminCard>
+
+          <ClientErrorsCard />
 
           <LogoReportsCard />
 

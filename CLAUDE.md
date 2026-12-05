@@ -29,6 +29,9 @@ Issues. Write for the CEO with `.claude/team/WRITING_STANDARD.md` (ASD-STE100 ba
 npm run dev        # Vite dev server — REQUIRED for any live PWHL API work (see API proxy below)
 npm run build      # Vite build to dist/
 npm run lint       # eslint (6 findings, all accepted — see Linting below)
+npm run lint:gate  # the CI lint gate: passes with those 6 or fewer, fails on any other finding
+npm run test:pure  # the three pure-logic tests (no emulator)
+npm run test:emulator  # every emulator test through `firebase emulators:exec` (scripts/runEmulatorTests.js)
 
 node check-pwhl-feed.js   # upstream PWHL feed health check — read-only, no emulator needed
 ```
@@ -44,8 +47,9 @@ firebase deploy --only firestore:rules
 
 ### Integration tests
 
-There is no test runner and no `npm test`. The root `test-*.js` and `verify-test-league.js` files are
-standalone end-to-end scripts that drive the **Firebase emulator**. Run one at a time:
+There is no `npm test`. The root `test-*.js` and `verify-test-league.js` files are standalone end-to-end
+scripts that drive the **Firebase emulator**. `npm run test:emulator` runs all of them one after another
+(`scripts/runEmulatorTests.js`, a list — **add a new script to it**; pass names to run only some). Run one by hand:
 
 ```bash
 firebase emulators:start --only functions,firestore,auth   # separate terminal
@@ -117,8 +121,12 @@ Current state when run against the emulator with the repo's own rules:
 | `test-name-safety.js` | **passes** — name filter, renames, create/join names, owner names, name reports, rescan, hidden teams, trade-offer limit; `--only firestore,auth` |
 | `test-draft-queue.js` | **passes** — queue-aware auto-pick (server/browser parity, callables, trigger); `--only functions,firestore,auth` |
 | `test-customer-support.js` | **passes** — support requests, support tier, suggestions (duplicates, votes, merge, remove), matcher parity; `--only functions,firestore,auth` |
+| `test-client-errors.js` | **passes** — browser error reports: scrubbing, grouping, signed-out reports, rate limit, admin-only read and resolve; `--only functions,firestore,auth` |
 
-All thirty-one pass. Tests that run the real sync must wait for the background `onGameSummaryWritten` writes to
+All thirty-two pass. (`test-draft-system.js`, `test-emulator-time-travel.js`, `test-stats-calculations.js`,
+`test-transactions-phase1.js` and `test-firestore.js` were deleted on 2026-12-04: they had no emulator guard, wrote through
+the browser SDK to **production** — creating a real Auth user — and their writes are now refused by the rules anyway; the
+tests above cover what they checked.) Tests that run the real sync must wait for the background `onGameSummaryWritten` writes to
 stop before cleanup (see `test-season-weeks.js`), or leftover players leak into later tests (`test-bot-draft.js`). `test-admin-callables.js` also needs the Functions emulator on port 5001, so start all three
 emulators — or run any of these via `firebase emulators:exec --only functions,firestore,auth "npx tsx <script>"`,
 which starts the emulators, sets both env vars, runs the script and shuts down.
@@ -774,7 +782,7 @@ Raw PWHL (HockeyTech) summary shape, which the aggregation code depends on:
 - Goalies: `summary.goalies.home[]` / `summary.goalies.visitor[]` (`seconds` = TOI)
 - Assists and PP/SH assists are **derived from `summary.goals[]`**, not present on the skater records
 
-### Cloud Functions (`functions/`, Node 20)
+### Cloud Functions (`functions/`, Node 22)
 
 Still on `firebase-functions` v4 with a mix of v1 (`functions.pubsub`, `functions.https.onCall`) and
 v2 (`onDocumentWritten`) APIs. `functions/index.js` is ~3400 lines.
@@ -1031,6 +1039,59 @@ a team name — add a new team there). The PWHL site has no RSS; Google News is 
 - `home/NewsSection.jsx` lists the newest 15 under the league cards; each row opens the article in a new tab
   (`noopener noreferrer`). With no news, the section is hidden. Times use the real clock (news is real-world).
 
+### Error reporting (issue #19)
+
+G1 safety net, 2026-12-04. No outside vendor: browser errors go to our own Firestore.
+
+- **Browser** (`src/services/errorReporting.js`): `installGlobalErrorHandlers()` (window `error` and `unhandledrejection`,
+  installed in `main.jsx` before the providers load), the root `components/ErrorBoundary.jsx` ("Something went wrong" +
+  Retry, which reloads; also catches a lazy screen whose file is gone after a deploy), and failed callables:
+  `callFunction(name, payload)` replaces `httpsCallable` in `leagueService`, `support` and `teamLogo`, and reports only
+  server or network failures (`internal`, `unknown`, `deadline-exceeded`, `data-loss`, `unavailable`, `unimplemented`) —
+  a refusal with a message for the manager is not a bug. Use `callFunction` for new callables. At most 20 reports a page
+  load and the same error once a minute. On localhost nothing is sent unless `?errorDebug`; reports log `[errors]`.
+  Error reports do **not** follow the "Usage data" switch (no personal data; they are how a lost save is found).
+- **Server** (`functions/clientErrors.js`, callables `reportClientError` — signed out too — and `resolveClientError`, admin):
+  one `client_errors/{fingerprint}` doc per distinct error (kind + message with digits ignored + first stack line +
+  callable), with `count`, `userCount` (exact to 10, then "10+"), `sampleUids`, `signedOutCount`, page path, league id,
+  build (`VITE_APP_RELEASE` from `vite.config.js`: commit), user agent. A new report of a resolved error opens it again.
+  **Ids only**: the server scrubs emails, URL query strings and 9+ digit runs from every field and keeps the page as a
+  path. Limits in `client_error_limits`: 30 an hour per user, 300 an hour for all signed-out visitors together.
+- **Admin console → Controls → Browser errors** (`admin/ClientErrorsCard.jsx`): open errors, newest first, Details
+  (stack, component stack, last uid, league), Resolve. `client_errors` is admin read, server write.
+- **Cloud Functions errors** are not alerted yet: that needs a Cloud Monitoring alert policy with the CEO's email (a
+  console step: `docs/g1-console-steps.md`).
+
+### CI (issue #21)
+
+`.github/workflows/ci.yml`, on every pull request and push to `main`; it never deploys and holds no credentials.
+
+- `checks`: `npm ci`, `npm run lint:gate`, `npm run build`, `npm run test:pure`.
+- `emulator-tests`: Java 21 (Temurin) + `firebase-tools@15`, `npm ci` in the root and `functions/`, then
+  `firebase emulators:exec --project pwhl-fantasy-mobile-26 --only functions,firestore,auth,storage "node scripts/runEmulatorTests.js"`,
+  then `test-live-scores.js` alone with `--only firestore,auth` (`--no-functions`: with the Functions emulator its own
+  trigger rewrites the scores it checks). CI has no Firebase login, so the Functions emulator's default bucket is
+  `<project>.appspot.com`; the job sets `TEST_STORAGE_BUCKET` to it for `test-team-logos.js`.
+  Three scripts read the live PWHL feed (`test-season-weeks`, `test-data-sync`, `test-beta-rehearsal`), so a feed outage
+  can fail CI without a code fault; the summary names the script.
+
+### Backups and alerts
+
+Checked 2026-12-04 with `firebase firestore:databases:get "(default)"` and `firebase firestore:backups:schedules:list`:
+**point-in-time recovery is off, there are no backup schedules or backups, and delete protection is off.** Turning them
+on changes production, so it waits for the CEO. The commands (Firebase CLI, already signed in):
+
+```bash
+firebase firestore:databases:update "(default)" --point-in-time-recovery ENABLED --delete-protection ENABLED
+firebase firestore:backups:schedules:create --recurrence DAILY --retention 7d
+firebase firestore:backups:schedules:create --recurrence WEEKLY --day-of-week SUNDAY --retention 14w
+```
+
+PITR keeps every version for 7 days (read any minute back); backups keep whole copies. A restore always makes a **new**
+database (`firebase firestore:databases:restore -d restore-drill -b <backup name>`), never overwrites `(default)`; do
+one drill before the beta and compare document counts. The CEO steps, with the Cloud Functions error alert, are in
+`docs/g1-console-steps.md`.
+
 ### Product analytics
 
 `src/services/analytics.js` wraps Firebase Analytics (GA4). Call `track(name, params)`; it never throws, does
@@ -1084,7 +1145,8 @@ Node scripts produced a flood of spurious `'process' is not defined`. `no-unused
 to allow an unused `catch (e)` binding and `_`-prefixed parameters.
 
 **`npm run lint` reports 6 findings, down from 415, and all 6 are accepted (below). Treat lint as a clean
-gate: any new finding is yours.** Every other rule is at zero, and several mean a real bug if they fire —
+gate: any new finding is yours.** CI enforces it: `scripts/lintGate.js` lists the accepted findings per file and
+fails on any other one (lower a file's count there when one is fixed). Every other rule is at zero, and several mean a real bug if they fire —
 `no-undef` (a `ReferenceError` waiting to happen), `react-hooks/rules-of-hooks` (hook-order corruption),
 `react-hooks/refs` (impure render), `react-hooks/immutability` (use before declaration),
 `react-hooks/exhaustive-deps` (stale closure).

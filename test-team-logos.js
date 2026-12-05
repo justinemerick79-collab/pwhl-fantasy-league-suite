@@ -36,7 +36,10 @@ const { getStorage } = fnRequire("firebase-admin/storage");
 const sharp = fnRequire("sharp");
 const teamLogos = fnRequire("./teamLogos.js");
 const { loadLeagueForMember } = fnRequire("./rosterActions.js");
-const BUCKET = "pwhl-fantasy-mobile-26.firebasestorage.app";
+// Must be the bucket the Functions emulator's trigger uses. Signed in to the Firebase CLI, that is the project's real
+// bucket (below). Signed out — as in CI — the emulator falls back to "<project>.appspot.com", so CI sets
+// TEST_STORAGE_BUCKET; otherwise the trigger deletes in another bucket and the "trigger deletes" checks fail.
+const BUCKET = process.env.TEST_STORAGE_BUCKET || "pwhl-fantasy-mobile-26.firebasestorage.app";
 initializeApp({ projectId: "pwhl-fantasy-mobile-26", storageBucket: BUCKET });
 const adb = getFirestore();
 const bucket = getStorage().bucket();
