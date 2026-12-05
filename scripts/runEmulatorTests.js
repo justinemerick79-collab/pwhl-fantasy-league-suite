@@ -2,6 +2,11 @@
  * Runs every emulator test script one at a time and prints a summary (CI, and by hand):
  *
  *   firebase emulators:exec --only functions,firestore,auth,storage "node scripts/runEmulatorTests.js"
+ *   firebase emulators:exec --only firestore,auth "node scripts/runEmulatorTests.js --no-functions"
+ *
+ * Scripts in NO_FUNCTIONS call a trigger's module directly and must run WITHOUT the Functions emulator: with it, the
+ * real trigger writes the same documents at the same time and the test's "nothing rewritten" check fails.
+ * `npm run test:emulator` runs both groups.
  *
  * `emulators:exec` sets FIRESTORE_EMULATOR_HOST and FIREBASE_AUTH_EMULATOR_HOST; every script refuses to run
  * without them (test-support.js#requireEmulator). Pass script names to run only those. Exits 1 if any script fails.
@@ -38,7 +43,6 @@ const SCRIPTS = [
   "test-server-transactions.js",
   "test-playoffs.js",
   "test-live-scoring.js",
-  "test-live-scores.js",
   "test-player-universe.js",
   "test-season-pool.js",
   "test-external-sources.js",
@@ -49,13 +53,17 @@ const SCRIPTS = [
   "test-beta-rehearsal.js",
 ];
 
+const NO_FUNCTIONS = ["test-live-scores.js"];
+
 if (!process.env.FIRESTORE_EMULATOR_HOST || !process.env.FIREBASE_AUTH_EMULATOR_HOST) {
   console.error("❌ Run this inside `firebase emulators:exec` (FIRESTORE_EMULATOR_HOST and FIREBASE_AUTH_EMULATOR_HOST are not set).");
   process.exit(1);
 }
 
-const only = process.argv.slice(2);
-const list = only.length ? SCRIPTS.filter(s => only.includes(s)) : SCRIPTS;
+const args = process.argv.slice(2);
+const group = args.includes("--no-functions") ? NO_FUNCTIONS : SCRIPTS;
+const only = args.filter(a => !a.startsWith("--"));
+const list = only.length ? group.filter(s => only.includes(s)) : group;
 const results = [];
 for (const script of list) {
   console.log(`\n━━━━━━━━ ${script} ━━━━━━━━`);

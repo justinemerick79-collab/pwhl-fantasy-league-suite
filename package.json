@@ -10,7 +10,7 @@
     "preview": "vite preview",
     "lint:gate": "node scripts/lintGate.js",
     "test:pure": "tsx test-home-cards.js && tsx test-pwhl-schedule.js && tsx test-league-value.js",
-    "test:emulator": "firebase emulators:exec --only functions,firestore,auth,storage \"node scripts/runEmulatorTests.js\""
+    "test:emulator": "firebase emulators:exec --only functions,firestore,auth,storage \"node scripts/runEmulatorTests.js\" && firebase emulators:exec --only firestore,auth \"node scripts/runEmulatorTests.js --no-functions\""
   },
   "dependencies": {
     "firebase": "^12.12.1",
