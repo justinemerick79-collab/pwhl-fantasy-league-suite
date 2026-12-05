@@ -1,8 +1,7 @@
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useCallback, useRef, lazy, Suspense } from 'react';
 import { isOptedOut, setOptOut } from './services/analytics';
 import './index.css';
 import AuthModal from './components/AuthModal';
-import AdminPanel from './components/AdminPanel';
 import GetStarted from './components/GetStarted';
 import AppHeader from './components/shell/AppHeader';
 import TabBar from './components/shell/TabBar';
@@ -11,22 +10,17 @@ import LeagueNav from './components/shell/LeagueNav';
 import DraftBanner from './components/shell/DraftBanner';
 import SimulationBar from './components/shell/SimulationBar';
 import { LeagueSheet, AccountSheet } from './components/shell/ShellSheets';
-import Matchup from './components/Matchup';
-import Roster from './components/Roster';
-import Players from './components/Players';
-import League from './components/League';
-import DraftRoom from './components/DraftRoom';
 import Home from './components/home/Home';
-import HelpCenter from './components/help/HelpCenter';
 import { helpPath } from './components/help/helpContent';
-import Suggestions from './components/suggestions/Suggestions';
 import ContactSupportSheet from './components/support/ContactSupportSheet';
+import { SkeletonRows } from './components/ui/States';
 import { useAuth } from './contexts/AuthContext';
 import { useTimeTravel } from './contexts/TimeTravelContext';
 import { useToast, useConfirm } from './contexts/FeedbackContext';
 import { db, functions } from './firebase.js';
 import { collection, query, where, getDocs, doc, getDoc, updateDoc, onSnapshot } from 'firebase/firestore';
 import { withRetry } from './services/retry';
+import { timeTrace } from './services/perf';
 import { httpsCallable } from 'firebase/functions';
 import { getLeagueStage, isPreDraftStage } from './services/leagueStage';
 
@@ -82,6 +76,25 @@ const pickDefaultLeague = (leagues, uid) => {
   if (last) return last;
   return [...leagues].sort((a, b) => createdMs(b) - createdMs(a))[0];
 };
+
+// Screens load their code when first opened (Phase 2 speed plan, 2026-12-04): the first download carries only the
+// shell and Home. League screens are fetched in the background once a league is open (see the prefetch effect).
+const loadMatchup = () => import('./components/Matchup');
+const loadRoster = () => import('./components/Roster');
+const loadPlayers = () => import('./components/Players');
+const loadLeague = () => import('./components/League');
+const Matchup = lazy(loadMatchup);
+const Roster = lazy(loadRoster);
+const Players = lazy(loadPlayers);
+const League = lazy(loadLeague);
+const DraftRoom = lazy(() => import('./components/DraftRoom'));
+const AdminPanel = lazy(() => import('./components/AdminPanel'));
+const HelpCenter = lazy(() => import('./components/help/HelpCenter'));
+const Suggestions = lazy(() => import('./components/suggestions/Suggestions'));
+
+function ScreenFallback() {
+  return <div className="pt-2" aria-busy="true"><SkeletonRows count={8} /></div>;
+}
 
 function App() {
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
@@ -356,7 +369,9 @@ function App() {
     try {
       const q = query(collection(db, 'fantasy_leagues'), where('members', 'array-contains', currentUser.uid));
       // Retries a slow or dropped read (services/retry.js): a slow first load used to leave Home empty.
+      const listTrace = timeTrace('league_list');
       const snap = await withRetry(() => getDocs(q), { label: 'League list' });
+      listTrace.stop({ count: snap.size });
       const leagues = snap.docs.map(d => ({ id: d.id, ...d.data() }));
       setMyLeagues(leagues);
       
@@ -460,6 +475,18 @@ function App() {
       (err) => console.error('Active league listener failed:', err),
     );
     return unsub;
+  }, [currentUser, activeLeagueId]);
+
+  // Once a league is open, fetch the league screens' code in the background, so a tab switch does not wait for it.
+  useEffect(() => {
+    if (!currentUser || !activeLeagueId) return undefined;
+    const run = () => { loadMatchup(); loadRoster(); loadPlayers(); loadLeague(); };
+    if (typeof window.requestIdleCallback === 'function') {
+      const id = window.requestIdleCallback(run, { timeout: 4000 });
+      return () => window.cancelIdleCallback(id);
+    }
+    const t = setTimeout(run, 1500);
+    return () => clearTimeout(t);
   }, [currentUser, activeLeagueId]);
 
   // After a create or join on the Get Started screen: open the new league on
@@ -583,11 +610,12 @@ function App() {
         onGoToDraft={() => selectTab('draft_room')}
       />
 
-      {currentUser && isAdminView && !activeSitePage && <AdminPanel />}
+      {currentUser && isAdminView && !activeSitePage && <Suspense fallback={<ScreenFallback />}><AdminPanel /></Suspense>}
 
       {/* Help centre (public) and Suggestions (signed in). The logo goes Home; breadcrumbs go to the help home. */}
       {activeSitePage && (
         <main className="max-w-3xl mx-auto px-4 pt-4 md:pt-6 pb-[calc(40px+env(safe-area-inset-bottom))] md:pb-10">
+          <Suspense fallback={<ScreenFallback />}>
           {activeSitePage.kind === 'help' ? (
             <HelpCenter
               route={activeSitePage}
@@ -600,6 +628,7 @@ function App() {
           ) : (
             <Suggestions uid={currentUser.uid} />
           )}
+          </Suspense>
         </main>
       )}
 
@@ -645,6 +674,7 @@ function App() {
             />
           )}
 
+          <Suspense fallback={<ScreenFallback />}>
           {displayTab === 'matchup' && <Matchup activeLeagueId={activeLeagueId} setCurrentTab={setCurrentTab} />}
           {displayTab === 'roster' && <Roster activeLeagueId={activeLeagueId} />}
           {displayTab === 'players' && (
@@ -659,6 +689,7 @@ function App() {
             <League activeLeagueId={activeLeagueId} initialTab={displayTab} setActiveLeagueId={handleSetActiveLeague} />
           )}
           {displayTab === 'draft_room' && <DraftRoom activeLeagueId={activeLeagueId} setCurrentTab={setCurrentTab} />}
+          </Suspense>
         </main>
       )}
 

@@ -8,12 +8,13 @@
 
 import { connectAuthEmulator, signInWithEmailAndPassword, createUserWithEmailAndPassword } from "firebase/auth";
 import { connectFirestoreEmulator, doc as clientDoc, setDoc as clientSetDoc } from "firebase/firestore";
+import { connectFunctionsEmulator } from "firebase/functions";
 import { requireEmulator, emulatorHosts, createAdminFixtures } from "./test-support.js";
 // Imported for their side effect of being the SAME client instances leagueService
 // writes through. This script previously built its own Firebase app and never
 // connected an emulator, so running it created a real Auth user and wrote and
 // deleted documents in PRODUCTION.
-import { db as clientDb, auth } from "./src/firebase.js";
+import { db as clientDb, auth, functions as clientFunctions } from "./src/firebase.js";
 import { saveDailyLineup, getDailyLineup } from "./src/services/leagueService.js";
 
 requireEmulator("test-daily-lineups.js");
@@ -23,6 +24,8 @@ requireEmulator("test-daily-lineups.js");
 const hosts = emulatorHosts();
 connectFirestoreEmulator(clientDb, hosts.firestore.host, hosts.firestore.port);
 connectAuthEmulator(auth, hosts.authUrl);
+// Lineups are saved by the saveLineup callable (functions/lineups.js): start the Functions emulator too.
+connectFunctionsEmulator(clientFunctions, "127.0.0.1", 5001);
 
 // Privileged fixture seeding bypasses rules via the Admin SDK; the exercised app
 // code paths above keep using the client SDK, as the app does.
@@ -218,15 +221,16 @@ async function runTest() {
     await setDoc(teamRef, { players: ["pwhl_1", "pwhl_8"] }, { merge: true });
     console.log("⭐ PASSED: the dropped player is not shown, so a save cannot include her.");
 
-    // The rule (firestore.rules#lineupDateOpen) is checked with direct browser writes, as a manager's own app.
+    // The clock rule lives in the saveLineup callable now (functions/lineups.js, rosterActions.leagueNow);
+    // the browser may not write daily_lineups at all.
     const pacificToday = new Intl.DateTimeFormat("sv-SE", { timeZone: "America/Los_Angeles" }).format(new Date());
     const tryWrite = async (date) => {
       try {
-        await clientSetDoc(clientDoc(clientDb, lineupPath(date)), { date, activeLineup: { D1: "pwhl_8" }, bench: ["pwhl_1"], source: "user" });
+        await saveDailyLineup(leagueId, teamId, date, { D1: "pwhl_8" }, ["pwhl_1"]);
         createdDocs.push(doc(db, lineupPath(date)));
         return "allowed";
       } catch (e) {
-        if (e.code === "permission-denied") return "refused";
+        if (/past date/i.test(e.message)) return "refused";
         throw e;
       }
     };
@@ -235,6 +239,15 @@ async function runTest() {
       if (got !== expected) throw new Error(`FAIL: ${what}: expected ${expected}, got ${got}`);
       console.log(`⭐ PASSED: ${what} (${got})`);
     };
+
+    console.log("\n🚀 STEP 8b: The browser cannot write a lineup directly (server only)...");
+    try {
+      await clientSetDoc(clientDoc(clientDb, lineupPath("2099-01-01")), { date: "2099-01-01", activeLineup: {}, bench: ["pwhl_1"] });
+      throw new Error("FAIL: a browser lineup write was allowed.");
+    } catch (e) {
+      if (e.code !== "permission-denied") throw e;
+      console.log("⭐ PASSED: browser lineup write refused.");
+    }
 
     console.log("\n🚀 STEP 9: Test mode OFF with a stale future test date: real days follow the real clock...");
     await setDoc(simStateRef, { testModeActive: false, current_simulated_date: "2099-01-01" }, { merge: true });

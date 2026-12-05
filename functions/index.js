@@ -1,5 +1,5 @@
 const { onSchedule } = require("firebase-functions/v2/scheduler");
-const { onCall, HttpsError } = require("firebase-functions/v2/https");
+const { onCall, onRequest, HttpsError } = require("firebase-functions/v2/https");
 const { onDocumentWritten } = require("firebase-functions/v2/firestore");
 const { initializeApp } = require("firebase-admin/app");
 const { getFirestore } = require("firebase-admin/firestore");
@@ -86,6 +86,23 @@ for (const [name, fn] of Object.entries({
 /**
  * Draft room (functions/draftRoom.js): any member starts a draft whose time has passed.
  */
+// Daily lineup saves (functions/lineups.js). CEO 2026-12-04: one small instance kept warm, so a manager's move never
+// waits for a cold start. Estimate: about US$2.70 a month idle (one-sixth vCPU, 256 MiB). A CPU under 1 serves one
+// request at a time; extra saves at the same moment start extra instances (those can be cold).
+const lineups = require("./lineups");
+exports.saveLineup = onCall(
+  { region: "us-central1", minInstances: 1, cpu: "gcf_gen1", memory: "256MiB", concurrency: 1, timeoutSeconds: 30 },
+  async (request) => {
+    requireSignedIn(request);
+    return lineups.saveLineup(db, request.auth, request.data || {});
+  }
+);
+
+// Season reference file for the CDN (functions/seasonBundle.js): /bundles/season/<id> via the Hosting rewrite.
+const seasonBundle = require("./seasonBundle");
+exports.seasonBundle = onRequest({ region: "us-central1", memory: "512MiB", timeoutSeconds: 60 }, (req, res) =>
+  seasonBundle.handleSeasonBundle(db, req, res));
+
 const draftRoom = require("./draftRoom");
 exports.startDueDraft = onCall({ region: "us-central1" }, async (request) => {
   requireSignedIn(request);

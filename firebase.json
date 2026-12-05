@@ -14,6 +14,13 @@
     ],
     "rewrites": [
       {
+        "source": "/bundles/**",
+        "function": {
+          "functionId": "seasonBundle",
+          "region": "us-central1"
+        }
+      },
+      {
         "source": "**",
         "destination": "/index.html"
       }
