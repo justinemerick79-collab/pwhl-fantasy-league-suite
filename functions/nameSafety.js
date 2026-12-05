@@ -51,4 +51,39 @@ function nameProblem(name) {
 
 const NAME_REFUSED = "Choose a different name.";
 
-module.exports = { nameProblem, NAME_REFUSED };
+/**
+ * Longer text other members see (suggestions). Contact details as for names, but the blocked lists are checked word
+ * by word: squashing a whole sentence joins words ("push it" → "pushit"), which a name never does.
+ */
+function textProblem(text) {
+  const raw = String(text || "");
+  if (/[^\s@]+@[^\s@]+\.[a-z]{2,}/i.test(raw) || /https?:|www\./i.test(raw)) return "contact";
+  if (/\d[\d\s().-]{8,}\d/.test(raw) && (raw.replace(/[\s().+-]/g, "").match(/\d{7,}/))) return "contact";
+  for (const t of tokens(leet(fold(raw)))) {
+    if (WORDS.has(t) || (t.endsWith("s") && WORDS.has(t.slice(0, -1)))) return "blocked";
+    if (ANYWHERE.some(a => t.includes(a))) return "blocked";
+  }
+  return null;
+}
+const TEXT_REFUSED = "Remove links, contact details or offensive words, then try again.";
+
+/**
+ * A person's first or last name (team owners; CEO, 2026-12-04). Real names hit the team-name lists ("Dick" is a word
+ * term, "Shitara" contains an anywhere term), so names are checked as whole words only, against both lists, and a few
+ * real names the word list holds are allowed. Letters (any alphabet), spaces, hyphens, apostrophes and periods
+ * only, so no links, numbers or contact details.
+ */
+const REAL_NAMES = new Set(["dick", "dyke"]); // a given name and a surname ("Van Dyke") the word list blocks
+function personNameProblem(name) {
+  const raw = String(name || "").trim();
+  if (!raw) return "empty";
+  if (!/^[\p{L}\p{M}][\p{L}\p{M} .'’-]*$/u.test(raw)) return "characters";
+  for (const t of fold(raw).split(/[^a-z]+/).filter(Boolean)) {
+    if (REAL_NAMES.has(t)) continue;
+    if (WORDS.has(t) || ANYWHERE.includes(t)) return "blocked";
+  }
+  return null;
+}
+const PERSON_NAME_REFUSED = "Enter your real first and last name.";
+
+module.exports = { nameProblem, NAME_REFUSED, textProblem, TEXT_REFUSED, personNameProblem, PERSON_NAME_REFUSED };

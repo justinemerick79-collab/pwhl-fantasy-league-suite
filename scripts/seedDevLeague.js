@@ -52,7 +52,12 @@ const db = getFirestore(initializeApp({ projectId: "pwhl-fantasy-mobile-26" }, "
 // ── Test accounts (emulator only) ───────────────────────────────────────────
 const DEV_EMAIL = "dev_manager@example.com";
 const DEV_PASSWORD = "DevManager123!";
-const OTHERS = ["dev_rival1", "dev_rival2", "dev_rival3"].map(n => ({ email: `${n}@example.com`, team: n.replace("dev_", "").replace(/^\w/, c => c.toUpperCase()) + " Skaters" }));
+const RIVAL_OWNERS = [["Riley", "Moreau"], ["Sasha", "Kaur"], ["Jamie", "Okafor"]]; // invented owner names
+const OTHERS = ["dev_rival1", "dev_rival2", "dev_rival3"].map((n, i) => ({
+  email: `${n}@example.com`,
+  team: n.replace("dev_", "").replace(/^\w/, c => c.toUpperCase()) + " Skaters",
+  owner: { firstName: RIVAL_OWNERS[i][0], lastName: RIVAL_OWNERS[i][1] },
+}));
 
 // ── A made-up season with realistic-looking (invented) players ─────────────
 const REG = "9921", PRE = "9920";
@@ -151,13 +156,13 @@ console.log("· users + league");
 // Users, league, joins.
 const youUid = await signInAs(DEV_EMAIL, DEV_PASSWORD);
 await db.collection("users").doc(youUid).set({ email: DEV_EMAIL, role: "user" }, { merge: true });
-const created = await svc.createLeague("Dev League", 4, youUid, "Dev Dynamos", REG);
+const created = await svc.createLeague("Dev League", 4, youUid, "Dev Dynamos", REG, { firstName: "Dev", lastName: "Manager" });
 const others = [];
 // `filling` leaves the league half full; every other stage fills it.
 for (const o of stage === "filling" ? OTHERS.slice(0, 1) : OTHERS) {
   const uid = await signInAs(o.email, DEV_PASSWORD);
   await db.collection("users").doc(uid).set({ email: o.email, role: "user" }, { merge: true });
-  await svc.joinLeague(created.inviteCode, uid, o.team);
+  await svc.joinLeague(created.inviteCode, uid, o.team, o.owner);
   others.push({ ...o, uid });
 }
 

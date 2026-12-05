@@ -17,6 +17,10 @@ import Players from './components/Players';
 import League from './components/League';
 import DraftRoom from './components/DraftRoom';
 import Home from './components/home/Home';
+import HelpCenter from './components/help/HelpCenter';
+import { helpPath } from './components/help/helpContent';
+import Suggestions from './components/suggestions/Suggestions';
+import ContactSupportSheet from './components/support/ContactSupportSheet';
 import { useAuth } from './contexts/AuthContext';
 import { useTimeTravel } from './contexts/TimeTravelContext';
 import { useToast, useConfirm } from './contexts/FeedbackContext';
@@ -29,6 +33,17 @@ import { getLeagueStage, isPreDraftStage } from './services/leagueStage';
 // 'home' is the base URL '/' (CEO, 2026-12-02): login lands there; other paths still open their page.
 const HOME_TAB = 'home';
 const VALID_TABS = [HOME_TAB, 'matchup', 'roster', 'players', 'draft_room', ...LEAGUE_TABS, 'settings', 'teams', 'league_menu'];
+
+// Pages outside any league (CEO, 2026-12-04): the help centre (/help, /help/<section>, /help/<section>/<article>;
+// public) and Suggestions (/suggestions; signed in only — signed out it goes to '/').
+// → { kind: 'help', section, article } | { kind: 'suggestions' } | null
+const parseSitePath = (path) => {
+  const parts = path.split('/').filter(Boolean);
+  if (parts[0] === 'help' && parts.length <= 3) return { kind: 'help', section: parts[1] || null, article: parts[2] || null };
+  if (parts[0] === 'suggestions' && parts.length === 1) return { kind: 'suggestions' };
+  return null;
+};
+const sitePath = (page) => (page.kind === 'help' ? helpPath(page) : '/suggestions');
 
 // 'YYYY-MM-DD' (or ISO) → 'Dec 3'. Noon avoids a UTC-midnight day shift.
 const shortDate = (str) => {
@@ -76,7 +91,13 @@ function App() {
     const tab = window.location.pathname.slice(1);
     return VALID_TABS.includes(tab) ? tab : HOME_TAB;
   });
-  const [isAdminView, setIsAdminView] = useState(false);
+  // AuthProvider renders App only once auth and the role are known, so a cold load of /admin-console can open it here.
+  // (The URL-sync effect runs before the path parser and would otherwise rewrite the address to '/'.)
+  const { currentUser, isStaff, logout } = useAuth();
+  const [isAdminView, setIsAdminView] = useState(() => Boolean(currentUser && isStaff && window.location.pathname === '/admin-console'));
+  // Help centre or Suggestions, when one is open (see parseSitePath). Takes the screen; no league tab bar.
+  const [sitePage, setSitePage] = useState(() => parseSitePath(window.location.pathname));
+  const [isContactOpen, setIsContactOpen] = useState(false);
   
   const [activeLeagueId, setActiveLeagueId] = useState(localStorage.getItem('pwhl_active_league') || null);
   const [activeLeagueName, setActiveLeagueName] = useState('Select League');
@@ -97,7 +118,6 @@ function App() {
   // Shows the inline Get Started screen (create / join), from Home's "Join or start a league" or the switcher.
   const [showGetStarted, setShowGetStarted] = useState(false);
 
-  const { currentUser, isAdmin, logout } = useAuth();
   const toast = useToast();
   const confirm = useConfirm();
 
@@ -266,9 +286,11 @@ function App() {
   // Helper to sync the state to the URL path
   // Stable: reads nothing from component scope.
   // Home, and every page while no league is open, is '/'.
-  const updateUrl = useCallback((adminView, tab, leagueId) => {
+  const updateUrl = useCallback((adminView, tab, leagueId, page = null) => {
     let path = '/';
-    if (adminView) {
+    if (page) {
+      path = sitePath(page);
+    } else if (adminView) {
       path = '/admin-console';
     } else if (leagueId && tab !== HOME_TAB) {
       path = `/${tab}`;
@@ -281,9 +303,18 @@ function App() {
   // Helper to parse the current URL path and update the component state
   const parsePathAndSetState = useCallback((path) => {
     if (!currentUser) return;
+
+    const page = parseSitePath(path);
+    setSitePage(page);
+    if (page) {
+      setIsAdminView(false);
+      setShowGetStarted(false);
+      return;
+    }
     
     if (path === '/admin-console') {
-      if (isAdmin) {
+      // Admins and the support tier (CEO, 2026-12-04).
+      if (isStaff) {
         setIsAdminView(true);
       } else {
         setIsAdminView(false);
@@ -296,7 +327,7 @@ function App() {
       setCurrentTab(VALID_TABS.includes(tabName) ? tabName : HOME_TAB);
       if (tabName === HOME_TAB || !VALID_TABS.includes(tabName)) setShowGetStarted(false);
     }
-  }, [currentUser, isAdmin, currentTab, activeLeagueId, updateUrl]);
+  }, [currentUser, isStaff, currentTab, activeLeagueId, updateUrl]);
 
   // Load user leagues list
   // The league doc itself arrives through the live listener below.
@@ -375,15 +406,18 @@ function App() {
   }, [currentUser, activeLeagueId, handleSetActiveLeague, toast]);
 
   // Sync state to URL changes
+  // Signed out, only Home and the help centre exist; every other path (Suggestions too) goes to '/'.
   useEffect(() => {
     if (!currentUser) {
-      if (window.location.pathname !== '/') {
-        window.history.replaceState(null, '', '/');
+      const path = sitePage?.kind === 'help' ? sitePath(sitePage) : '/';
+      if (window.location.pathname !== path) {
+        if (path === '/') window.history.replaceState(null, '', path);
+        else window.history.pushState(null, '', path);
       }
       return;
     }
-    updateUrl(isAdminView, currentTab, activeLeagueId);
-  }, [isAdminView, currentTab, activeLeagueId, currentUser, updateUrl]);
+    updateUrl(isAdminView, currentTab, activeLeagueId, sitePage);
+  }, [isAdminView, currentTab, activeLeagueId, currentUser, updateUrl, sitePage]);
 
   // Hold the latest parser in a ref. parsePathAndSetState closes over currentTab,
   // so depending on it directly re-ran URL parsing on every tab change — which
@@ -400,11 +434,13 @@ function App() {
     if (currentUser) {
       parsePathRef.current(window.location.pathname);
     }
-  }, [currentUser, activeLeagueId, isAdmin]);
+  }, [currentUser, activeLeagueId, isStaff]);
 
   // Listen for browser back/forward buttons (popstate)
   useEffect(() => {
     const handlePopState = () => {
+      // Signed out the parser does nothing, so the help centre's back/forward is read here too.
+      setSitePage(parseSitePath(window.location.pathname));
       parsePathRef.current(window.location.pathname);
     };
     window.addEventListener('popstate', handlePopState);
@@ -446,6 +482,7 @@ function App() {
 
   const handleSignOut = async () => {
     await logout();
+    setSitePage(null);
     handleSetActiveLeague(null, '');
     setCurrentTab(HOME_TAB); // the next login lands on Home
     setIsAccountMenuOpen(false);
@@ -453,6 +490,7 @@ function App() {
 
   // The logo: the only way Home (no Home tab, CEO 2026-12-03).
   const handleNavHome = () => {
+    setSitePage(null);
     setIsAdminView(false);
     setShowGetStarted(false);
     setIsAccountMenuOpen(false);
@@ -460,7 +498,20 @@ function App() {
   };
 
   // A link on a Home card makes its league active and opens the page (Matchup, Roster, the draft room…).
+  // Help centre, Suggestions, contact tray: from the account sheet, Home's footer and the help pages.
+  const openSitePage = (page) => {
+    setIsAdminView(false);
+    setShowGetStarted(false);
+    setIsAccountMenuOpen(false);
+    setSitePage(page);
+  };
+  const openContact = () => {
+    setIsAccountMenuOpen(false);
+    setIsContactOpen(true);
+  };
+
   const handleOpenLeagueFromHome = (id, name, tab = 'matchup') => {
+    setSitePage(null);
     handleSetActiveLeague(id, name);
     setCurrentTab(tab);
   };
@@ -478,10 +529,12 @@ function App() {
   // LM Tools is the commissioner's only; anyone else lands on League info.
   const displayTab = resolvedTab === 'manager' && activeLeagueData && !isCommissioner ? LEAGUE_LANDING_TAB : resolvedTab;
 
-  const showTabs = Boolean(currentUser && activeLeagueId && !isAdminView && !showGetStarted);
+  // Suggestions needs an account; signed out the URL effect sends it to '/', and this shows Home meanwhile.
+  const activeSitePage = sitePage && (sitePage.kind === 'help' || currentUser) ? sitePage : null;
+  const showTabs = Boolean(currentUser && activeLeagueId && !isAdminView && !showGetStarted && !activeSitePage);
   // Home: the landing page for everyone (CEO, 2026-12-02). Signed out it is the only screen; signed in it is where
   // the logo goes, and every screen while no league is open (Home holds "Join or start a league").
-  const onHome = Boolean(!currentUser || (!isAdminView && !showGetStarted && (displayTab === HOME_TAB || !activeLeagueId)));
+  const onHome = !activeSitePage && Boolean(!currentUser || (!isAdminView && !showGetStarted && (displayTab === HOME_TAB || !activeLeagueId)));
   // The league tab bar shows only on a league's own screens, never on Home (CEO, 2026-12-03).
   const showTabBar = showTabs && !onHome;
   const isLeagueTab = LEAGUE_TABS.includes(displayTab);
@@ -493,6 +546,7 @@ function App() {
   const simBusy = isDayAdvancing || isSkippingWeek || isTeardownLoading;
 
   const selectTab = (key) => {
+    setSitePage(null);
     setShowGetStarted(false);
     setIsAccountMenuOpen(false);
     setCurrentTab(key);
@@ -518,7 +572,7 @@ function App() {
         onHome={handleNavHome}
         signedIn={!!currentUser}
         onSignIn={() => { setAuthModalMode('login'); setIsAuthModalOpen(true); }}
-        showLeague={Boolean(currentUser && activeLeagueId && !isAdminView && !onHome && !showGetStarted)}
+        showLeague={Boolean(currentUser && activeLeagueId && !isAdminView && !onHome && !showGetStarted && !activeSitePage)}
         leagueName={headerLeagueName}
         onOpenLeagues={() => setIsSwitchMenuOpen(true)}
         onOpenAccount={() => setIsAccountMenuOpen(true)}
@@ -537,7 +591,25 @@ function App() {
         onGoToDraft={() => selectTab('draft_room')}
       />
 
-      {currentUser && isAdminView && <AdminPanel />}
+      {currentUser && isAdminView && !activeSitePage && <AdminPanel />}
+
+      {/* Help centre (public) and Suggestions (signed in). The logo goes Home; breadcrumbs go to the help home. */}
+      {activeSitePage && (
+        <main className="max-w-3xl mx-auto px-4 pt-4 md:pt-6 pb-[calc(40px+env(safe-area-inset-bottom))] md:pb-10">
+          {activeSitePage.kind === 'help' ? (
+            <HelpCenter
+              route={activeSitePage}
+              onNavigate={(to) => setSitePage({ kind: 'help', section: to.section || null, article: to.article || null })}
+              signedIn={Boolean(currentUser)}
+              onContact={openContact}
+              onSuggestions={() => openSitePage({ kind: 'suggestions' })}
+              onSignIn={() => { setAuthModalMode('login'); setIsAuthModalOpen(true); }}
+            />
+          ) : (
+            <Suggestions uid={currentUser.uid} />
+          )}
+        </main>
+      )}
 
       {/* "Join or start a league" chosen on Home or in the switcher */}
       {currentUser && !isAdminView && showGetStarted && (
@@ -560,6 +632,9 @@ function App() {
             onOpenLeague={handleOpenLeagueFromHome}
             onJoinOrCreate={() => setShowGetStarted(true)}
             onAuth={(mode) => { setAuthModalMode(mode); setIsAuthModalOpen(true); }}
+            onHelp={() => openSitePage({ kind: 'help' })}
+            onSuggestions={() => openSitePage({ kind: 'suggestions' })}
+            onContact={openContact}
           />
         </main>
       )}
@@ -609,13 +684,26 @@ function App() {
         open={isAccountMenuOpen}
         onClose={() => setIsAccountMenuOpen(false)}
         email={currentUser?.email}
-        isAdmin={isAdmin}
-        isAdminView={isAdminView}
-        onToggleAdmin={() => { setIsAdminView(!isAdminView); setIsAccountMenuOpen(false); }}
+        canOpenConsole={isStaff}
+        isAdminView={isAdminView && !activeSitePage}
+        onToggleAdmin={() => { setSitePage(null); setIsAdminView(!(isAdminView && !activeSitePage)); setIsAccountMenuOpen(false); }}
+        onHelp={() => openSitePage({ kind: 'help' })}
+        onSuggestions={() => openSitePage({ kind: 'suggestions' })}
+        onContact={openContact}
         shareUsageData={shareUsageData}
         onShareUsageData={(next) => { setShareUsageData(next); setOptOut(!next); }}
         onSignOut={handleSignOut}
       />
+
+      {currentUser && (
+        <ContactSupportSheet
+          open={isContactOpen}
+          onClose={() => setIsContactOpen(false)}
+          uid={currentUser.uid}
+          page={window.location.pathname}
+          leagueId={activeLeagueId}
+        />
+      )}
 
       <AuthModal
         key={`${authModalMode}-${isAuthModalOpen}`}

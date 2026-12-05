@@ -129,6 +129,10 @@ exports.setTeamName = onCall({ region: "us-central1" }, async (request) => {
   requireSignedIn(request);
   return teamNames.setTeamName(db, request.auth, request.data || {}, { isAdmin: isAdminCheck });
 });
+exports.setTeamOwnerName = onCall({ region: "us-central1" }, async (request) => {
+  requireSignedIn(request);
+  return teamNames.setTeamOwnerName(db, request.auth, request.data || {}, { isAdmin: isAdminCheck });
+});
 exports.setLeagueName = onCall({ region: "us-central1" }, async (request) => {
   requireSignedIn(request);
   return teamNames.setLeagueName(db, request.auth, request.data || {}, { isAdmin: isAdminCheck });
@@ -144,6 +148,32 @@ exports.resolveNameReport = onCall({ region: "us-central1" }, async (request) =>
 exports.rescanNames = onCall({ region: "us-central1", timeoutSeconds: 300 }, async (request) => {
   await requireAdmin(request, "check team and league names");
   return teamNames.rescanNames(db, { preview: request.data?.preview === true });
+});
+/** Customer support and suggestions (functions/support.js, CEO 2026-12-04). Staff = admin or role 'support'. */
+const support = require("./support");
+exports.submitSupportRequest = onCall({ region: "us-central1" }, async (request) => {
+  requireSignedIn(request);
+  return support.submitSupportRequest(db, request.auth, request.data || {});
+});
+exports.resolveSupportRequest = onCall({ region: "us-central1" }, async (request) => {
+  await support.requireStaff(db, request, "resolve support requests");
+  return support.resolveSupportRequest(db, request.auth, request.data || {});
+});
+exports.submitSuggestion = onCall({ region: "us-central1" }, async (request) => {
+  requireSignedIn(request);
+  return support.submitSuggestion(db, request.auth, request.data || {});
+});
+exports.voteSuggestion = onCall({ region: "us-central1" }, async (request) => {
+  requireSignedIn(request);
+  return support.voteSuggestion(db, request.auth, request.data || {});
+});
+exports.updateSuggestion = onCall({ region: "us-central1" }, async (request) => {
+  await support.requireStaff(db, request, "update suggestions");
+  return support.updateSuggestion(db, request.auth, request.data || {});
+});
+exports.mergeSuggestion = onCall({ region: "us-central1" }, async (request) => {
+  await support.requireStaff(db, request, "merge suggestions");
+  return support.mergeSuggestion(db, request.auth, request.data || {});
 });
 exports.onTeamLogoChanged = onDocumentWritten(
   { document: "fantasy_leagues/{leagueId}/teams/{teamId}", region: "us-central1" },

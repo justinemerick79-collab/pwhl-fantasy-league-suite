@@ -69,7 +69,8 @@ try {
 
   console.log("\n1. CREATE (callable)");
   await signInAs("A");
-  const lg = await svc.createLeague("Rules League", 4, uids.A, "Team A");
+  const OWNER = { firstName: "Rule", lastName: "Tester" }; // required since 2026-12-04
+  const lg = await svc.createLeague("Rules League", 4, uids.A, "Team A", undefined, OWNER);
   created.push(lg.leagueId);
   check(/^\d{6}$/.test(lg.inviteCode), `invite code is 6 digits (${lg.inviteCode})`);
   check(lg.seasonId === SEASON, `no season passed → active season (${lg.seasonId})`);
@@ -83,13 +84,13 @@ try {
   await denied("non-member lists its teams", () => getDocs(collection(db, `fantasy_leagues/${lg.leagueId}/teams`)));
   await denied("non-member queries by invite code", () => getDocs(query(collection(db, "fantasy_leagues"), where("inviteCode", "==", lg.inviteCode))));
   await denied("non-member adds itself to members", () => updateDoc(leagueRef, { members: [uids.A, uids.B] }));
-  let err = null; try { await svc.joinLeague("000000", uids.B, "Team B"); } catch (e) { err = e.message; }
+  let err = null; try { await svc.joinLeague("000000", uids.B, "Team B", OWNER); } catch (e) { err = e.message; }
   check(err === "League not found.", `unknown code → "${err}"`);
 
   console.log("\n3. JOIN (callable)");
-  const joined = await svc.joinLeague(` ${lg.inviteCode.slice(0, 3)}-${lg.inviteCode.slice(3)} `, uids.B, "Team B");
+  const joined = await svc.joinLeague(` ${lg.inviteCode.slice(0, 3)}-${lg.inviteCode.slice(3)} `, uids.B, "Team B", OWNER);
   check(joined.leagueId === lg.leagueId, "B joins with spaces and a dash in the code");
-  err = null; try { await svc.joinLeague(lg.inviteCode, uids.B, "Again"); } catch (e) { err = e.message; }
+  err = null; try { await svc.joinLeague(lg.inviteCode, uids.B, "Again", OWNER); } catch (e) { err = e.message; }
   check(err === "Already joined.", `joining twice → "${err}"`);
   await allowed("member reads the league", () => getDoc(leagueRef));
   const mine = await getDocs(query(collection(db, "fantasy_leagues"), where("members", "array-contains", uids.B)));
@@ -233,10 +234,10 @@ try {
   created.push(legacy.id);
   await legacy.set({ name: "Legacy", inviteCode: "AB12CD", maxTeams: 2, members: ["someone"], userIds: ["someone"], commissionerId: "someone", waiverOrder: [], season_id: SEASON });
   await signInAs("C");
-  const lj = await svc.joinLeague("ab-12cd", uids.C, "Team C");
+  const lj = await svc.joinLeague("ab-12cd", uids.C, "Team C", OWNER);
   check(lj.leagueId === legacy.id, "old letter-and-digit code still joins (typed lower case, with a dash)");
   await signInAs("B");
-  err = null; try { await svc.joinLeague("AB12CD", uids.B, "Late"); } catch (e) { err = e.message; }
+  err = null; try { await svc.joinLeague("AB12CD", uids.B, "Late", OWNER); } catch (e) { err = e.message; }
   check(err === "League full.", `full league → "${err}"`);
 
   console.log("\n10. DELETE LEAGUE (callable)");

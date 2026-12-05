@@ -1,5 +1,6 @@
 import { TeamAvatar } from '../ui/TeamAvatar';
 import { formatPoints, formatRecord } from './matchupFormat';
+import { ownerFullName } from '../../services/ownerName';
 
 // The first thing seen in season: my team left, opponent right, who leads.
 // Ink card; the leading score is Volt, the other white; a tie leaves both white.
@@ -12,6 +13,7 @@ function TeamSide({ team, mine, align, onOpen }) {
       <TeamAvatar name={team?.teamName} logo={team?.logo} mine={mine} />
       <span className="min-w-0 flex flex-col">
         <span className="text-sm font-semibold truncate">{team?.teamName || 'Team'}</span>
+        {ownerFullName(team) && <span className="text-xs text-white/70 truncate">{ownerFullName(team)}</span>}
         <span className="text-xs text-white/70 tabular-nums">{formatRecord(team)}</span>
       </span>
     </>

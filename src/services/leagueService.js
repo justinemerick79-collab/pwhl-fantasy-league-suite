@@ -47,11 +47,15 @@ export function normalizeInviteCode(code) {
  * @param {string} userId the commissioner's uid (must be the signed-in user)
  * @param {string} teamName
  * @param {string} [seasonId] the PWHL season; omitted → the server uses app_settings/active_season
+ * @param {{firstName: string, lastName: string}} owner the manager's real name, shown with the team (required)
  * @returns {Promise<{leagueId: string, teamId: string, inviteCode: string, seasonId: string, name: string}>}
  */
-export async function createLeague(name, maxTeams, userId, teamName, seasonId) {
+export async function createLeague(name, maxTeams, userId, teamName, seasonId, owner = {}) {
   assertSignedInAs(userId);
-  const { data } = await httpsCallable(functions, 'createLeague')({ name, maxTeams, teamName, seasonId: seasonId ?? null });
+  const { data } = await httpsCallable(functions, 'createLeague')({
+    name, maxTeams, teamName, seasonId: seasonId ?? null,
+    ownerFirstName: owner.firstName, ownerLastName: owner.lastName, // required by the server (CEO, 2026-12-04)
+  });
   return data;
 }
 
@@ -62,12 +66,14 @@ export async function createLeague(name, maxTeams, userId, teamName, seasonId) {
  *
  * @returns {Promise<{leagueId: string, teamId: string, leagueName: string}>}
  */
-export async function joinLeague(inviteCode, userId, teamName) {
+export async function joinLeague(inviteCode, userId, teamName, owner = {}) {
   if (!normalizeInviteCode(inviteCode)) {
     throw new Error("Invite code is required.");
   }
   assertSignedInAs(userId);
-  const { data } = await httpsCallable(functions, 'joinLeague')({ inviteCode, teamName });
+  const { data } = await httpsCallable(functions, 'joinLeague')({
+    inviteCode, teamName, ownerFirstName: owner.firstName, ownerLastName: owner.lastName,
+  });
   return data;
 }
 
@@ -102,6 +108,11 @@ export async function deleteLeague(leagueId) {
 /** League manager: 4–12 team slots, before the draft is scheduled (functions/leagueManager.js). */
 export async function setLeagueTeamCount(leagueId, maxTeams) {
   return callServer('setLeagueTeamCount', { leagueId, maxTeams });
+}
+
+/** League manager: a team owner's first and last name (functions/teamNames.js#setTeamOwnerName). */
+export async function setTeamOwnerName(leagueId, teamId, firstName, lastName) {
+  return callServer('setTeamOwnerName', { leagueId, teamId, firstName, lastName });
 }
 
 /** League manager: removes a team and its manager from the league, before the draft is scheduled. */

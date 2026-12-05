@@ -17,7 +17,8 @@ Logo and icons live in `public/brand/` (plus `public/apple-touch-icon.png`); the
 ## AI team
 
 The business runs with a team of Claude Code agents (`.claude/agents/`) and procedures (`.claude/skills/`:
-`/ceo-brief`, `/write-prd`, `/score-backlog`, `/triage-bugs`, `/scale-review`). Their shared limits, launch
+`/ceo-brief`, `/write-prd`, `/score-backlog`, `/triage-bugs`, `/triage-support`, `/scale-review`). The `customer-support` agent
+triages the support inbox and suggestions and drafts replies (it never sends them). Their shared limits, launch
 gates, evidence levels and priority method are in `.claude/team/TEAM_RULES.md`; read it before acting as one
 of them. Business documents live in Google Drive (`.claude/team/DRIVE_MAP.md`); work items live in GitHub
 Issues. Write for the CEO with `.claude/team/WRITING_STANDARD.md` (ASD-STE100 based).
@@ -113,10 +114,11 @@ Current state when run against the emulator with the repo's own rules:
 | `test-public-home.js` | **passes** — what signed-out visitors may read (rules, REST, no token); `--only firestore,auth` |
 | `test-pwhl-schedule.js` | **passes** — pure logic, no emulator: `npx tsx test-pwhl-schedule.js` |
 | `test-league-value.js` | **passes** — pure logic, no emulator: `npx tsx test-league-value.js` |
-| `test-name-safety.js` | **passes** — name filter, renames, create/join names, name reports, rescan, hidden teams, trade-offer limit; `--only firestore,auth` |
+| `test-name-safety.js` | **passes** — name filter, renames, create/join names, owner names, name reports, rescan, hidden teams, trade-offer limit; `--only firestore,auth` |
 | `test-draft-queue.js` | **passes** — queue-aware auto-pick (server/browser parity, callables, trigger); `--only functions,firestore,auth` |
+| `test-customer-support.js` | **passes** — support requests, support tier, suggestions (duplicates, votes, merge, remove), matcher parity; `--only functions,firestore,auth` |
 
-All thirty pass. Tests that run the real sync must wait for the background `onGameSummaryWritten` writes to
+All thirty-one pass. Tests that run the real sync must wait for the background `onGameSummaryWritten` writes to
 stop before cleanup (see `test-season-weeks.js`), or leftover players leak into later tests (`test-bot-draft.js`). `test-admin-callables.js` also needs the Functions emulator on port 5001, so start all three
 emulators — or run any of these via `firebase emulators:exec --only functions,firestore,auth "npx tsx <script>"`,
 which starts the emulators, sets both env vars, runs the script and shuts down.
@@ -508,9 +510,9 @@ admin). They are shown in LM Tools (`league/ToolsView.jsx` Teams card, `PlayoffS
   first game day.
 - App keeps a live listener on the active league doc, so stage changes (draft completes) reach the shell at once.
   `DraftBanner` shows "You're up in the draft" on other tabs while a draft runs.
-- **Home** (`/`, `home/Home.jsx`; CEO, 2026-12-02): the landing page for **everyone**. Signed out it is the only screen:
+- **Home** (`/`, `home/Home.jsx`; CEO, 2026-12-02): the landing page for **everyone**. Signed out it is the only screen (besides the public help centre, `/help`):
   a top card (logo, "Fantasy hockey for the PWHL.", Create account, Sign in), "Sign in" in the header where the avatar
-  goes, then the public schedule and news. Any other path redirects to `/` while signed out. The auth sheet says
+  goes, then the public schedule and news. Any other path (`/suggestions` too) redirects to `/` while signed out; `/help…` stays. The auth sheet says
   **Sign in** / **Create account** (never "Log in" / "Sign up"). Signed in, login lands here, and so does every screen while the
   account has no league. Bottom bar: Matchup · Roster · Players · League, shown **only on a league's screens**, never on
   Home; there is no Home tab — the logo is the way Home (CEO, 2026-12-03). The account sheet ("More") is the
@@ -562,6 +564,11 @@ CEO, 2026-12-03. Plan: side-session notes `draft-room-plan.md`.
   works with every browser closed. A run-out clock still needs a browser (no scheduler): the picker's own room asks at
   0 s, other rooms 3 s later. Both use the queue (rule above).
 - Rules: own uid only, members only, fixed keys; `test-league-rules.js` §7b checks them and `startDueDraft`.
+- **Pick strip** (`draft/PickStrip.jsx`, CEO 2026-12-04, ESPN style): under the clock banner, one square per pick of the
+  whole snake (roster size × teams): round · pick, team, owner name, then the player once drafted. On open it centres the
+  pick on the clock (pick 1 in the lobby) and follows the clock smoothly, except for 8 s after the manager scrolls it.
+  Owner per pick: `picks[i].userId`, else `draftRules.snakePickOwner`. It is `memo`'d and fed stable props (`NO_PICKS`),
+  so the room's once-a-second clock render does not redraw it.
 
 ### League security rules
 
@@ -769,7 +776,7 @@ use `getPSTDateStr()` for anything keyed by game day (notably `daily_lineups/{da
 ### UI
 
 `src/App.jsx` is the shell and does its own tab routing from a `currentTab` string synced to the URL — there
-is no router. Valid tabs: `home` (the base URL `/`), `matchup`, `roster`, `players`, `draft_room`, plus the League tabs in
+is no router. Valid tabs: `home` (the base URL `/`; `/help…` and `/suggestions` are `sitePage`s, see "Customer support"), `matchup`, `roster`, `players`, `draft_room`, plus the League tabs in
 `shell/navigation.js#LEAGUE_TABS`, which all render `League` with a different `initialTab`. Styling is **Tailwind via CDN `<script>` in `index.html`** — there is no Tailwind build step,
 so no custom config or `@apply`.
 
@@ -865,6 +872,60 @@ CEO, 2026-12-04. Apple App Review 1.2 (filter, report, block) for the parts of t
 - Not built: leaving a league (there is no leave path at any stage; the commissioner can remove a team before the
   draft is scheduled), and published contact details for reports (growth-monetization).
 
+### Team owner names
+
+CEO, 2026-12-04. Every manager gives a **first and last name** to create or join a league (Get Started, "Your name";
+prefilled from the last names used on this device, else the account's display name). `createLeague` / `joinLeague`
+refuse without them (`functions/teamNames.js#cleanOwnerName`) and store `ownerFirstName` / `ownerLastName` on the team.
+**No backfill**: older teams have none until the commissioner enters one in LM Tools → Teams → pencil
+(`league/OwnerNameSheet.jsx` → `setTeamOwnerName`, commissioner or admin). `firestore.rules#validTeamProfile` refuses a
+browser write of either field.
+
+- Personal names use `nameSafety.personNameProblem`, not the team-name filter: letters (any alphabet), spaces, `-`, `'`,
+  `.` only; blocked terms match **whole words** only, with `REAL_NAMES` allowed ("Dick", "Dyke"). The team-name filter
+  refuses real names such as "Dick" and "Shitara".
+- Shown with `services/ownerName.js#ownerFullName` under the team name: Roster header, League info teams, Standings,
+  Matchup scoreboard, team roster tray, LM Tools teams, Draft room order list and pick strip. Not yet on the Home card,
+  Schedule, Moves or Activity. A hidden team (`maskTeams`) shows no owner name.
+- Deploy order: **hosting first, then functions** — an old browser calling the new `joinLeague` without names is refused.
+
+### Customer support, help centre and suggestions
+
+CEO, 2026-12-04. Content structure from ESPN, Yahoo, Sleeper, Fleaflicker and CBS help centres (research 2026-12-04).
+
+- **Help centre, "Fantasy Hockey 101"** (`help/HelpCenter.jsx`, content `help/helpContent.js`): `/help`, `/help/<section>`,
+  `/help/<section>/<article>`. **Public** (it answers "I can't sign in"). Search, topics, popular questions, "Was this
+  helpful?" (analytics only), "More in …", breadcrumbs (`ui/Breadcrumbs.jsx`) back to the help home; the logo still goes
+  Home. Static content, no Firestore reads. **Every rule in an article must match the code** — change the article with
+  the rule (default scoring, roster slots, 48 h waivers, trade review, playoff sizes are all written there).
+- **Routing:** `App.jsx#parseSitePath` → `sitePage` (`help` | `suggestions`), outside any league: no tab bar, no league
+  switcher. Signed out, `/help…` stays and `/suggestions` goes to `/`. A cold load of `/admin-console` opens the console
+  (the URL-sync effect runs before the parser, so `isAdminView` starts from the URL).
+- **Contact support** (`support/ContactSupportSheet.jsx`): a tray, signed in only, from the account sheet, Home's footer
+  and the help pages. Topic (8 categories, `SUPPORT_CATEGORIES` — one copy each side) + message (10–2000) →
+  `submitSupportRequest` (5 an hour, `support_limits/{uid}`). Stores uid, email, page, active league, user agent.
+  "Your messages" lists the manager's own requests and the staff reply (rules: own uid only).
+- **Admin console → Customer Support** (`admin/SupportRequests.jsx`, `admin/SuggestionsAdmin.jsx`): Requests (Open,
+  oldest first / Resolved, newest 50; filter by topic) → Resolve with an optional reply the manager sees, or Reopen.
+  The workflow is deliberately simple (open → resolved); extend it there.
+- **Suggestions** (`/suggestions`, `suggestions/Suggestions.jsx`; UserVoice model): every signed-in user sees the board,
+  votes (one per idea, can be taken back) and posts ideas (8–90 title, ≤ 1000 details, 5 a day, the author's vote
+  included, author never shown). Text goes through `nameSafety.textProblem` (word by word — never squash a sentence;
+  links and contact details refused). Votes: `suggestions/{id}/votes/{uid}` (server only) + `suggestion_votes/{uid}`
+  `{ ids }` (own read) so the board needs one read for "my votes".
+- **Duplicates ("bundling")**: `functions/suggestionMatch.js` (browser copy `src/services/suggestionMatch.js` — keep in
+  step, `test-customer-support.js` compares them): stop words, hockey synonyms (goaltender → goalie, "on the clock" →
+  pick), simple stems, title overlap blended with details. ≥ 0.3 shows "Similar ideas — vote instead?" while typing;
+  ≥ 0.5 makes `submitSuggestion` answer `{ duplicates }` instead of posting, unless `force` ("Post mine anyway").
+  Staff see "likely duplicate" flags and **merge** (`mergeSuggestion`): the duplicate becomes `merged` (hidden), its
+  voters join the kept idea once each, the kept idea lists the merged titles. Staff also set status (Open, Under review,
+  Planned, In progress, Done, Not planned) and a public response, or **remove** (text blanked; original kept in
+  `suggestion_removals`, staff read). Add a synonym to both copies when a real duplicate slips through.
+- **AI team:** `.claude/agents/customer-support.md`, `/triage-support`, read-only report `scripts/supportInbox.js`
+  (prints uids, never emails; `--prod` needs Application Default Credentials).
+- Not built: email or push notice to staff when a request arrives, comments on ideas, reporting an idea (staff remove),
+  and an AI first-reply.
+
 ### Home PWHL schedule
 
 `home/ScheduleSection.jsx` (CEO, 2026-12-02), between the league cards and News, public. Rules in
@@ -903,6 +964,8 @@ names, emails or free text.** Events: `sign_up`, `login`, `league_create`, `leag
 `home_view` (`league_count`, once per visit after the list loads), `home_card_tap` (`league_id`, `target` = the tab
 opened, `join_or_create`, `create_account` or `sign_in`, `stage`), `news_open` (`article_id`, `source`, `position`) and
 `schedule_game_open` (`game_id`, `state`). `home_view` also carries `signed_in`.
+Support and help: `support_request` (`category`), `suggestion_post`, `suggestion_vote` / `suggestion_unvote`
+(`suggestion_id`), `suggestion_new_open`, `help_article_view`, `help_article_feedback` (`article_id`, `helpful`).
 Service-level events are logged in `leagueService.js` after the write succeeds, so every screen that calls the
 service is covered. As of 2026-11-28 Google Analytics is **not yet enabled** for the project (no `measurementId`);
 events queue locally and are dropped until it is.
@@ -918,6 +981,10 @@ events queue locally and are dropped until it is.
   so check which one a given call site uses.
 - **Player IDs are strings.** Sources vary between `player_id` and `id`; normalize with `String()` and dedupe
   (duplicate player records exist — hence `scripts/mergeDuplicates.js`).
+- Roles (`users/{uid}.role`): `user`, `support`, `admin`. `support` (CEO, 2026-12-04) opens the Admin console with only
+  **Data** and **Customer Support**; `AuthContext` exposes `role` and `isStaff` (admin or support). The same check is
+  `firestore.rules#isSupportStaff` and `functions/support.js#requireStaff` — keep the three in step. Admins set roles in
+  Admin console → Users.
 - Admin access: `AuthContext` grants admin to the hardcoded email `justinemerick79@gmail.com`, otherwise
   checks `users/{uid}.role === 'admin'`.
 - The Firebase web config in `src/firebase.js` is intentionally committed — those are public client

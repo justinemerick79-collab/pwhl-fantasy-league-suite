@@ -3,6 +3,7 @@
  * firestore.rules refuse a browser write of `teamName` or the league `name`.
  *  - setTeamName: the team's owner, the commissioner or an admin. 1–30 characters.
  *  - setLeagueName: the commissioner or an admin. 1–60 characters.
+ *  - setTeamOwnerName: the commissioner or an admin; the owner's first and last name (1–30 each, personNameProblem).
  *  - reportName: a member reports another team's name, or the league's name (not their own). name_reports, one doc
  *    per name, admin read only — the same shape as logo_reports.
  *  - resolveNameReport (admin): reset to a default name, or keep.
@@ -11,10 +12,11 @@
  */
 const crypto = require("node:crypto");
 const { HttpsError } = require("firebase-functions/v2/https");
-const { nameProblem, NAME_REFUSED } = require("./nameSafety");
+const { nameProblem, NAME_REFUSED, personNameProblem, PERSON_NAME_REFUSED } = require("./nameSafety");
 
 const MAX_TEAM_NAME = 30;
 const MAX_LEAGUE_NAME = 60;
+const MAX_OWNER_NAME = 30; // each of first and last name
 const DEFAULT_LEAGUE_NAME = "My PWHL League";
 const fail = (code, message) => new HttpsError(code, message);
 
@@ -66,6 +68,36 @@ async function setLeagueName(db, auth, data, { isAdmin }) {
   const name = cleanChecked(data.name, MAX_LEAGUE_NAME);
   await ref.update({ name });
   return { name };
+}
+
+/**
+ * The team owner's first and last name (CEO, 2026-12-04): required to create or join a league, shown with the team
+ * name. Returns { ownerFirstName, ownerLastName } or throws with a message for the manager. No backfill: teams made
+ * before this have no owner name until the commissioner enters one (setTeamOwnerName).
+ */
+function cleanOwnerName(first, last) {
+  const one = (value, label) => {
+    const v = String(value ?? "").replace(/\s+/g, " ").trim();
+    if (!v) throw fail("invalid-argument", `Enter a ${label} name.`);
+    if (v.length > MAX_OWNER_NAME) throw fail("invalid-argument", `Use ${MAX_OWNER_NAME} characters or fewer for the ${label} name.`);
+    if (personNameProblem(v)) throw fail("invalid-argument", PERSON_NAME_REFUSED);
+    return v;
+  };
+  return { ownerFirstName: one(first, "first"), ownerLastName: one(last, "last") };
+}
+
+/** LM Tools: the commissioner (or an admin) enters a team owner's name. @param {{ leagueId, teamId, firstName, lastName }} data */
+async function setTeamOwnerName(db, auth, data, { isAdmin }) {
+  const { ref: leagueRef, league } = await loadLeague(db, data.leagueId);
+  if (commissionerOf(league) !== auth.uid && !(await isAdmin(auth))) {
+    throw fail("permission-denied", "Only the commissioner can change owner names.");
+  }
+  if (!data.teamId) throw fail("invalid-argument", "Team is required.");
+  const teamRef = leagueRef.collection("teams").doc(String(data.teamId));
+  if (!(await teamRef.get()).exists) throw fail("not-found", "Team not found.");
+  const names = cleanOwnerName(data.firstName, data.lastName);
+  await teamRef.update(names);
+  return names;
 }
 
 const reportId = (leagueId, teamId, name) =>
@@ -171,5 +203,6 @@ async function rescanNames(db, { preview = false } = {}) {
 
 module.exports = {
   setTeamName, setLeagueName, reportName, resolveNameReport, rescanNames, defaultTeamName,
+  cleanOwnerName, setTeamOwnerName, MAX_OWNER_NAME,
   MAX_TEAM_NAME, MAX_LEAGUE_NAME, DEFAULT_LEAGUE_NAME,
 };

@@ -10,6 +10,7 @@
  */
 const crypto = require("crypto");
 const { nameProblem } = require("./nameSafety");
+const { cleanOwnerName } = require("./teamNames");
 const { HttpsError } = require("firebase-functions/v2/https");
 const { FieldValue } = require("firebase-admin/firestore");
 
@@ -72,6 +73,7 @@ async function createLeagueForUser(db, uid, data = {}) {
   }
   const name = cleanName(data.name, "My PWHL League");
   const teamName = cleanName(data.teamName, "My Team");
+  const owner = cleanOwnerName(data.ownerFirstName, data.ownerLastName); // required (CEO, 2026-12-04)
   const seasonId = await resolveCreateSeasonId(db, data.seasonId);
   const inviteCode = await uniqueInviteCode(db);
 
@@ -105,6 +107,7 @@ async function createLeagueForUser(db, uid, data = {}) {
   batch.set(teamRef, {
     ownerId: uid,
     teamName,
+    ...owner,
     joinedAt: FieldValue.serverTimestamp(),
     players: []
   });
@@ -123,6 +126,7 @@ async function joinLeagueForUser(db, uid, data = {}) {
   const code = normalizeInviteCode(data.inviteCode);
   if (!code) throw new HttpsError("invalid-argument", "Invite code is required.");
   const teamName = cleanName(data.teamName, "My Team");
+  const owner = cleanOwnerName(data.ownerFirstName, data.ownerLastName); // required (CEO, 2026-12-04)
 
   const found = await db.collection("fantasy_leagues").where("inviteCode", "==", code).limit(2).get();
   if (found.empty) throw new HttpsError("not-found", "League not found.");
@@ -155,6 +159,7 @@ async function joinLeagueForUser(db, uid, data = {}) {
     tx.set(teamRef, {
       ownerId: uid,
       teamName,
+      ...owner,
       joinedAt: FieldValue.serverTimestamp(),
       players: []
     });

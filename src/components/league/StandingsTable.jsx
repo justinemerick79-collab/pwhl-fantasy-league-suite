@@ -2,6 +2,18 @@ import { TeamAvatar } from '../ui/TeamAvatar';
 import { EmptyState } from '../ui/States';
 import { formatPoints, formatRecord } from '../matchup/matchupFormat';
 import { CARD } from './leagueFormat';
+import { ownerFullName } from '../../services/ownerName';
+
+// Team name with the owner's name under it, when the team has one.
+function TeamNameBlock({ team }) {
+  const owner = ownerFullName(team);
+  return (
+    <span className="min-w-0 flex flex-col">
+      <span className="truncate text-sm font-semibold text-[var(--text-primary)]">{team.teamName || 'Team'}</span>
+      {owner && <span className="truncate text-xs font-normal text-[var(--text-secondary)]">{owner}</span>}
+    </span>
+  );
+}
 
 // Standings (fantasy-patterns.md → "Standings and playoffs"). `rankedTeams` arrive already sorted the way
 // the server seeds the playoffs. A line under the last playoff seed; my row in the brand tint.
@@ -53,13 +65,13 @@ export default function StandingsTable({ rankedTeams, myTeamId, playoffTeams, on
                         className="w-full flex items-center gap-2 min-w-0 min-h-[44px] text-left cursor-pointer rounded-lg hover:bg-[var(--bg-surface-alt)]"
                       >
                         <TeamAvatar name={team.teamName} logo={team.logo} size="sm" />
-                        <span className="truncate text-sm font-semibold text-[var(--text-primary)]">{team.teamName || 'Team'}</span>
+                        <TeamNameBlock team={team} />
                         {lastSeed && <span className="sr-only">(last playoff spot: playoff line below)</span>}
                       </button>
                     ) : (
                       <span className="flex items-center gap-2 min-w-0 min-h-[40px]">
                         <TeamAvatar name={team.teamName} logo={team.logo} size="sm" mine={mine} />
-                        <span className="truncate text-sm font-semibold text-[var(--text-primary)]">{team.teamName || 'Team'}</span>
+                        <TeamNameBlock team={team} />
                         {mine && <span className="shrink-0 text-xs font-semibold text-[var(--brand-primary-hover)]">You</span>}
                         {lastSeed && <span className="sr-only">(last playoff spot: playoff line below)</span>}
                       </span>

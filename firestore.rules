@@ -13,6 +13,13 @@ service cloud.firestore {
       return isSuperAdmin || isExplicitAdmin;
     }
 
+    // Support staff (CEO, 2026-12-04): admins, plus the support tier (users/{uid}.role == 'support'), which opens the
+    // Admin console with only Data and Customer Support.
+    function isSupportStaff() {
+      return isAdmin() || (exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'support');
+    }
+
     match /users/{userId} {
       allow read: if isAuthenticated() && (request.auth.uid == userId || isAdmin());
       allow create: if isAuthenticated() && request.auth.uid == userId && request.resource.data.role == 'user';
@@ -183,7 +190,8 @@ service cloud.firestore {
     // saved only by the server, after the name filter (setTeamName, functions/teamNames.js; issue #130).
     function validTeamProfile() {
       let d = request.resource.data;
-      return !changedKeys().hasAny(['teamName'])
+      // Names go through the name filters on the server: setTeamName, setTeamOwnerName (functions/teamNames.js).
+      return !changedKeys().hasAny(['teamName', 'ownerFirstName', 'ownerLastName'])
         && (!changedKeys().hasAny(['logo']) || validLogo(d.get('logo', null)));
     }
     // The browser may remove the logo or pick a built-in icon. An uploaded or linked image is set only by the server,
@@ -352,6 +360,31 @@ service cloud.firestore {
     // Team and league names that members reported (functions/teamNames.js#reportName). Admins only; server writes.
     match /name_reports/{id} {
       allow read: if isAuthenticated() && isAdmin();
+      allow write: if false;
+    }
+
+    // Customer support and suggestions (functions/support.js, CEO 2026-12-04). Every write goes through a callable.
+    // A manager reads their own support requests (and the staff reply); support staff read all of them.
+    match /support_requests/{id} {
+      allow read: if isAuthenticated() && (resource.data.uid == request.auth.uid || isSupportStaff());
+      allow write: if false;
+    }
+    // Ideas: every signed-in user reads the board. The voter lists (votes subcollection) are server only.
+    match /suggestions/{id} {
+      allow read: if isAuthenticated();
+      allow write: if false;
+      match /votes/{uid} {
+        allow read, write: if false;
+      }
+    }
+    // A manager's own votes, one doc for the whole board.
+    match /suggestion_votes/{uid} {
+      allow read: if isAuthenticated() && request.auth.uid == uid;
+      allow write: if false;
+    }
+    // The original text of a removed idea, for staff. support_limits (rate limits) has no rule: server only.
+    match /suggestion_removals/{id} {
+      allow read: if isAuthenticated() && isSupportStaff();
       allow write: if false;
     }
   }

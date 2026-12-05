@@ -163,8 +163,24 @@ function SignedOutCard({ onAuth }) {
   );
 }
 
+/** Footer links (CEO, 2026-12-04): Help for everyone; Suggestions and Contact support only when signed in. */
+function HomeFooter({ signedIn, onHelp, onSuggestions, onContact }) {
+  const link = 'min-h-[44px] inline-flex items-center px-2 text-sm font-medium text-[var(--brand-primary-hover)] hover:underline cursor-pointer';
+  return (
+    <nav aria-label="Help and feedback" className="flex flex-wrap items-center justify-center gap-x-2 border-t border-[var(--border-subtle)] pt-3">
+      <a href="/help" onClick={(e) => { if (e.metaKey || e.ctrlKey) return; e.preventDefault(); onHelp?.(); }} className={link}>Help</a>
+      {signedIn && (
+        <>
+          <a href="/suggestions" onClick={(e) => { if (e.metaKey || e.ctrlKey) return; e.preventDefault(); onSuggestions?.(); }} className={link}>Suggestions</a>
+          <button type="button" onClick={onContact} className={link}>Contact support</button>
+        </>
+      )}
+    </nav>
+  );
+}
+
 export default function Home(props) {
-  const { loading, error, leagues, uid, onJoinOrCreate, onAuth } = props;
+  const { loading, error, leagues, uid, onJoinOrCreate, onAuth, onHelp, onSuggestions, onContact } = props;
   // One home_view per visit to Home, once the league list has loaded (ids and counts only).
   const viewed = useRef(false);
   const ready = !loading && !error;
@@ -187,6 +203,7 @@ export default function Home(props) {
       {uid ? <LeagueCards {...props} onJoinOrCreate={joinOrCreate} /> : <SignedOutCard onAuth={auth} />}
       <ScheduleSection />
       <NewsSection />
+      <HomeFooter signedIn={Boolean(uid)} onHelp={onHelp} onSuggestions={onSuggestions} onContact={onContact} />
     </div>
   );
 }

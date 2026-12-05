@@ -15,6 +15,9 @@ import SeasonSelect from './admin/SeasonSelect';
 import UsersList from './admin/UsersList';
 import LogoReportsCard from './admin/LogoReportsCard';
 import NameReportsCard from './admin/NameReportsCard';
+import SupportRequests from './admin/SupportRequests';
+import SuggestionsAdmin from './admin/SuggestionsAdmin';
+import { useAuth } from '../contexts/AuthContext';
 
 // The owner account's role cannot be changed here. AuthContext does not expose an owner flag yet (AD-10).
 const OWNER_EMAIL = 'justinemerick79@gmail.com';
@@ -28,9 +31,12 @@ const shortDate = (str) => {
 export default function AdminPanel() {
   const toast = useToast();
   const confirm = useConfirm();
-  const [mainTab, setMainTab] = useState('controls'); // 'controls' | 'datahub'
+  // Admins see Controls, Data and Customer Support; the support tier only Data and Customer Support (CEO, 2026-12-04).
+  const { isAdmin } = useAuth();
+  const [mainTab, setMainTab] = useState(isAdmin ? 'controls' : 'support'); // 'controls' | 'datahub' | 'support'
+  const [supportView, setSupportView] = useState('requests'); // 'requests' | 'suggestions'
   const [users, setUsers] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(isAdmin);
   const [error, setError] = useState('');
   
   const [syncLog, setSyncLog] = useState('');
@@ -65,12 +71,13 @@ export default function AdminPanel() {
 
   // Automatically generate missing calendar weeks for existing seasons on mount
   useEffect(() => {
+    if (!isAdmin) return; // writes pwhl_seasons, which only admins may
     autoGenerateMissingWeeks().then((count) => {
       if (count > 0) {
         console.log(`[Admin] Automatically generated missing calendar weeks for ${count} seasons.`);
       }
     }).catch(console.error);
-  }, []);
+  }, [isAdmin]);
 
   useEffect(() => {
     if (activeSeasonId) {
@@ -156,14 +163,18 @@ export default function AdminPanel() {
         setLoading(false);
       }
     }
-    fetchUsersAndSeasons();
-  }, []);
+    // Users and seasons feed the Controls tab, which only admins have (support staff may not read users).
+    if (isAdmin) fetchUsersAndSeasons();
+  }, [isAdmin]);
 
-  async function toggleRole(userId, currentRole, email) {
-    const newRole = currentRole === 'admin' ? 'user' : 'admin';
-    const ok = await confirm(newRole === 'admin'
-      ? { title: `Make ${email} an admin?`, confirmLabel: 'Make admin' }
-      : { title: `Remove admin from ${email}?`, confirmLabel: 'Remove admin', tone: 'danger' });
+  // users/{uid}.role: 'user' (manager) · 'support' (Admin console: Data and Customer Support only) · 'admin'.
+  async function changeRole(userId, newRole, email) {
+    const titles = {
+      admin: { title: `Make ${email} an admin?`, confirmLabel: 'Make admin' },
+      support: { title: `Make ${email} support staff?`, body: 'They can open the Admin console with only Data and Customer Support.', confirmLabel: 'Make support' },
+      user: { title: `Make ${email} a manager only?`, body: 'They lose Admin console access.', confirmLabel: 'Remove access', tone: 'danger' },
+    };
+    const ok = await confirm(titles[newRole]);
     if (!ok) return;
     try {
       await updateDoc(doc(db, "users", userId), { role: newRole });
@@ -381,7 +392,11 @@ export default function AdminPanel() {
         <h1 className="font-sports text-2xl font-bold text-[var(--text-primary)]">Admin</h1>
         <SegmentedControl
           label="Admin section"
-          options={[{ value: 'controls', label: 'Controls' }, { value: 'datahub', label: 'Data' }]}
+          options={[
+            ...(isAdmin ? [{ value: 'controls', label: 'Controls' }] : []),
+            { value: 'datahub', label: 'Data' },
+            { value: 'support', label: 'Customer Support' },
+          ]}
           value={mainTab}
           onChange={setMainTab}
           className="self-start"
@@ -390,7 +405,7 @@ export default function AdminPanel() {
 
       {error && <ErrorState title={error} className="py-6" />}
 
-      {mainTab === 'controls' && (
+      {mainTab === 'controls' && isAdmin && (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-start">
           <AdminCard
             title="Data pipeline"
@@ -524,12 +539,25 @@ export default function AdminPanel() {
           <UsersList
             users={users}
             isOwner={user => user.email === OWNER_EMAIL}
-            onToggleRole={toggleRole}
+            onChangeRole={changeRole}
           />
         </div>
       )}
 
       {mainTab === 'datahub' && <DataHub />}
+
+      {mainTab === 'support' && (
+        <div className="flex flex-col gap-4">
+          <SegmentedControl
+            label="Customer Support section"
+            options={[{ value: 'requests', label: 'Requests' }, { value: 'suggestions', label: 'Suggestions' }]}
+            value={supportView}
+            onChange={setSupportView}
+            className="self-start"
+          />
+          {supportView === 'requests' ? <SupportRequests /> : <SuggestionsAdmin />}
+        </div>
+      )}
     </div>
   );
 }

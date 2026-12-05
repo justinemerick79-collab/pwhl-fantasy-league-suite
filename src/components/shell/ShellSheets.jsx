@@ -1,4 +1,4 @@
-import { Check, Plus, Shield, LogOut } from 'lucide-react';
+import { Check, Plus, Shield, LogOut, LifeBuoy, MessageCircle, Lightbulb } from 'lucide-react';
 import { Sheet } from '../ui/Sheet';
 import { Switch } from '../ui/Form';
 import { StatusPill } from '../ui/StatusPill';
@@ -47,19 +47,31 @@ export function LeagueSheet({ open, onClose, leagues, activeLeagueId, onSelect, 
   );
 }
 
-/** Account: admin console (admins), usage data, sign out. Opened by the avatar in the header. */
-export function AccountSheet({ open, onClose, email, isAdmin, isAdminView, onToggleAdmin, shareUsageData, onShareUsageData, onSignOut }) {
+/**
+ * Account: help, contact support, suggestions, the admin console (admins and the support tier), usage data, sign out.
+ * Opened by the avatar in the header.
+ */
+export function AccountSheet({ open, onClose, email, canOpenConsole, isAdminView, onToggleAdmin, onHelp, onContact, onSuggestions, shareUsageData, onShareUsageData, onSignOut }) {
   return (
     <Sheet open={open} onClose={onClose} title="Account">
       {email && <p className="text-sm text-[var(--text-secondary)] -mt-2 mb-3 truncate">{email}</p>}
       <div className="flex flex-col gap-1">
-        {isAdmin && (
+        <button type="button" onClick={onHelp} className={`${rowClass} text-[var(--text-primary)]`}>
+          <LifeBuoy className="w-4 h-4 text-slate-500" aria-hidden="true" /> Help: Fantasy Hockey 101
+        </button>
+        <button type="button" onClick={onContact} className={`${rowClass} text-[var(--text-primary)]`}>
+          <MessageCircle className="w-4 h-4 text-slate-500" aria-hidden="true" /> Contact support
+        </button>
+        <button type="button" onClick={onSuggestions} className={`${rowClass} text-[var(--text-primary)]`}>
+          <Lightbulb className="w-4 h-4 text-slate-500" aria-hidden="true" /> Suggestions
+        </button>
+        {canOpenConsole && (
           <button type="button" onClick={onToggleAdmin} className={`${rowClass} text-[var(--text-primary)]`}>
             <Shield className="w-4 h-4 text-slate-500" aria-hidden="true" />
             {isAdminView ? 'Close admin console' : 'Admin console'}
           </button>
         )}
-        <div className="px-3">
+        <div className="px-3 border-t border-[var(--border-subtle)] mt-1 pt-1">
           <Switch label="Share usage data" checked={shareUsageData} onChange={onShareUsageData} />
         </div>
         <button type="button" onClick={onSignOut} className={`${rowClass} text-red-700`}>

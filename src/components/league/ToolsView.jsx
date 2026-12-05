@@ -1,4 +1,5 @@
-import { Lock, Minus, Plus, Shuffle, UserMinus } from 'lucide-react';
+import { useState } from 'react';
+import { Lock, Minus, Pencil, Plus, Shuffle, UserMinus } from 'lucide-react';
 import { Button, IconButton } from '../ui/Button';
 import { TextField } from '../ui/Form';
 import { InlineError } from '../ui/States';
@@ -9,6 +10,8 @@ import { CARD, SECTION_TITLE, formatDateTime } from './leagueFormat';
 import InviteCard from './InviteCard';
 import PlayoffSettingsCard from './PlayoffSettingsCard';
 import { MAX_LEAGUE_TEAMS, MIN_LEAGUE_TEAMS } from '../../services/playoffBracket';
+import { ownerFullName } from '../../services/ownerName';
+import OwnerNameSheet from './OwnerNameSheet';
 
 // League → Tools (commissioner only). Ordered by stage (LG-02): while the league fills, the invite code
 // and teams come first; when full, the draft time; the rules form comes after. Display only: every
@@ -23,11 +26,19 @@ function CommissionerChip() {
 }
 
 // A team's logo and name; tapping it opens the team's roster tray (TeamRosterSheet) when `onOpenTeam` is given.
-function TeamButton({ team, onOpenTeam, showAvatar = true }) {
+function TeamButton({ team, onOpenTeam, showAvatar = true, showOwner = false }) {
+  const owner = showOwner ? ownerFullName(team) : '';
   const content = (
     <>
       {showAvatar && <TeamAvatar name={team.teamName} logo={team.logo} size="sm" />}
-      <span className="flex-1 min-w-0 truncate text-sm font-semibold text-[var(--text-primary)]">{team.teamName || 'Team'}</span>
+      <span className="flex-1 min-w-0 flex flex-col">
+        <span className="truncate text-sm font-semibold text-[var(--text-primary)]">{team.teamName || 'Team'}</span>
+        {showOwner && (
+          <span className={`truncate text-xs ${owner ? 'text-[var(--text-secondary)]' : 'text-slate-400 italic'}`}>
+            {owner || 'No owner name'}
+          </span>
+        )}
+      </span>
     </>
   );
   if (!onOpenTeam) return content;
@@ -47,7 +58,8 @@ const STEP_BUTTON = 'border border-[var(--border-primary)] bg-white disabled:opa
 
 // Team slots (4–12) and removing a team: only before the draft is scheduled (functions/leagueManager.js).
 // `lockText` says why editing is off; null = editable.
-function TeamsCard({ teams, leagueData, lockText, saving, onChangeCount, onRemoveTeam, onOpenTeam }) {
+function TeamsCard({ leagueId, teams, leagueData, lockText, saving, onChangeCount, onRemoveTeam, onOpenTeam, onOwnerNameSaved }) {
+  const [editingOwner, setEditingOwner] = useState(null); // the team whose owner name is being entered
   const maxTeams = leagueData.maxTeams || 0;
   const open = Math.max(0, maxTeams - teams.length);
   const commissionerId = leagueData.commissionerId || leagueData.ownerId;
@@ -86,8 +98,13 @@ function TeamsCard({ teams, leagueData, lockText, saving, onChangeCount, onRemov
           const isCommissioner = team.ownerId === commissionerId;
           return (
             <li key={team.id} className="flex items-center gap-3 min-h-[52px] px-4 border-t border-[var(--border-subtle)]">
-              <TeamButton team={team} onOpenTeam={onOpenTeam} />
+              <TeamButton team={team} onOpenTeam={onOpenTeam} showOwner={!team.isBot} />
               {isCommissioner && <CommissionerChip />}
+              {!team.isBot && (
+                <IconButton label={`Edit owner name for ${team.teamName || 'team'}`} className="-mr-1" onClick={() => setEditingOwner(team)}>
+                  <Pencil className="w-4 h-4" aria-hidden="true" />
+                </IconButton>
+              )}
               {editable && !isCommissioner && (
                 <IconButton
                   label={`Remove ${team.teamName || 'team'}`}
@@ -108,6 +125,14 @@ function TeamsCard({ teams, leagueData, lockText, saving, onChangeCount, onRemov
           </li>
         ))}
       </ul>
+      {editingOwner && (
+        <OwnerNameSheet
+          leagueId={leagueId}
+          team={editingOwner}
+          onClose={() => setEditingOwner(null)}
+          onSaved={onOwnerNameSaved}
+        />
+      )}
     </section>
   );
 }
@@ -216,6 +241,7 @@ function LeagueNameCard({ leagueData, leagueNameInput, setLeagueNameInput, setLe
 }
 
 export default function ToolsView({
+  leagueId,
   leagueData,
   teams,
   isPending,
@@ -247,6 +273,7 @@ export default function ToolsView({
   onSavePlayoffTeams,
   rulesForm,
   onOpenTeam,
+  onOwnerNameSaved,
 }) {
   const filling = isPending && !isFull;
   const canSchedule = isPending && !isDraftUnderway;
@@ -258,6 +285,7 @@ export default function ToolsView({
   const teamsCard = (
     <TeamsCard
       key="teams"
+      leagueId={leagueId}
       teams={teams}
       leagueData={leagueData}
       lockText={teamsLockText}
@@ -265,6 +293,7 @@ export default function ToolsView({
       onChangeCount={onChangeTeamCount}
       onRemoveTeam={onRemoveTeam}
       onOpenTeam={onOpenTeam}
+      onOwnerNameSaved={onOwnerNameSaved}
     />
   );
   const savedPlayoffTeams = Math.min(leagueData.scheduleSettings?.playoffTeams ?? 4, 8);

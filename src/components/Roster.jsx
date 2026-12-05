@@ -25,6 +25,7 @@ import { SlotPill, BENCH_LABEL } from './roster/SlotPill';
 import MoveSheet from './roster/MoveSheet';
 import { dayStatLine, gameLineText, gameTimeText } from './roster/rosterFormat';
 import { formatPoints, formatShortDate, formatTime } from './matchup/matchupFormat';
+import { ownerFullName } from '../services/ownerName';
 
 // Drag-and-drop is an extra for mouse users only; touch screens move players with the Move sheet.
 // Read once: the pointer type of a device does not change while the app runs.
@@ -918,6 +919,9 @@ export default function Roster({ activeLeagueId }) {
                 </IconButton>
               )}
             </div>
+            {ownerFullName(myTeam) && (
+              <p className="text-sm text-[var(--text-secondary)] truncate">{ownerFullName(myTeam)}</p>
+            )}
             {isViewingToday && liveDay?.status && (
               <div className="mt-1"><LiveBadge liveDay={liveDay} /></div>
             )}

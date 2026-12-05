@@ -106,6 +106,14 @@ export function picksUntilTurn(draftState, uid, rosterSettingsIn) {
   return null;
 }
 
+/** The team (uid) holding pick `index` (0-based) in a snake draft: odd rounds in order, even rounds reversed. */
+export function snakePickOwner(order, index) {
+  const n = order.length;
+  if (!n) return null;
+  const pos = index % n;
+  return Math.floor(index / n) % 2 === 0 ? order[pos] : order[n - 1 - pos];
+}
+
 /** "Sat, Dec 6 · 7:00 PM" in the viewer's time zone. */
 export function formatDraftTime(value) {
   const d = value instanceof Date ? value : new Date(value);

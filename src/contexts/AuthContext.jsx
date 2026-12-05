@@ -21,6 +21,9 @@ export function useAuth() {
 export function AuthProvider({ children }) {
   const [currentUser, setCurrentUser] = useState(null);
   const [isAdmin, setIsAdmin] = useState(false);
+  // users/{uid}.role: 'user' | 'support' | 'admin'. Support staff open the Admin console with only Data and
+  // Customer Support (CEO, 2026-12-04); firestore.rules#isSupportStaff and functions/support.js#requireStaff agree.
+  const [role, setRole] = useState('user');
   const [loading, setLoading] = useState(true);
 
   async function signup(email, password) {
@@ -77,22 +80,23 @@ export function AuthProvider({ children }) {
         // Hardcoded super-admin check
         if (user.email === 'justinemerick79@gmail.com') {
           setIsAdmin(true);
+          setRole('admin');
         } else {
           // Check explicit role in Firestore
           try {
             const userSnap = await getDoc(doc(db, "users", user.uid));
-            if (userSnap.exists() && userSnap.data().role === 'admin') {
-              setIsAdmin(true);
-            } else {
-              setIsAdmin(false);
-            }
+            const r = userSnap.exists() ? userSnap.data().role : 'user';
+            setIsAdmin(r === 'admin');
+            setRole(r === 'admin' || r === 'support' ? r : 'user');
           } catch (e) {
             console.error("Error fetching user role:", e);
             setIsAdmin(false);
+            setRole('user');
           }
         }
       } else {
         setIsAdmin(false);
+        setRole('user');
       }
       
       setLoading(false);
@@ -104,6 +108,9 @@ export function AuthProvider({ children }) {
   const value = {
     currentUser,
     isAdmin,
+    role,
+    // Admin console access: admins and the support tier.
+    isStaff: isAdmin || role === 'support',
     login,
     signup,
     logout,
