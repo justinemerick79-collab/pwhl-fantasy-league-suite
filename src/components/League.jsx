@@ -761,6 +761,7 @@ function LeagueScreen({ activeLeagueId, initialTab, setActiveLeagueId }) {
 
       {initialTab === 'manager' && isCommish && (
         <ToolsView
+          leagueId={activeLeagueId}
           leagueData={leagueData}
           teams={teams}
           isPending={isPending}
@@ -792,6 +793,7 @@ function LeagueScreen({ activeLeagueId, initialTab, setActiveLeagueId }) {
           onSavePlayoffTeams={handleSavePlayoffTeams}
           rulesForm={rulesForm}
           onOpenTeam={t => setRosterTeamId(t.id)}
+          onOwnerNameSaved={fetchLeagueDetails}
         />
       )}
 

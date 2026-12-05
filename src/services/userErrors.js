@@ -19,6 +19,11 @@ const RULES = [
   [/clock has not run out/i, 'Wait for the clock to run out.'],
   [/draft is not active/i, 'The draft is not running.'],
   [/league full/i, 'This league is full.'],
+  // Owner names (functions/teamNames.js#cleanOwnerName)
+  [/enter your real first and last name/i, 'Enter your real first and last name.'],
+  [/enter a first name/i, 'Enter a first name.'],
+  [/enter a last name/i, 'Enter a last name.'],
+  [/characters or fewer for the (first|last) name/i, 'Use 30 characters or fewer for each name.'],
   // League manager tools (functions/leagueManager.js)
   [/unschedule the draft to change teams/i, 'Unschedule the draft first.'],
   [/teams are locked once the draft starts/i, 'Teams are locked once the draft starts.'],

@@ -1,12 +1,14 @@
 import { TeamAvatar } from '../ui/TeamAvatar';
 import { StatusPill } from '../ui/StatusPill';
 
-// The draft order. The team on the clock is tinted; the manager's own team says "You".
+// The draft order. The team on the clock is tinted; the manager's own team says "You". Under each name: the owner's
+// name (when the team has one), then the last pick, "Your pick in N" or "Commissioner".
 // With `onSelectTeam`, each row is a button (the draft room opens that team's roster).
 export default function DraftOrderList({
   order,
   getTeamName,
   getTeamLogo,
+  getOwnerName,
   currentUid,
   onClockUid,
   commissionerUid,
@@ -26,6 +28,9 @@ export default function DraftOrderList({
         const isMine = uid === currentUid;
         const onClock = uid === onClockUid;
         const last = lastPickLabel?.(uid);
+        const owner = getOwnerName?.(uid) || '';
+        const note = isMine && picksUntilMine > 0 ? `Your pick in ${picksUntilMine}` : last || (uid === commissionerUid ? 'Commissioner' : '');
+        const subline = [owner, note].filter(Boolean).join(' · ');
 
         const body = (
           <>
@@ -42,13 +47,7 @@ export default function DraftOrderList({
                   </span>
                 )}
               </span>
-              {(last || uid === commissionerUid || (isMine && picksUntilMine > 0)) && (
-                <span className="truncate text-xs text-[var(--text-secondary)]">
-                  {isMine && picksUntilMine > 0
-                    ? `Your pick in ${picksUntilMine}`
-                    : last || 'Commissioner'}
-                </span>
-              )}
+              {subline && <span className="truncate text-xs text-[var(--text-secondary)]">{subline}</span>}
             </span>
             {autoPickUids[uid] === true && <StatusPill tone="neutral">Auto</StatusPill>}
             {onClock && <StatusPill tone="brand">On the clock</StatusPill>}

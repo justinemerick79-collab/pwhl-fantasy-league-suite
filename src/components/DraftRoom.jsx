@@ -32,9 +32,11 @@ import RosterNeeds from './draft/RosterNeeds';
 import DraftOrderList from './draft/DraftOrderList';
 import PickList from './draft/PickList';
 import QueueList from './draft/QueueList';
+import PickStrip from './draft/PickStrip';
 import { useDraftPresence } from '../hooks/useDraftPresence';
 import { useDraftQueue } from '../hooks/useDraftQueue';
-import { getTopAvailablePlayer } from '../services/draftChoice';
+import { getTopAvailablePlayer, rosterRules } from '../services/draftChoice';
+import { ownerFullName } from '../services/ownerName';
 import {
   draftBlockReason,
   draftEligibility,
@@ -50,6 +52,7 @@ import { leagueMemberIds } from '../services/leagueStatus.js';
 // Players shown before "Show more", and picks shown before "Show all".
 const PAGE_SIZE = 50;
 const PICKS_SHOWN = 20;
+const NO_PICKS = []; // a stable empty list, so the memoised pick strip does not re-render every second
 
 export default function DraftRoom({ activeLeagueId, setCurrentTab }) {
   const { currentUser } = useAuth();
@@ -463,6 +466,7 @@ export default function DraftRoom({ activeLeagueId, setCurrentTab }) {
 
   // Compile visual stats maps
   const getTeamLogo = (uid) => teams.find(team => team.ownerId === uid)?.logo;
+  const getOwnerName = (uid) => ownerFullName(teams.find(team => team.ownerId === uid));
   const getTeamName = (uid) => {
     const t = teams.find(team => team.ownerId === uid);
     if (t?.teamName) return t.teamName;
@@ -867,6 +871,7 @@ export default function DraftRoom({ activeLeagueId, setCurrentTab }) {
         commissionerUid={leagueData?.ownerId}
         getTeamName={getTeamName}
         getTeamLogo={getTeamLogo}
+        getOwnerName={getOwnerName}
         currentUid={currentUser?.uid}
         onClockUid={draftStarted ? currentTeamId : null}
         autoPickUids={draftState?.autoDraftUsers || {}}
@@ -1078,6 +1083,16 @@ export default function DraftRoom({ activeLeagueId, setCurrentTab }) {
           <Countdown key={lobbySecondsLeft} target={new Date(leagueData.draftDate)} now={getSimulatedDate()} size="lg" className="text-[var(--brand-highlight)]" />
         ) : null}
         lobbyTime={inLobby && leagueData?.draftDate ? formatDraftTime(leagueData.draftDate) : null}
+      />
+
+      <PickStrip
+        order={draftOrder.length ? draftOrder : lobbyOrder}
+        picks={draftState?.picks || NO_PICKS}
+        totalPicks={rosterRules(leagueData?.rosterSettings).size * (draftOrder.length || lobbyOrder.length)}
+        currentIndex={draftStarted ? currentPickIndex : -1}
+        teams={teams}
+        players={allPlayers}
+        currentUid={currentUser?.uid}
       />
 
       {inLobby && isLM && simulationState?.testModeActive && (

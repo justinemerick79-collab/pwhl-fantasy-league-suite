@@ -1,7 +1,7 @@
 // Teams a member chose to hide on their own screens (issue #130). Stored in
 // fantasy_leagues/{leagueId}/hidden_teams/{uid} { teamIds, updatedAt } — the member's own doc (firestore.rules).
 // A hidden team shows as "Team N" (its place among the league's teams, ordered by id — the same rule the server
-// uses for a reset name) with initials, for this member only. Ids, owners and rosters are unchanged.
+// uses for a reset name) with initials and no owner name, for this member only. Ids, owners and rosters are unchanged.
 import { doc, setDoc, serverTimestamp } from 'firebase/firestore';
 import { db } from '../firebase';
 
@@ -13,7 +13,7 @@ export function maskTeams(teams, hiddenIds) {
   const hidden = new Set(hiddenIds);
   const order = teams.map(t => t.id).sort();
   return teams.map(t => (hidden.has(t.id)
-    ? { ...t, teamName: `Team ${order.indexOf(t.id) + 1}`, logo: null, avatar: null, hiddenByMe: true }
+    ? { ...t, teamName: `Team ${order.indexOf(t.id) + 1}`, ownerFirstName: null, ownerLastName: null, logo: null, avatar: null, hiddenByMe: true }
     : t));
 }
 

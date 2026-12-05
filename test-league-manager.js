@@ -99,7 +99,7 @@ try {
   check(!(await leagueRef.collection("teams").doc("tB").get()).exists, "the team document is deleted");
   await signInAs("B");
   await denied("the removed manager reads the league", () => getDoc(doc(db, "fantasy_leagues", LEAGUE)));
-  const joined = await joinLeagueForUser(adb, uids.B, { inviteCode: "771234", teamName: "Back" });
+  const joined = await joinLeagueForUser(adb, uids.B, { inviteCode: "771234", teamName: "Back", ownerFirstName: "Bo", ownerLastName: "Back" });
   l = await league();
   check(l.members.includes(uids.B) && l.draftOrder.join() === [uids.C, uids.B].join(), "rejoining works and adds them to the shuffled draft order");
   await leagueRef.collection("teams").doc(joined.teamId).delete();

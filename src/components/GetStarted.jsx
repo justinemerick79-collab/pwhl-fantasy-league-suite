@@ -4,9 +4,11 @@ import { useAuth } from '../contexts/AuthContext';
 import { createLeague, joinLeague, INVITE_CODE_LENGTH } from '../services/leagueService.js';
 import { track } from '../services/analytics';
 import { Button, IconButton } from './ui/Button';
-import { SegmentedControl } from './ui/Form';
+import { SegmentedControl, TextField } from './ui/Form';
 import { InlineError } from './ui/States';
 import InviteCodeInput from './ui/InviteCodeInput';
+import { rememberOwnerName, rememberedOwnerName } from '../services/ownerName';
+import { userErrorMessage } from '../services/userErrors';
 
 // A new team gets one of these names; the manager can change it later.
 const GENERIC_TEAM_NAMES = [
@@ -29,14 +31,17 @@ function randomTeamName() {
 }
 
 // The commissioner changes the name later in League → LM Toolset.
-function defaultLeagueName(user) {
-  const first = (user?.displayName || '').trim().split(/\s+/)[0];
+function defaultLeagueName(firstName) {
+  const first = String(firstName || '').trim().split(/\s+/)[0];
   return first ? `${first}'s League` : 'My PWHL League';
 }
 
+const MAX_OWNER_NAME = 30; // functions/teamNames.js
+
 /**
  * The "Get Started" screen: join a league by invite code (primary), or create one by
- * choosing only the number of teams. No popups — both flows are inline.
+ * choosing only the number of teams. No popups — both flows are inline. Both need the manager's
+ * first and last name, which every league member sees with the team name (CEO, 2026-12-04).
  *
  * @param {(leagueId: string, leagueName: string) => void} onLeagueReady called after a create or join succeeds
  * @param {(() => void) | undefined} onBack shown as a Back arrow when the user already has a league open
@@ -49,8 +54,18 @@ export default function GetStarted({ onLeagueReady, onBack }) {
   const [teamCount, setTeamCount] = useState(6);
   const [createError, setCreateError] = useState('');
   const [busy, setBusy] = useState(null); // null | 'join' | 'create'
+  const [owner, setOwner] = useState(() => rememberedOwnerName(currentUser));
+  const [nameError, setNameError] = useState('');
 
-  const canJoin = joinCode.length === INVITE_CODE_LENGTH && !busy;
+  const ownerName = { firstName: owner.firstName.trim(), lastName: owner.lastName.trim() };
+  const hasName = Boolean(ownerName.firstName && ownerName.lastName);
+  const canJoin = joinCode.length === INVITE_CODE_LENGTH && hasName && !busy;
+  const setOwnerField = (field) => (e) => { setOwner(o => ({ ...o, [field]: e.target.value })); setNameError(''); };
+  // A refused or missing name shows under the name fields; anything else under the button that was used.
+  const nameErrorOf = (err) => {
+    const text = userErrorMessage(err, '');
+    return /name/i.test(text) ? text : '';
+  };
 
   const handleJoin = async (e) => {
     e.preventDefault();
@@ -58,13 +73,16 @@ export default function GetStarted({ onLeagueReady, onBack }) {
     setJoinError('');
     setBusy('join');
     try {
-      const { leagueId, leagueName } = await joinLeague(joinCode, currentUser.uid, randomTeamName());
+      const { leagueId, leagueName } = await joinLeague(joinCode, currentUser.uid, randomTeamName(), ownerName);
+      rememberOwnerName(currentUser.uid, ownerName);
       track('league_join', { league_id: leagueId });
       setJoinCode('');
       onLeagueReady(leagueId, leagueName);
     } catch (err) {
       console.error(err);
-      setJoinError(JOIN_ERROR_TEXT[err.message] || "Couldn't join. Try again.");
+      const nameText = nameErrorOf(err);
+      if (nameText) setNameError(nameText);
+      else setJoinError(JOIN_ERROR_TEXT[err.message] || "Couldn't join. Try again.");
     } finally {
       setBusy(null);
     }
@@ -73,17 +91,21 @@ export default function GetStarted({ onLeagueReady, onBack }) {
   const handleCreate = async (e) => {
     e.preventDefault();
     if (busy) return;
+    if (!hasName) { setNameError('Enter your first and last name.'); return; }
     setCreateError('');
     setBusy('create');
     try {
       // No season passed: the server uses app_settings/active_season (functions/leagueMembership.js).
-      const name = defaultLeagueName(currentUser);
-      const { leagueId } = await createLeague(name, teamCount, currentUser.uid, randomTeamName());
+      const name = defaultLeagueName(ownerName.firstName);
+      const { leagueId } = await createLeague(name, teamCount, currentUser.uid, randomTeamName(), undefined, ownerName);
+      rememberOwnerName(currentUser.uid, ownerName);
       track('league_create', { league_id: leagueId, max_teams: teamCount });
       onLeagueReady(leagueId, name, 'manager'); // LM Tools: the commissioner sets the league up next
     } catch (err) {
       console.error(err);
-      setCreateError("Couldn't create. Try again.");
+      const nameText = nameErrorOf(err);
+      if (nameText) setNameError(nameText);
+      else setCreateError("Couldn't create. Try again.");
     } finally {
       setBusy(null);
     }
@@ -99,6 +121,30 @@ export default function GetStarted({ onLeagueReady, onBack }) {
         )}
         <h2 className="font-sports text-2xl font-bold text-[var(--text-primary)]">Join or start a league</h2>
       </header>
+
+      {/* The manager's name: needed to join or create, shown to the league with the team name */}
+      <fieldset className="flex flex-col gap-2 mb-6">
+        <legend className="text-sm font-medium text-[var(--text-primary)] mb-1.5">Your name</legend>
+        <div className="grid grid-cols-2 gap-3">
+          <TextField
+            label="First name"
+            value={owner.firstName}
+            onChange={setOwnerField('firstName')}
+            autoComplete="given-name"
+            maxLength={MAX_OWNER_NAME}
+          />
+          <TextField
+            label="Last name"
+            value={owner.lastName}
+            onChange={setOwnerField('lastName')}
+            autoComplete="family-name"
+            maxLength={MAX_OWNER_NAME}
+          />
+        </div>
+        {nameError
+          ? <InlineError>{nameError}</InlineError>
+          : <p className="text-xs text-[var(--text-secondary)]">Your league sees it with your team name.</p>}
+      </fieldset>
 
       {/* Join an existing league — the primary action */}
       <form onSubmit={handleJoin} className="flex flex-col gap-3" noValidate>
@@ -134,7 +180,7 @@ export default function GetStarted({ onLeagueReady, onBack }) {
           />
         </div>
         {createError && <InlineError>{createError}</InlineError>}
-        <Button type="submit" variant="secondary" size="lg" fullWidth loading={busy === 'create'} disabled={Boolean(busy)}>
+        <Button type="submit" variant="secondary" size="lg" fullWidth loading={busy === 'create'} disabled={Boolean(busy) || !hasName}>
           Create
         </Button>
       </form>

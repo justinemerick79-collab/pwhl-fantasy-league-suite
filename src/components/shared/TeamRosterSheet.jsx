@@ -14,6 +14,7 @@ import { submitTradeProposal } from '../../services/leagueService';
 import { getLeagueStage } from '../../services/leagueStage';
 import { formatRecord } from '../matchup/matchupFormat';
 import { SECTION_TITLE, maxRosterSize, playerInfo } from '../league/leagueFormat';
+import { ownerFullName } from '../../services/ownerName';
 
 // Another team's roster in a tray (CEO, 2026-12-04): nearly the whole screen on a phone. After the draft it offers
 // "Propose trade", which runs in the same tray: 1 players you get → 2 players you give (+ drops when the trade
@@ -205,6 +206,7 @@ function TeamRosterTray({ leagueId, league, team, myTeam, onClose, onTradeSent }
       <TeamAvatar name={team.teamName} logo={team.logo} size="md" mine={isMine} />
       <div className="min-w-0">
         <h2 className="text-lg font-semibold text-[var(--text-primary)] truncate">{team.teamName || 'Team'}</h2>
+        {ownerFullName(team) && <p className="text-sm text-[var(--text-secondary)] truncate">{ownerFullName(team)}</p>}
         {!preDraft && <p className="text-sm text-[var(--text-secondary)] tabular-nums">{formatRecord(team)}</p>}
       </div>
     </div>

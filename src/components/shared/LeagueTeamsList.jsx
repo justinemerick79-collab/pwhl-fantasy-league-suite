@@ -1,12 +1,14 @@
 import { TeamAvatar } from '../ui/TeamAvatar';
 import { StatusPill } from '../ui/StatusPill';
+import { ownerFullName } from '../../services/ownerName';
 
 function TeamName({ team, mine, onOpen }) {
   const content = (
     <>
       <TeamAvatar name={team.teamName} logo={team.logo} size="sm" mine={mine} />
-      <span className="flex-1 min-w-0 truncate text-sm font-semibold text-[var(--text-primary)]">
-        {team.teamName || 'Team'}
+      <span className="flex-1 min-w-0 flex flex-col">
+        <span className="truncate text-sm font-semibold text-[var(--text-primary)]">{team.teamName || 'Team'}</span>
+        {ownerFullName(team) && <span className="truncate text-xs text-[var(--text-secondary)]">{ownerFullName(team)}</span>}
       </span>
     </>
   );

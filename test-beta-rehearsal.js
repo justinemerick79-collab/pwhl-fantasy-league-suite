@@ -119,16 +119,16 @@ try {
   console.log("\n2. CREATE AND JOIN");
   for (const u of USERS) { await signInAs(u); await db.collection("users").doc(u.uid).set({ email: u.email, role: "user" }); }
   await signInAs(USERS[0]);
-  const created = await svc.createLeague("Rehearsal League", 4, USERS[0].uid, "Commish Crew", REG);
+  const created = await svc.createLeague("Rehearsal League", 4, USERS[0].uid, "Commish Crew", REG, { firstName: "Casey", lastName: "Commish" });
   L.id = created.leagueId;
   let lg = await leagueDoc();
   check(lg.season_id === REG, `new league stores its season (${lg.season_id})`);
   check(JSON.stringify(lg.waiverOrder) === JSON.stringify([created.teamId]), "waiver order starts with the commissioner's TEAM id");
-  for (const u of USERS.slice(1, 4)) { await signInAs(u); await svc.joinLeague(created.inviteCode, u.uid, `${u.name} Team`); }
+  for (const u of USERS.slice(1, 4)) { await signInAs(u); await svc.joinLeague(created.inviteCode, u.uid, `${u.name} Team`, { firstName: "Test", lastName: "Manager" }); }
   lg = await leagueDoc();
   check(lg.members.length === 4 && lg.waiverOrder.length === 4, `3 managers join by invite code (${lg.members.length} members, waiver order ${lg.waiverOrder.length} teams)`);
   await signInAs(USERS[4]);
-  let fullErr = null; try { await svc.joinLeague(created.inviteCode, USERS[4].uid, "Late"); } catch (e) { fullErr = e.message; }
+  let fullErr = null; try { await svc.joinLeague(created.inviteCode, USERS[4].uid, "Late", { firstName: "Late", lastName: "Joiner" }); } catch (e) { fullErr = e.message; }
   check(/full/i.test(fullErr || ""), `a 5th manager is refused ("${fullErr}")`);
 
   console.log("\n3. DRAFT (snake, 15 rounds, 4 teams)");
