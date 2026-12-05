@@ -7,7 +7,7 @@
  */
 
 import { connectAuthEmulator, signInWithEmailAndPassword, createUserWithEmailAndPassword } from "firebase/auth";
-import { connectFirestoreEmulator } from "firebase/firestore";
+import { connectFirestoreEmulator, doc as clientDoc, setDoc as clientSetDoc } from "firebase/firestore";
 import { requireEmulator, emulatorHosts, createAdminFixtures } from "./test-support.js";
 // Imported for their side effect of being the SAME client instances leagueService
 // writes through. This script previously built its own Firebase app and never
@@ -198,6 +198,56 @@ async function runTest() {
         throw e;
       }
     }
+
+    const lineupPath = (date) => `fantasy_leagues/${leagueId}/teams/${teamId}/daily_lineups/${date}`;
+    createdDocs.push(doc(db, lineupPath("2023-12-28")));
+
+    console.log("\n🚀 STEP 7: A day with no saved lineup shows the LAST SAVED one (the one that scores)...");
+    const carried = await getDailyLineup(leagueId, teamId, "2023-12-29");
+    if (carried.source !== "previous" || carried.activeLineup.D1 !== "pwhl_8" || !carried.bench.includes("pwhl_1")) {
+      throw new Error(`Expected the 2023-12-28 lineup carried forward, got ${JSON.stringify(carried)}`);
+    }
+    console.log("⭐ PASSED: 2023-12-29 shows the lineup saved on 2023-12-28, not the draft default.");
+
+    console.log("\n🚀 STEP 8: A player no longer on the team leaves the lineup shown...");
+    await setDoc(teamRef, { players: ["pwhl_8"] }, { merge: true });
+    const cleaned = await getDailyLineup(leagueId, teamId, "2023-12-29");
+    if (cleaned.bench.includes("pwhl_1") || Object.values(cleaned.activeLineup).includes("pwhl_1")) {
+      throw new Error(`Dropped player still in the lineup: ${JSON.stringify(cleaned)}`);
+    }
+    await setDoc(teamRef, { players: ["pwhl_1", "pwhl_8"] }, { merge: true });
+    console.log("⭐ PASSED: the dropped player is not shown, so a save cannot include her.");
+
+    // The rule (firestore.rules#lineupDateOpen) is checked with direct browser writes, as a manager's own app.
+    const pacificToday = new Intl.DateTimeFormat("sv-SE", { timeZone: "America/Los_Angeles" }).format(new Date());
+    const tryWrite = async (date) => {
+      try {
+        await clientSetDoc(clientDoc(clientDb, lineupPath(date)), { date, activeLineup: { D1: "pwhl_8" }, bench: ["pwhl_1"], source: "user" });
+        createdDocs.push(doc(db, lineupPath(date)));
+        return "allowed";
+      } catch (e) {
+        if (e.code === "permission-denied") return "refused";
+        throw e;
+      }
+    };
+    const expectWrite = async (date, expected, what) => {
+      const got = await tryWrite(date);
+      if (got !== expected) throw new Error(`FAIL: ${what}: expected ${expected}, got ${got}`);
+      console.log(`⭐ PASSED: ${what} (${got})`);
+    };
+
+    console.log("\n🚀 STEP 9: Test mode OFF with a stale future test date: real days follow the real clock...");
+    await setDoc(simStateRef, { testModeActive: false, current_simulated_date: "2099-01-01" }, { merge: true });
+    await expectWrite(pacificToday, "allowed", "today (Pacific) can be saved although the old test date is 2099");
+    await expectWrite("2023-12-27", "refused", "a past real day is refused with test mode off");
+    await setDoc(simStateRef, { current_simulated_date: "2001-01-01" }, { merge: true });
+    await expectWrite("2023-12-26", "refused", "a stale PAST test date no longer opens past days");
+
+    console.log("\n🚀 STEP 10: A league simulation uses the league's own date...");
+    await setDoc(leagueRef, { isSimulation: true, simulatedDate: "2023-12-28" }, { merge: true });
+    await expectWrite("2023-12-28", "allowed", "the league's simulated today can be saved");
+    await expectWrite("2023-12-27", "refused", "the day before the league's simulated date is refused");
+    await setDoc(leagueRef, { isSimulation: false }, { merge: true });
 
     console.log("\n========================================================");
     console.log("🏆 STATUS: PASS - DAILY LINEUPS AND SLOT LOCKING TEST PASSED!");

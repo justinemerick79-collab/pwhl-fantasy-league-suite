@@ -32,7 +32,7 @@ import { formatPoints, formatShortDate, formatTime, getActiveStatsText } from '.
 
 export default function Matchup({ activeLeagueId, setCurrentTab }) {
   const { currentUser } = useAuth();
-  const { activeSeasonId, getSimulatedDate, simulationState } = useTimeTravel();
+  const { activeSeasonId, activeSeasonReady, getSimulatedDate, simulationState } = useTimeTravel();
   const { seasons, seasonsLoading, seasonCache, loadingStates, loadSeasonData } = useData();
   const toast = useToast();
 
@@ -85,11 +85,14 @@ export default function Matchup({ activeLeagueId, setCurrentTab }) {
     ? String(leagueData.season_id) 
     : (activeSeasonId ? String(activeSeasonId) : '5');
 
+  // Wait for the league (its season wins) or the real active season. Before, the '5' placeholder started a
+  // download of a whole wrong season on every open (Phase 1 speed plan, 2026-12-04).
+  const seasonIdKnown = Boolean(leagueData?.season_id) || activeSeasonReady;
   useEffect(() => {
-    if (seasonId && !seasonsLoading) {
+    if (seasonId && seasonIdKnown && !seasonsLoading) {
       loadSeasonData(seasonId);
     }
-  }, [seasonId, seasonsLoading, loadSeasonData]);
+  }, [seasonId, seasonIdKnown, seasonsLoading, loadSeasonData]);
 
   const activeSeasonData = seasonCache[seasonId] || {
     playersList: [],
@@ -106,7 +109,9 @@ export default function Matchup({ activeLeagueId, setCurrentTab }) {
     gamesList
     } = activeSeasonData;
 
-  const seasonDataLoading = loadingStates[seasonId] === true;
+  // Loading also while the season was never asked for (waiting for the real season id): otherwise the screen
+  // shows "no players" for a moment before the download starts. A failed load ends it (state false).
+  const seasonDataLoading = loadingStates[seasonId] === true || (!seasonCache[seasonId] && loadingStates[seasonId] === undefined);
   const [loadedTeams, setTeams] = useState([]);
   const teams = useMaskedTeams(activeLeagueId, loadedTeams); // teams this member hid show as "Team N"
   const [loading, setLoading] = useState(true);

@@ -1,5 +1,7 @@
 import { initializeApp } from "firebase/app";
-import { getFirestore, connectFirestoreEmulator } from "firebase/firestore";
+import {
+  initializeFirestore, connectFirestoreEmulator, persistentLocalCache, persistentMultipleTabManager, memoryLocalCache,
+} from "firebase/firestore";
 import { getAuth, connectAuthEmulator } from "firebase/auth";
 import { getStorage, connectStorageEmulator } from "firebase/storage";
 import { getFunctions, connectFunctionsEmulator } from "firebase/functions";
@@ -15,28 +17,46 @@ const firebaseConfig = {
 
 export const app = initializeApp(firebaseConfig);
 
-// Note: Clean up of local Firestore IndexedDB databases is handled in main.jsx
-// before importing/initializing the App to prevent connection timeouts/emulator caching races.
+const IS_LOCALHOST = typeof window !== 'undefined'
+  && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
 
-export const auth = getAuth(app);
-export const db = getFirestore(app);
-export const storage = getStorage(app);
-export const functions = getFunctions(app);
-
-// Connect to Local Functions Emulator when running on localhost AND 'useEmulator' is set in query params or localStorage.
-// Otherwise, call deployed production functions to match the database configuration.
-if (typeof window !== 'undefined' && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')) {
-  // Full local emulator mode (dev only): `?emulator` connects Auth, Firestore, Functions and Storage to the local
-  // emulators, so screens can be checked signed in against seeded data (scripts/seedDevLeague.js) without
-  // touching production. It persists in localStorage until `?emulator=off`.
+// Full local emulator mode (dev only): `?emulator` connects Auth, Firestore, Functions and Storage to the local
+// emulators, so screens can be checked signed in against seeded data (scripts/seedDevLeague.js) without
+// touching production. It persists in localStorage until `?emulator=off`. Decided before Firestore starts,
+// because the cache type depends on it.
+let fullEmulator = false;
+if (IS_LOCALHOST) {
   const params = new URLSearchParams(window.location.search);
   if (params.get('emulator') === 'off') localStorage.removeItem('devEmulator');
   else if (params.has('emulator')) localStorage.setItem('devEmulator', 'true');
-  const fullEmulator = localStorage.getItem('devEmulator') === 'true';
+  fullEmulator = localStorage.getItem('devEmulator') === 'true';
+}
+export const usingFullEmulator = fullEmulator;
+
+export const auth = getAuth(app);
+
+// Local cache (Phase 1 speed plan, 2026-12-04). Production keeps Firestore data in IndexedDB across visits and
+// tabs, so listeners show cached data at once and reconnects are not billed as new queries. Before, main.jsx
+// deleted this cache on every load, so every visit started from zero. The emulator uses the same project id
+// (the same IndexedDB name), so it gets a memory cache: emulator data must never mix with production data.
+// If IndexedDB is not available (some private windows), the SDK falls back to a memory cache by itself.
+export const db = initializeFirestore(app, {
+  // Node (the test scripts import this file) has no IndexedDB: memory cache there too.
+  localCache: fullEmulator || typeof window === 'undefined' || !window.indexedDB
+    ? memoryLocalCache()
+    : persistentLocalCache({ tabManager: persistentMultipleTabManager() }),
+});
+export const storage = getStorage(app);
+export const functions = getFunctions(app);
+
+// Connect to the local emulators (see `fullEmulator` above). The older `useEmulator` flag connects only Functions
+// (production data) and is kept for back-compat.
+if (IS_LOCALHOST) {
   if (fullEmulator) {
     console.log("🔌 Using the local Auth, Firestore, Functions and Storage emulators (?emulator=off to leave).");
     connectAuthEmulator(auth, "http://127.0.0.1:9099", { disableWarnings: true });
-    connectFirestoreEmulator(db, "127.0.0.1", 8080);
+    // VITE_FIRESTORE_EMULATOR_PORT (dev only): use another port when 8080 is taken, e.g. by another session's emulator.
+    connectFirestoreEmulator(db, "127.0.0.1", Number(import.meta.env?.VITE_FIRESTORE_EMULATOR_PORT) || 8080);
     connectFunctionsEmulator(functions, "127.0.0.1", 5001);
     connectStorageEmulator(storage, "127.0.0.1", 9199);
   }
@@ -47,4 +67,3 @@ if (typeof window !== 'undefined' && (window.location.hostname === 'localhost' |
     connectFunctionsEmulator(functions, "127.0.0.1", 5001);
   }
 }
-

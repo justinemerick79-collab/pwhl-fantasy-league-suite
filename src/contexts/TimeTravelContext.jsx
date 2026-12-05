@@ -25,6 +25,9 @@ export function TimeTravelProvider({ children }) {
 
   const [activeSeasonId, setActiveSeasonId] = useState('5');
   const [activeSeasonName, setActiveSeasonName] = useState('2024-25 Regular Season');
+  // The uid whose app_settings/active_season snapshot has arrived. Until then activeSeasonId is only the placeholder
+  // '5', and screens must not load that season (Phase 1 speed plan: it downloaded a whole wrong season first).
+  const [activeSeasonLoadedFor, setActiveSeasonLoadedFor] = useState(null);
   const [activeLeagueId, setActiveLeagueId] = useState(localStorage.getItem('pwhl_active_league') || null);
 
   // The rules let only signed-in users read the clock and leagues. A listener started while signed out fails once
@@ -43,8 +46,10 @@ export function TimeTravelProvider({ children }) {
         const data = snap.data();
         setActiveSeasonId(data.active_season_id ? String(data.active_season_id) : '5');
         setActiveSeasonName(data.active_season_name || '2024-25 Regular Season');
+        setActiveSeasonLoadedFor(uid);
       } else {
         setDoc(docRef, { active_season_id: '5', active_season_name: '2024-25 Regular Season' }, { merge: true }).catch(console.error);
+        setActiveSeasonLoadedFor(uid);
       }
     }, (error) => {
       console.error("TimeTravelContext active_season onSnapshot error:", error);
@@ -151,6 +156,8 @@ export function TimeTravelProvider({ children }) {
     isSimulationActive,
     activeSeasonId,
     activeSeasonName,
+    // True once activeSeasonId is the real active season for the signed-in user, not the '5' placeholder.
+    activeSeasonReady: Boolean(uid) && activeSeasonLoadedFor === uid,
     activeLeagueId,
     setActiveLeagueId
   };

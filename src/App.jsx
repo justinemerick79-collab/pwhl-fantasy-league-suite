@@ -26,6 +26,7 @@ import { useTimeTravel } from './contexts/TimeTravelContext';
 import { useToast, useConfirm } from './contexts/FeedbackContext';
 import { db, functions } from './firebase.js';
 import { collection, query, where, getDocs, doc, getDoc, updateDoc, onSnapshot } from 'firebase/firestore';
+import { withRetry } from './services/retry';
 import { httpsCallable } from 'firebase/functions';
 import { getLeagueStage, isPreDraftStage } from './services/leagueStage';
 
@@ -273,16 +274,6 @@ function App() {
     }
   };
 
-  // Helper to race a promise with a timeout to prevent hanging on cached emulator connections
-  const withTimeout = (promise, timeoutMs = 5000) => {
-    return Promise.race([
-      promise,
-      new Promise((_, reject) =>
-        setTimeout(() => reject(new Error("Firebase connection timed out. If you recently started/stopped Firebase emulators, please perform a hard refresh (Cmd+Shift+R or Ctrl+F5) to clear the browser's cached connections.")), timeoutMs)
-      )
-    ]);
-  };
-
   // Helper to sync the state to the URL path
   // Stable: reads nothing from component scope.
   // Home, and every page while no league is open, is '/'.
@@ -364,7 +355,8 @@ function App() {
     setLeaguesError(false);
     try {
       const q = query(collection(db, 'fantasy_leagues'), where('members', 'array-contains', currentUser.uid));
-      const snap = await withTimeout(getDocs(q), 5000);
+      // Retries a slow or dropped read (services/retry.js): a slow first load used to leave Home empty.
+      const snap = await withRetry(() => getDocs(q), { label: 'League list' });
       const leagues = snap.docs.map(d => ({ id: d.id, ...d.data() }));
       setMyLeagues(leagues);
       

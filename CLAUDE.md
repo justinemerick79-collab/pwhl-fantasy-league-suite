@@ -137,7 +137,7 @@ FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:909
 npm run dev   # then open http://localhost:5173/?emulator and log in with the test account in scripts/seedDevLeague.js
 ```
 
-`?emulator` (localhost only, `src/firebase.js`) connects Auth, Firestore, Functions **and** Storage to the local emulators and
+`?emulator` (localhost only, `src/firebase.js`; Firestore port from `VITE_FIRESTORE_EMULATOR_PORT` when 8080 is taken) connects Auth, Firestore, Functions **and** Storage to the local emulators and
 sticks in `localStorage` until `?emulator=off`. `scripts/seedDevLeague.js` builds a made-up season (96 invented
 players, 4 PWHL teams), test users and a 4-team league; stage `draft` leaves it mid-draft with the test manager on the
 clock and a 1-hour pick clock; stage `season` completes the draft (the server builds the schedule), saves lineups,
@@ -269,13 +269,43 @@ as plain strings, and `"2023-12-28" >= "2023-12-28T12:00:00-08:00"` is **false**
 date-only id sorts before the same date with a time suffix. A timestamped clock therefore blocked *every*
 lineup save for the current day, silently.
 
-The rule now compares `current_simulated_date[0:10]`. Production is unaffected either way — every writer
-(`SIMULATION_START_DATE`, AdminPanel's date input, `App.jsx`'s `.split('T')[0]`) stores date-only — so this
-is defence against a format the app already supports. The security property is unchanged and still tested:
+The rule now compares `current_simulated_date[0:10]`. The security property is unchanged and still tested:
 `test-daily-lineups.js` STEP 3 confirms past-date edits are still rejected.
+
+**Which clock the rule uses** (`firestore.rules#lineupDateOpen`, since 2026-12-04): the league's own
+`simulatedDate` when `isSimulation`, else the global `current_simulated_date` **only while `testModeActive` is
+true**, else today in Pacific time (UTC−8 all year, so summer time keeps yesterday open one extra hour and never
+shuts today early). Before, the rule used the global date whenever the document existed, even with test mode
+off: a stale future date refused every real save, and a stale past date opened past days. The browser's
+`saveDailyLineup` uses the same order (`lineupNow`). `test-daily-lineups.js` STEPS 9–10 check all three.
 
 **Keep comparing dates to dates.** If another rule ever compares a document-id date against a stored
 timestamp, slice it the same way.
+
+### Roster loads only what it shows; lineups carry forward
+
+Phase 1 of the speed plan (Drive, folder 05, "Plan — App Speed, Freshness and Scale", 2026-12-04).
+
+- **Roster** no longer uses `DataContext.loadSeasonData`. It reads the league, the team, the season's week map and
+  PWHL teams (once per season), the docs of the team's players (`<season>_<id>`, cached across days; any season's doc
+  if missing, shown as team FA), the day's games (`date_played` range query) and the lineup — about 25 docs instead of
+  about 1,000. The day's points come from the `useLiveDay` listener's `doc` (`services/dayPoints.js`, shared with
+  `statsEngine`), so live updates need no reload. A day after "today" shows no points (a simulation's later days exist).
+  A day with no `daily_game_stats` doc shows 0 points; Roster no longer falls back to the legacy recompute.
+- **The lineup shown is the lineup that scores:** `getDailyLineup` returns the day's lineup, else the last saved before
+  it (`where('date','<',day)`, the server's query), else the `activePlayers` default; then removes players no longer
+  on the team, benches a starter in a slot of another position, and benches every unplaced team player. It writes
+  nothing (`source`: `day` | `previous` | `default`). Before, a day with no doc showed the draft default, so a move
+  "vanished" the next day, and a lineup holding a dropped player could not be saved.
+- **Saves**: reads run in parallel and read only the day's games (it used to read every `pwhl_games` doc of every
+  season); the transaction reads only the team and the day's lineup. Roster moves are **optimistic**: the screen
+  changes at once and goes back with a toast if the save fails. Roster passes `positionOf` so the save does not
+  re-read player docs.
+- **Retries** (`services/retry.js#withRetry`): the league list, seasons, season data and Roster's reads try 3 times
+  (12 s each, 30 s for a season download). The league list used to stop after 5 s with no retry, so Home stayed empty.
+- **No placeholder season**: `TimeTravelContext` exposes `activeSeasonReady`; Players, Matchup and Roster wait for it
+  (or the league's own `season_id`) instead of downloading season `'5'` first. A season never asked for counts as
+  loading, so a screen does not flash "no players".
 
 ### Auto-draft must never stall
 
@@ -410,9 +440,16 @@ learn → project → write. There is **one engine, on the server**; the old bro
 
 `src/main.jsx` does two things before React mounts, and both matter:
 
-1. **Deletes local Firestore IndexedDB databases** (hardcoded names containing `pwhl-fantasy-mobile-26`) to
-   avoid connection timeouts and stale emulator caching. If the project ID ever changes, update that list.
+1. **Clears the local Firestore cache only when the mode changes** (production ↔ emulator; key
+   `jb_firestore_cache_mode`). The hardcoded IndexedDB names contain `pwhl-fantasy-mobile-26`; if the project ID
+   ever changes, update that list. Until 2026-12-04 it deleted the cache on **every** load, so every visit read
+   everything again.
 2. **Dynamically imports** the providers and `App` only after that cleanup, so nothing touches Firestore early.
+
+`src/firebase.js` turns on Firestore's **persistent multi-tab cache** in production (`persistentLocalCache` +
+`persistentMultipleTabManager`) and a **memory cache** in `?emulator` mode and under Node: the emulator uses the
+same project id, so its data must never land in the production cache. The emulator decision is made before
+`initializeFirestore`, because the cache type depends on it.
 
 The nesting order is required: `AuthProvider` → `TimeTravelProvider` → `DataProvider` → `App`.
 `TimeTravelProvider` resolves the active league/season that `DataProvider` then loads data for.

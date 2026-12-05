@@ -1,5 +1,6 @@
 import { db } from '../firebase.js';
 import { collection, getDocs, query, where, doc, getDoc } from 'firebase/firestore';
+import { dayPointsFromDoc } from './dayPoints';
 function normalizePosition(pos) {
   if (!pos) return 'F';
   const up = String(pos).toUpperCase().trim();
@@ -779,32 +780,10 @@ export async function fetchDailyPlayerPointsFromSnapshot(seasonId, weekStart, we
       
       if (docSnap.exists()) {
         usedSnapshot = true;
-        const data = docSnap.data();
-        
-        // 1. Get stats map for the day from global playerPoints
-        if (data.playerPoints) {
-          for (const [playerId, entry] of Object.entries(data.playerPoints)) {
-            if (typeof entry === 'object' && entry.stats) {
-              statsMap[dateStr][playerId] = entry.stats;
-            }
-          }
-        }
-        
-        // 2. Get points map (use per-league custom scoring if available)
-        if (leagueId && data.leaguePoints && data.leaguePoints[leagueId]) {
-          pointsMap[dateStr] = data.leaguePoints[leagueId];
-        } else if (data.playerPoints) {
-          // Extract just fantasyPoints from global playerPoints
-          const dayMap = {};
-          for (const [playerId, entry] of Object.entries(data.playerPoints)) {
-            if (typeof entry === 'object' && entry.fantasyPoints !== undefined) {
-              dayMap[playerId] = entry.fantasyPoints;
-            } else {
-              dayMap[playerId] = entry; // Backward compat if stored as flat number
-            }
-          }
-          pointsMap[dateStr] = dayMap;
-        }
+        // Per-league scoring when the server stored it, else the global points (services/dayPoints.js).
+        const day = dayPointsFromDoc(docSnap.data(), leagueId);
+        pointsMap[dateStr] = day.pointsMap;
+        statsMap[dateStr] = day.statsMap;
       } else {
         snapshotMissCount++;
       }
