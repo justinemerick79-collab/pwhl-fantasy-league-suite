@@ -2,7 +2,8 @@
 // The SDK loads only after the first timing ends, so it never slows the first screen. Nothing on localhost, nothing
 // when the manager turned off "Usage data" (analytics opt-out). Attributes carry ids and states only, never names.
 //
-// Traces: roster_ready (Roster opened → rows on screen), lineup_save (tap → server saved), league_list (Home's list).
+// Traces: roster_ready (Roster opened → rows on screen), matchup_ready (Matchup opened → scores on screen),
+// lineup_save (tap → server saved), league_list (Home's list).
 import { isOptedOut } from './analytics';
 
 let perfPromise = null;

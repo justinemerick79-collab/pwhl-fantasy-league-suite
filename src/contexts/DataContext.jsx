@@ -8,6 +8,7 @@ import { loadSeasonBundle } from '../services/seasonBundle';
 
 // A full season is several hundred documents; on a slow phone link one try can take long. Wait longer than for
 // small reads before a retry, so a slow download is not cut off and started again.
+const SEASONS_WAIT_MS = 3000;
 const SEASON_READ_TIMEOUT_MS = 30000;
 
 const DataContext = createContext();
@@ -50,6 +51,16 @@ function normalizePosition(pos) {
 
 export function DataProvider({ children }) {
   const [seasons, setSeasons] = useState([]);
+  // The list for loadSeasonData (season file version), read without making it a dependency of that callback.
+  const seasonsRef = useRef([]);
+  useEffect(() => { seasonsRef.current = seasons; }, [seasons]);
+  // Settles when the seasons list has loaded (or failed). A season load waits for it, up to SEASONS_WAIT_MS, so the
+  // season file is asked for with its version: screens start their season load before the list arrives.
+  const seasonsSettledRef = useRef(null);
+  if (seasonsSettledRef.current === null) {
+    let settle;
+    seasonsSettledRef.current = { promise: new Promise(r => { settle = r; }), settle };
+  }
   const [seasonsLoading, setSeasonsLoading] = useState(true);
   
   // React state for triggering component re-renders
@@ -70,11 +81,13 @@ export function DataProvider({ children }) {
       try {
         const snap = await withRetry(() => getDocs(collection(db, 'pwhl_seasons')), { label: 'Seasons' });
         const list = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+        seasonsRef.current = list;
         setSeasons(list);
       } catch (err) {
         console.error("Error loading seasons in DataContext:", err);
       } finally {
         setSeasonsLoading(false);
+        seasonsSettledRef.current.settle();
       }
     }
     loadSeasons();
@@ -95,7 +108,9 @@ export function DataProvider({ children }) {
       // Season data: the CDN season file first (services/seasonBundle.js, Phase 2 speed plan), else direct reads.
       let rawPlayers, resolvedSeasonId, fallbackActive, teamsSnap, projectionsSnap, gamesSnap;
       try {
-        const file = await loadSeasonBundle(sId);
+        await Promise.race([seasonsSettledRef.current.promise, new Promise(r => setTimeout(r, SEASONS_WAIT_MS))]);
+        const version = seasonsRef.current.find(s => String(s.id) === sId)?.dataVersion;
+        const file = await loadSeasonBundle(sId, { version });
         rawPlayers = file.players.docs.map(d => d.data());
         resolvedSeasonId = file.resolvedSeasonId;
         fallbackActive = file.isFallback;
