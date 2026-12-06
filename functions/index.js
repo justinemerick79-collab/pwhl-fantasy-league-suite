@@ -686,6 +686,10 @@ exports.onGameSummaryWritten = onDocumentWritten({
   const seasonIdStr = seasonId.toString();
   console.log(`Processing player stats updates for season: ${seasonIdStr}`);
 
+  // Server-made card and Players stats (playerSeasonStats.js): mark the season; seasonStatsScheduled rebuilds it.
+  // First, so a failure in the older rebuild below cannot skip it.
+  await require("./playerSeasonStats").markSeasonStatsDirty(db, seasonIdStr);
+
   // 1. Fetch time travel cutoff date
   const cutoffDate = await getCutoffDate();
 
@@ -2891,6 +2895,25 @@ exports.onDailyGameStatsWritten = onDocumentWritten({
   const r = await updateLiveScoresForDate(db, dateStr, { calculateTeamWeekScore, getSystemDate });
   if (r.written) console.log(`[Live score] ${dateStr}: ${r.written} matchups updated in ${r.leagues} leagues`);
   return null;
+});
+
+// Player card and Players screen stats (playerSeasonStats.js, mobile speed plan B1): rebuild seasons whose box
+// scores changed. Every 10 minutes; a season with no change costs one small query.
+exports.seasonStatsScheduled = onSchedule(
+  { schedule: "every 10 minutes", timeZone: "America/Los_Angeles", region: "us-central1", timeoutSeconds: 300, memory: "1GiB" },
+  async () => {
+    await require("./playerSeasonStats").rebuildDirtySeasons(db);
+    return null;
+  });
+
+/** Admin: rebuild one season's player card and Players stats now (first deploy, or after a data fix). */
+exports.rebuildSeasonStats = onCall({ region: "us-central1", timeoutSeconds: 300, memory: "1GiB" }, async (request) => {
+  await requireAdmin(request, "rebuild season stats");
+  const seasonId = String(request.data?.seasonId || "");
+  if (!/^\d+$/.test(seasonId)) throw new HttpsError("invalid-argument", "Pick a season.");
+  const result = await require("./playerSeasonStats").rebuildSeasonStats(db, seasonId);
+  await db.collection("pwhl_seasons").doc(seasonId).set({ statsBuiltAt: new Date() }, { merge: true });
+  return result;
 });
 
 // PWHL news for Home (news.js): headlines, links and images from a fixed list of RSS feeds; no article text.

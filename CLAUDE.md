@@ -117,8 +117,10 @@ Current state when run against the emulator with the repo's own rules:
 | `test-name-safety.js` | **passes** — name filter, renames, create/join names, owner names, name reports, rescan, hidden teams, trade-offer limit; `--only firestore,auth` |
 | `test-draft-queue.js` | **passes** — queue-aware auto-pick (server/browser parity, callables, trigger); `--only functions,firestore,auth` |
 | `test-customer-support.js` | **passes** — support requests, support tier, suggestions (duplicates, votes, merge, remove), matcher parity; `--only functions,firestore,auth` |
+| `test-player-season-stats.js` | **passes** — server season records = the old browser totals and last-5 games (3 games from the 358 fixture), cutoff, dirty mark + rebuild, rules; `--only firestore,auth`, no network |
+| `test-home-snapshot.js` | **passes** — pure logic, no emulator: `npx tsx test-home-snapshot.js` (Home kept on the device) |
 
-All thirty-one pass. Tests that run the real sync must wait for the background `onGameSummaryWritten` writes to
+All thirty-three pass. Tests that run the real sync must wait for the background `onGameSummaryWritten` writes to
 stop before cleanup (see `test-season-weeks.js`), or leftover players leak into later tests (`test-bot-draft.js`). `test-admin-callables.js` also needs the Functions emulator on port 5001, so start all three
 emulators — or run any of these via `firebase emulators:exec --only functions,firestore,auth "npx tsx <script>"`,
 which starts the emulators, sets both env vars, runs the script and shuts down.
@@ -346,8 +348,8 @@ Speed plan Phase 2 (CEO, 2026-12-04: PWHL reference data may be public; lineup s
 
 ### Mobile speed quick wins (A1–A3, 2026-12-05)
 
-From the mobile performance review (CEO, 2026-12-05). B2 (Tailwind built with the app) is in "UI" below. B1 (server-made
-player records), B3 (Home kept on the device) and C1 (Matchup slimmed) are separate changes.
+From the mobile performance review (CEO, 2026-12-05). B1 (server-made player records) is in its own section below; B3
+(Home kept on the device) is below; B2 (Tailwind built with the app) is in "UI". C1 (Matchup slimmed) is not built yet.
 
 - **One season download for stats** (`services/seasonBoxScores.js#loadSeasonBoxScores`): the season's `pwhl_games` and
   `pwhl_game_summaries`, shared for 2 minutes, one season kept, box scores cut to lineups, goalies and scoring plays.
@@ -359,8 +361,39 @@ player records), B3 (Home kept on the device) and C1 (Matchup slimmed) are separ
   is known and loads the role after (a cold `/admin-console` still waits for it). `index.html` holds a plain-CSS splash
   (`jb-splash-*` classes), painted before any script; `ui/AppSplash.jsx` is the same splash while the account is
   restored. Tailwind is a normal CSS file since B2 (no script), so nothing runs before the app script.
+- **Home kept on the device (B3)** (`services/homeSnapshot.js`): the league list and what each Home card showed are
+  saved in `localStorage` (`jb_home_<uid>`, one key per account, ≤ 1 MB, ignored after 14 days, removed on sign-out)
+  and shown at once on the next visit; each live result replaces its part and is saved again. Timestamps are stored
+  as `{ __ts }` and come back as Firestore Timestamps. The week map is saved without its game lists. It is only the
+  first paint, never a source of truth: nothing reads it outside Home.
+- **Empty cache answers are not "nothing there".** When the server is slow, `getDocs` answers from the local cache,
+  which on Safari/iPhone is in memory and empty. The league list therefore uses `getDocsFromServer` (before, a weak
+  connection showed "no leagues" and cleared the active league), and the Home card listeners skip an empty
+  cache-only snapshot. A failed list read keeps the saved list on screen.
 - **Images:** the header and sign-in logo are `public/brand/jailbreak-logo-144.webp` / `-360.webp` (the PNG stays as source
   art). News pictures get a 240×168 WebP copy (see "Home news").
+
+### Server-made player season stats (B1, 2026-12-05)
+
+`functions/playerSeasonStats.js` builds two read models from `pwhl_games` + `pwhl_game_summaries`, so the player card
+and Players no longer download the whole season (A1's `loadSeasonBoxScores`, ≈7 MB at season end):
+
+- `pwhl_player_seasons/{S}_{id}`: `{ season_id, player_id, games: [{ gameId, date, dateWithDay, home, own, opp,
+  ownGoals, oppGoals, otOrSo, skater?, goalie? }] }` — one small read for the card (totals and "Last 5 games").
+- `pwhl_season_stats/{S}`: `{ skaters, goalies, gameCount }` in `fetchAggregatedStats`' shape — one read for Players.
+- **When it is rebuilt:** `onGameSummaryWritten` marks the season (`pwhl_seasons/{S}.statsDirtyAt`);
+  `seasonStatsScheduled` (every 10 min) rebuilds a marked season once and stamps `statsBuiltAt`. A summary is written
+  only when a game becomes official, so the records lag official stats by at most 10 min. Admin callable
+  `rebuildSeasonStats` builds one season now. A player with no game left loses her record.
+- **Browser** (`src/services/playerSeasonStats.js`): the card adds up the games dated on or before the **Pacific** day
+  of the simulated date (`totalsFromGames`, `historyFromGames`), so simulations work from the same record. Players uses
+  `statsEngine.fetchSeasonStats` — the season doc, except in a simulation (the old cutoff path). With no build yet
+  (`statsBuiltAt` missing), both use the old path. The line and total rules are a copy of the server's and of the old
+  browser code: **keep the three in step**; `test-player-season-stats.js` compares them. The server leaves out a goalie
+  who dressed but never played; the old code kept an all-zero row, which every screen shows the same as no row.
+- Rules: signed-in read, server-only write (both collections).
+- **First deploy:** functions → rules → hosting, then run `rebuildSeasonStats` for the active season (Admin callable)
+  or wait for the next official game. Until then the screens use the old path.
 
 ### Auto-draft must never stall
 
@@ -849,7 +882,7 @@ check. Empty `statviewtype` results are normal in pre-season and are not treated
 PWHL reference data (read-mostly, synced from the feed): `pwhl_seasons`, `pwhl_teams`, `pwhl_players`,
 `pwhl_games`, `pwhl_game_summaries`, `pwhl_player_stats`, `pwhl_season_player_stats`, `pwhl_projections/{seasonId}/player_projections`.
 
-Computed: `daily_game_stats`.
+Computed: `daily_game_stats`, `pwhl_player_seasons`, `pwhl_season_stats`.
 
 Fantasy: `fantasy_leagues/{leagueId}` with subcollections `teams/{teamId}` (and nested
 `daily_lineups/{date}`), `matchups`, `draft`, `draft_presence`, `draft_queues`, `waivers`, `waiver_claims`, `trades`, `activity`.
