@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useRef, lazy, Suspense } from 'react';
+import { useState, useEffect, useCallback, useRef, useMemo, lazy, Suspense } from 'react';
 import { isOptedOut, setOptOut } from './services/analytics';
 import './index.css';
 import AuthModal from './components/AuthModal';
@@ -18,9 +18,10 @@ import { useAuth } from './contexts/AuthContext';
 import { useTimeTravel } from './contexts/TimeTravelContext';
 import { useToast, useConfirm } from './contexts/FeedbackContext';
 import { db, functions } from './firebase.js';
-import { collection, query, where, getDocs, doc, getDoc, updateDoc, onSnapshot } from 'firebase/firestore';
+import { collection, query, where, getDocsFromServer, doc, getDoc, updateDoc, onSnapshot } from 'firebase/firestore';
 import { withRetry } from './services/retry';
 import { timeTrace } from './services/perf';
+import { readHomeLeagues, saveHomeLeagues } from './services/homeSnapshot';
 import { httpsCallable } from 'firebase/functions';
 import { getLeagueStage, isPreDraftStage } from './services/leagueStage';
 
@@ -369,11 +370,14 @@ function App() {
     try {
       const q = query(collection(db, 'fantasy_leagues'), where('members', 'array-contains', currentUser.uid));
       // Retries a slow or dropped read (services/retry.js): a slow first load used to leave Home empty.
+      // From the server only: when the server is slow, getDocs answers from the local cache, which on Safari and
+      // iPhone is in memory and empty, so a weak connection looked like "no leagues" and cleared the active league.
       const listTrace = timeTrace('league_list');
-      const snap = await withRetry(() => getDocs(q), { label: 'League list' });
+      const snap = await withRetry(() => getDocsFromServer(q), { label: 'League list' });
       listTrace.stop({ count: snap.size });
       const leagues = snap.docs.map(d => ({ id: d.id, ...d.data() }));
       setMyLeagues(leagues);
+      saveHomeLeagues(currentUser.uid, leagues); // Home's first paint next time (services/homeSnapshot.js)
       
       if (leagues.length > 0) {
         // The stored league counts only if this account is a member (another account may have used this device).
@@ -561,6 +565,11 @@ function App() {
   const sheetLeagues = liveActiveData
     ? myLeagues.map(l => (l.id === activeLeagueId ? { id: l.id, ...liveActiveData } : l))
     : myLeagues;
+  // Home shows the list saved on this device until this account's live list has loaded (B3).
+  const savedHomeLeagues = useMemo(() => readHomeLeagues(currentUid), [currentUid]);
+  // A failed list read keeps the saved list on screen (the card listeners keep retrying on their own).
+  const liveListReady = leaguesLoadedFor === currentUid && !leaguesError;
+  const homeLeagues = currentUid && !liveListReady && savedHomeLeagues ? savedHomeLeagues : sheetLeagues;
   const simDateStr = getCurrentSimDateStr();
   const simBusy = isDayAdvancing || isSkippingWeek || isTeardownLoading;
 
@@ -643,7 +652,7 @@ function App() {
       {onHome && (
         <main className="max-w-2xl mx-auto px-4 pt-4 md:pt-6 pb-[calc(40px+env(safe-area-inset-bottom))] md:pb-10">
           <Home
-            leagues={sheetLeagues}
+            leagues={homeLeagues}
             loading={Boolean(currentUser) && (loadingLeagues || leaguesLoadedFor !== currentUser.uid)}
             error={leaguesError}
             onRetry={fetchUserLeagues}

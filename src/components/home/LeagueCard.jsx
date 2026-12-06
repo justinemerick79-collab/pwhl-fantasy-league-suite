@@ -141,7 +141,7 @@ function LinkButton({ label, reason, enabled, onClick }) {
 
 export default function LeagueCard({ league: initialLeague, uid, now: globalNow, onOpen }) {
   const toast = useToast();
-  const { league, teams, matchups, seasonWeeks, draft, now, loading } = useLeagueCard(initialLeague, globalNow);
+  const { league, teams, matchups, seasonWeeks, draft, now, loading } = useLeagueCard(initialLeague, globalNow, uid);
   const s = homeCardState({ league, uid, teams, matchups, seasonWeeks, draft, now });
   // LIVE while today's games are being played (daily_game_stats/{today}.status), on a week not yet settled.
   const liveDay = useLiveDay(s.kind === 'matchup' && !s.final ? getPSTDateStr(now) : null);

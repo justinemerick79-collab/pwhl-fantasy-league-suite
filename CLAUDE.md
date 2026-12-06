@@ -118,8 +118,9 @@ Current state when run against the emulator with the repo's own rules:
 | `test-draft-queue.js` | **passes** — queue-aware auto-pick (server/browser parity, callables, trigger); `--only functions,firestore,auth` |
 | `test-customer-support.js` | **passes** — support requests, support tier, suggestions (duplicates, votes, merge, remove), matcher parity; `--only functions,firestore,auth` |
 | `test-player-season-stats.js` | **passes** — server season records = the old browser totals and last-5 games (3 games from the 358 fixture), cutoff, dirty mark + rebuild, rules; `--only firestore,auth`, no network |
+| `test-home-snapshot.js` | **passes** — pure logic, no emulator: `npx tsx test-home-snapshot.js` (Home kept on the device) |
 
-All thirty-two pass. Tests that run the real sync must wait for the background `onGameSummaryWritten` writes to
+All thirty-three pass. Tests that run the real sync must wait for the background `onGameSummaryWritten` writes to
 stop before cleanup (see `test-season-weeks.js`), or leftover players leak into later tests (`test-bot-draft.js`). `test-admin-callables.js` also needs the Functions emulator on port 5001, so start all three
 emulators — or run any of these via `firebase emulators:exec --only functions,firestore,auth "npx tsx <script>"`,
 which starts the emulators, sets both env vars, runs the script and shuts down.
@@ -347,8 +348,8 @@ Speed plan Phase 2 (CEO, 2026-12-04: PWHL reference data may be public; lineup s
 
 ### Mobile speed quick wins (A1–A3, 2026-12-05)
 
-From the mobile performance review (CEO, 2026-12-05). B1 is below; B2 (Tailwind build), B3 (Home kept on the device)
-and C1 (Matchup slimmed) are not built yet.
+From the mobile performance review (CEO, 2026-12-05). B1 (server-made player records) is in its own section below; B3
+(Home kept on the device) is below. B2 (Tailwind build) and C1 (Matchup slimmed) are separate changes.
 
 - **One season download for stats** (`services/seasonBoxScores.js#loadSeasonBoxScores`): the season's `pwhl_games` and
   `pwhl_game_summaries`, shared for 2 minutes, one season kept, box scores cut to lineups, goalies and scoring plays.
@@ -360,6 +361,15 @@ and C1 (Matchup slimmed) are not built yet.
   is known and loads the role after (a cold `/admin-console` still waits for it). `index.html` holds a plain-CSS splash
   (`jb-splash-*` classes), painted before any script; `ui/AppSplash.jsx` is the same splash while the account is
   restored. The Tailwind script sits after the splash in `<body>`, so the splash paints first.
+- **Home kept on the device (B3)** (`services/homeSnapshot.js`): the league list and what each Home card showed are
+  saved in `localStorage` (`jb_home_<uid>`, one key per account, ≤ 1 MB, ignored after 14 days, removed on sign-out)
+  and shown at once on the next visit; each live result replaces its part and is saved again. Timestamps are stored
+  as `{ __ts }` and come back as Firestore Timestamps. The week map is saved without its game lists. It is only the
+  first paint, never a source of truth: nothing reads it outside Home.
+- **Empty cache answers are not "nothing there".** When the server is slow, `getDocs` answers from the local cache,
+  which on Safari/iPhone is in memory and empty. The league list therefore uses `getDocsFromServer` (before, a weak
+  connection showed "no leagues" and cleared the active league), and the Home card listeners skip an empty
+  cache-only snapshot. A failed list read keeps the saved list on screen.
 - **Images:** the header and sign-in logo are `public/brand/jailbreak-logo-144.webp` / `-360.webp` (the PNG stays as source
   art). News pictures get a 240×168 WebP copy (see "Home news").
 
