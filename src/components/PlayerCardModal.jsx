@@ -7,7 +7,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { fetchPlayerGameHistory, normalizePosition } from '../services/pwhlService';
 import { fetchAggregatedStats } from '../services/statsEngine';
 import { projectedPoints } from '../services/scoring';
-import { loadSeasonBoxScores } from '../services/seasonBoxScores';
+import { loadPlayerSeasonGames, totalsFromGames, historyFromGames, pacificDay } from '../services/playerSeasonStats';
 import { timeTrace } from '../services/perf';
 import { Button, IconButton } from './ui/Button';
 import { Sheet } from './ui/Sheet';
@@ -69,8 +69,12 @@ export default function PlayerCardModal({ player: initialPlayer, playerId, onClo
 
         // Mobile speed plan A1 (2026-12-05): independent reads run at the same time. Before, the card waited on
         // 8 reads one after another, and downloaded the season's games and box scores twice.
-        // Start the season download now (shared, services/seasonBoxScores.js); the stat steps below reuse it.
-        loadSeasonBoxScores(seasonId).catch(() => {});
+        // The player's server-made season record (plan B1): one small read. null = season not built yet → the old
+        // path below (the whole season's box scores, services/seasonBoxScores.js).
+        const serverGames = loadPlayerSeasonGames(seasonId, pId).catch((err) => {
+          console.warn('Player season record not used; adding up box scores instead.', err);
+          return null;
+        });
         const leagueReads = activeLeagueId
           ? Promise.all([
             getDoc(doc(db, 'fantasy_leagues', activeLeagueId)),
@@ -151,15 +155,25 @@ export default function PlayerCardModal({ player: initialPlayer, playerId, onClo
           setLoading(false);
         }
 
-        // 3. Season totals and last 5 games, from the one shared season download
-        const [aggStats, history] = await Promise.all([
-          fetchAggregatedStats(seasonId, simDate),
-          fetchPlayerGameHistory(pId, normPos, teamCode, seasonId, simDate, scoringSettings),
-        ]);
+        // 3. Season totals and last 5 games: from the server record up to the league's day, else the old path
+        const games = await serverGames;
+        let activeStats;
+        let history;
+        if (games) {
+          const day = pacificDay(simDate);
+          activeStats = totalsFromGames(games, day, normPos === 'G');
+          history = historyFromGames(games, day, normPos, scoringSettings);
+        } else {
+          const [aggStats, oldHistory] = await Promise.all([
+            fetchAggregatedStats(seasonId, simDate),
+            fetchPlayerGameHistory(pId, normPos, teamCode, seasonId, simDate, scoringSettings),
+          ]);
+          activeStats = (normPos === 'G' ? aggStats.goalies[pId] : aggStats.skaters[pId]) || {};
+          history = oldHistory;
+        }
         let gp = 0, g_w = 0, a_otl = 0, pm_ga = 0, sog_sv = 0, blk_so = 0, hits = 0;
         let points = 0.0;
 
-        const activeStats = (normPos === 'G' ? aggStats.goalies[pId] : aggStats.skaters[pId]) || {};
         if (normPos === 'G') {
           gp = activeStats.gamesPlayed || 0;
           g_w = activeStats.wins || 0;
