@@ -12,6 +12,7 @@ import { doc, getDoc, setDoc } from 'firebase/firestore';
 import { auth, db } from '../firebase';
 import { track, identify } from '../services/analytics';
 import AppSplash from '../components/ui/AppSplash';
+import { clearHomeSnapshots } from '../services/homeSnapshot';
 
 const AuthContext = createContext();
 
@@ -50,6 +51,7 @@ export function AuthProvider({ children }) {
   }
 
   function logout() {
+    clearHomeSnapshots(); // the Home view saved on this device (services/homeSnapshot.js)
     return signOut(auth);
   }
 
