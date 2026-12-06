@@ -391,6 +391,16 @@ export function generateWeeksList(seasonStart, seasonEnd, games) {
     return isDate(raw) ? raw.slice(0, 10) : null;
   };
 
+  // Earliest puck drop (GameDateISO8601) as ISO, or null — the same as functions/seasonWeeks.js.
+  const firstStartIso = (list) => {
+    let best = null;
+    for (const g of list) {
+      const ms = g.GameDateISO8601 ? Date.parse(g.GameDateISO8601) : NaN;
+      if (Number.isFinite(ms) && (best === null || ms < best)) best = ms;
+    }
+    return best === null ? null : new Date(best).toISOString();
+  };
+
   const weeks = [];
   for (let monday = mondayOfStr(seasonStart.slice(0, 10)), n = 1; monday <= endDay; monday = addDaysStr(monday, 7), n++) {
     const sunday = addDaysStr(monday, 6);
@@ -404,7 +414,9 @@ export function generateWeeksList(seasonStart, seasonEnd, games) {
       end: new Date(pacificMidnightMs(addDaysStr(monday, 7)) - 1).toISOString(),
       gameCount: gamesInWeek.length,
       isOffWeek: gamesInWeek.length === 0,
-      games: gamesInWeek.map(g => (g.game_id || g.id).toString())
+      games: gamesInWeek.map(g => (g.game_id || g.id).toString()),
+      gameDays: [...new Set(gamesInWeek.map(gameDay))].sort(),
+      firstGameAt: firstStartIso(gamesInWeek)
     });
   }
   return weeks;

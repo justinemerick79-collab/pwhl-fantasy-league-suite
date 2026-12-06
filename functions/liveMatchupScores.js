@@ -11,8 +11,9 @@
  * A card then listens to one matchup document instead of recomputing a week of lineups in the browser.
  *
  * Rules:
- *  - Days counted: the matchup's week start (a playoff round's `roundStart`) through the later of the league's
- *    "today" (getSystemDate, Pacific day) and the day that changed, never past the week's end.
+ *  - Days counted: the matchup's week start (`roundStart` for a two-week matchup period or a multi-week playoff
+ *    round) through the later of the league's "today" (getSystemDate, Pacific day) and the day that changed, never
+ *    past the end of the week the matchup is stored under (its last week).
  *  - Points per day are read once per run and shared by every league (league override `leaguePoints[id]`, else
  *    `playerPoints`, as readDailyPoints and the browser do). A day without a daily_game_stats doc counts 0 here;
  *    readDailyPoints' "calculate on the fly" fallback reads every pwhl_games doc and must not run every 5 minutes.
@@ -97,15 +98,20 @@ async function updateLiveScoresForDate(db, dateStr, { calculateTeamWeekScore, ge
     if (matchups.length === 0) continue;
     leagues++;
 
-    // Last day to count: the later of the league's today and the changed day, capped at the week's end.
     const today = pacificDateStr(await getSystemDate(leagueId));
-    const weekEndDay = dayOf(wk.end);
-    let through = today > dateStr ? today : dateStr;
-    if (through > weekEndDay) through = weekEndDay;
-    const endDate = new Date(pacificMidnightMs(addDays(through, 1)) - 1);
+    const weeks = seasonWeeks.get(seasonId);
 
     for (const mDoc of matchups) {
       const m = mDoc.data();
+      // Last day to count: the later of the league's today and the changed day, capped at the end of the
+      // matchup — the end of the week it is stored under, which for a two-week period (matchupPeriods.js) or a
+      // multi-week playoff round is later than the changed day's week. Capping at the changed day's week made a
+      // re-written early day (the 1 am official switch) shrink a running score.
+      const ownWeek = weeks.find(w => Number(w.week) === Number(m.week)) || wk;
+      const matchupEndDay = dayOf(ownWeek.end);
+      let through = today > dateStr ? today : dateStr;
+      if (through > matchupEndDay) through = matchupEndDay;
+      const endDate = new Date(pacificMidnightMs(addDays(through, 1)) - 1);
       const startDay = m.roundStart ? dayOf(m.roundStart) : dayOf(wk.start);
       const startDate = new Date(pacificMidnightMs(startDay));
       // Points for each day in range, from the shared day docs (no per-league fallback reads).

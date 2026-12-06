@@ -51,11 +51,23 @@ function gameDate(game) {
 
 const isDate = (s) => typeof s === "string" && /^\d{4}-\d{2}-\d{2}/.test(s);
 
+/** Earliest puck drop among games, as an ISO string (from the feed's GameDateISO8601), or null. */
+function firstStartIso(games) {
+  let best = null;
+  for (const g of games) {
+    const ms = g.GameDateISO8601 ? Date.parse(g.GameDateISO8601) : NaN;
+    if (Number.isFinite(ms) && (best === null || ms < best)) best = ms;
+  }
+  return best === null ? null : new Date(best).toISOString();
+}
+
 /**
  * @param {string} seasonStart YYYY-MM-DD (time part ignored)
  * @param {string} seasonEnd   YYYY-MM-DD (time part ignored)
  * @param {object[]} games     feed schedule rows
- * @returns {Array<{week:number,start:string,end:string,gameCount:number,isOffWeek:boolean,games:string[]}>}
+ * @returns {Array<{week:number,start:string,end:string,gameCount:number,isOffWeek:boolean,games:string[],
+ *   gameDays:string[],firstGameAt:string|null}>}  gameDays: the distinct game dates, sorted; firstGameAt: the
+ *   earliest puck drop (ISO), used by matchupPeriods.js
  */
 function buildSeasonWeeks(seasonStart, seasonEnd, games = []) {
   if (!isDate(seasonStart) || !isDate(seasonEnd)) return [];
@@ -75,7 +87,9 @@ function buildSeasonWeeks(seasonStart, seasonEnd, games = []) {
       end: new Date(pacificMidnightMs(addDays(monday, 7)) - 1).toISOString(),
       gameCount: inWeek.length,
       isOffWeek: inWeek.length === 0,
-      games: inWeek.map(g => String(g.game_id || g.id))
+      games: inWeek.map(g => String(g.game_id || g.id)),
+      gameDays: [...new Set(inWeek.map(gameDate))].sort(),
+      firstGameAt: firstStartIso(inWeek)
     });
   }
   return weeks;

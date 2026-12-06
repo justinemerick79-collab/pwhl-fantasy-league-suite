@@ -47,11 +47,13 @@ const waitFor = async (fn, ms = 40000) => { const end = Date.now() + ms; while (
 // ── The test season ──────────────────────────────────────────────────────────
 const REG = "9911", PRE = "9910";
 const MONDAYS = ["2026-09-07", "2026-09-14", "2026-09-21", "2026-09-28", "2026-10-05"]; // 5 game weeks, all ended
-const GAMES = MONDAYS.map((m, i) => {
-  const wed = new Date(`${m}T12:00:00Z`); wed.setUTCDate(wed.getUTCDate() + 2);
-  const date = wed.toISOString().slice(0, 10);
-  return { game_id: `9911${i + 1}`, season_id: REG, date_played: date, GameDateISO8601: `${date}T19:00:00-04:00`, status: "1", home_team: "1", visiting_team: "2", home_team_code: "BOS", visiting_team_code: "MTL" };
-});
+// Three game days a week (Wednesday, Friday, Sunday), so no week is short enough to join its neighbour
+// (functions/matchupPeriods.js): each calendar week is one matchup, as most real weeks are.
+const GAMES = MONDAYS.flatMap((m, i) => [2, 4, 6].map((offset, j) => {
+  const day = new Date(`${m}T12:00:00Z`); day.setUTCDate(day.getUTCDate() + offset);
+  const date = day.toISOString().slice(0, 10);
+  return { game_id: `9911${i + 1}${j}`, season_id: REG, date_played: date, GameDateISO8601: `${date}T19:00:00-04:00`, status: "1", home_team: "1", visiting_team: "2", home_team_code: "BOS", visiting_team_code: "MTL" };
+}));
 // 80 preseason players on two PWHL teams: 48 F, 20 D, 12 G.
 const PLAYERS = [];
 for (let i = 1; i <= 80; i++) {

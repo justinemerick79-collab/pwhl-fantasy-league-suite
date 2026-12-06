@@ -74,16 +74,18 @@ for (let i = 1; i <= 96; i++) {
   });
 }
 const MONDAYS = ["2027-01-04", "2027-01-11", "2027-01-18", "2027-01-25", "2027-02-01", "2027-02-08"];
-const GAMES = MONDAYS.flatMap((m, i) => {
-  const wed = new Date(`${m}T12:00:00Z`); wed.setUTCDate(wed.getUTCDate() + 2);
-  const date = wed.toISOString().slice(0, 10);
-  const pairs = i % 2 ? [["1", "3"], ["2", "4"]] : [["1", "2"], ["3", "4"]];
+// Three game days a week (Wednesday, Saturday, Sunday), so no week is short enough to join its neighbour
+// (functions/matchupPeriods.js): the dev league plays one calendar week per matchup, as most real weeks do.
+const GAMES = MONDAYS.flatMap((m, i) => [2, 5, 6].flatMap((offset, j) => {
+  const day = new Date(`${m}T12:00:00Z`); day.setUTCDate(day.getUTCDate() + offset);
+  const date = day.toISOString().slice(0, 10);
+  const pairs = (i + j) % 2 ? [["1", "3"], ["2", "4"]] : [["1", "2"], ["3", "4"]];
   return pairs.map(([home, away], k) => ({
-    game_id: `9921${i + 1}${k}`, season_id: REG, date_played: date, GameDateISO8601: `${date}T19:00:00-05:00`, status: "1",
+    game_id: `9921${i + 1}${j}${k}`, season_id: REG, date_played: date, GameDateISO8601: `${date}T19:00:00-05:00`, status: "1",
     home_team: home, visiting_team: away,
     home_team_code: TEAMS.find(t => t.id === home).code, visiting_team_code: TEAMS.find(t => t.id === away).code,
   }));
-});
+}));
 
 // A LeagueStat-shaped box score; higher ids score a little more. `scale` < 1 = a game in progress.
 const etStamp = (ms) => new Date(ms - 5 * 3600000).toISOString().replace("T", " ").slice(0, 19);
@@ -245,7 +247,8 @@ if (stage === "season") {
   const L = created.leagueId;
   // Week 1: played and official. Week 2 Wednesday: in progress.
   const week1 = GAMES.filter(g => g.date_played < MONDAYS[1]);
-  const today = GAMES.filter(g => g.date_played >= MONDAYS[1] && g.date_played < MONDAYS[2]);
+  const weekTwo = GAMES.filter(g => g.date_played >= MONDAYS[1] && g.date_played < MONDAYS[2]);
+  const today = weekTwo.filter(g => g.date_played === weekTwo[0].date_played); // week 2's Wednesday
   for (const g of week1) stubFeed[g.game_id] = boxScore(g, { modifiedAt: Date.parse(g.GameDateISO8601) + 3 * 3600000 });
   for (const g of week1) await live.reconcileRecentGames(db, Date.parse(`${g.date_played}T12:00:00-07:00`) + 86400000, { fetchSummary });
   const start = Date.parse(today[0].GameDateISO8601);
