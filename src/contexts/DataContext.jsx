@@ -48,6 +48,29 @@ function normalizePosition(pos) {
 }
 
 
+/**
+ * One pwhl_players doc → the player object every screen reads (id, name, pos, team_id, …, then the raw fields).
+ * Also used by Matchup, which reads only its two teams' players (services/matchupData.js), so both give one shape.
+ */
+export function toSeasonPlayer(p, idStr = String(p.player_id || p.id)) {
+  return {
+    id: idStr,
+    first_name: p.first_name || '',
+    last_name: p.last_name || '',
+    name: p.name || `${p.first_name || ''} ${p.last_name || ''}`.trim() || 'Unknown Player',
+    pos: normalizePosition(p.position),
+    team_id: p.current_team_id || p.team_id || '',
+    jersey_number: p.tp_jersey_number || p.jersey_number || '',
+    player_image: p.player_image || '',
+    shoots: p.shoots || '',
+    hometown: p.hometown || p.homeplace || '',
+    height: p.height || p.h || '',
+    weight: p.weight || p.w || '',
+    birthdate: p.birthdate || p.rawbirthdate || '',
+    ...p
+  };
+}
+
 export function DataProvider({ children }) {
   const [seasons, setSeasons] = useState([]);
   const [seasonsLoading, setSeasonsLoading] = useState(true);
@@ -151,22 +174,7 @@ export function DataProvider({ children }) {
         if (seenIds.has(idStr)) return;
         seenIds.add(idStr);
 
-        players.push({
-          id: idStr,
-          first_name: p.first_name || '',
-          last_name: p.last_name || '',
-          name: p.name || `${p.first_name || ''} ${p.last_name || ''}`.trim() || 'Unknown Player',
-          pos: normalizePosition(p.position),
-          team_id: p.current_team_id || p.team_id || '',
-          jersey_number: p.tp_jersey_number || p.jersey_number || '',
-          player_image: p.player_image || '',
-          shoots: p.shoots || '',
-          hometown: p.hometown || p.homeplace || '',
-          height: p.height || p.h || '',
-          weight: p.weight || p.w || '',
-          birthdate: p.birthdate || p.rawbirthdate || '',
-          ...p
-        });
+        players.push(toSeasonPlayer(p, idStr));
       });
 
       const projections = projectionsSnap.docs.map(d => d.data());

@@ -349,7 +349,7 @@ Speed plan Phase 2 (CEO, 2026-12-04: PWHL reference data may be public; lineup s
 ### Mobile speed quick wins (A1–A3, 2026-12-05)
 
 From the mobile performance review (CEO, 2026-12-05). B1 (server-made player records) is in its own section below; B3
-(Home kept on the device) is below; B2 (Tailwind built with the app) is in "UI". C1 (Matchup slimmed) is not built yet.
+(Home kept on the device) is below; B2 (Tailwind built with the app) is in "UI"; C1 (Matchup slimmed) is below.
 
 - **One season download for stats** (`services/seasonBoxScores.js#loadSeasonBoxScores`): the season's `pwhl_games` and
   `pwhl_game_summaries`, shared for 2 minutes, one season kept, box scores cut to lineups, goalies and scoring plays.
@@ -370,6 +370,13 @@ From the mobile performance review (CEO, 2026-12-05). B1 (server-made player rec
   which on Safari/iPhone is in memory and empty. The league list therefore uses `getDocsFromServer` (before, a weak
   connection showed "no leagues" and cleared the active league), and the Home card listeners skip an empty
   cache-only snapshot. A failed list read keeps the saved list on screen.
+- **Matchup reads only what it shows (C1)** (`services/matchupData.js`): the two teams' player docs (`<season>_<id>`,
+  any season's doc if missing → team FA; ids from both rosters and both teams' lineups; cached per season), the season's
+  PWHL teams once, the viewed day's games (`date_played` range), and each team's lineups for the viewed week (by doc
+  id) plus the last one saved before it (`date` field, as settlement — Firestore cannot read doc ids newest first).
+  Before, it waited for the whole season file (every player, projection and game) and read every lineup of the
+  season. Player objects come from `DataContext.toSeasonPlayer`, the one mapping both use. A side-by-side run of the
+  old and new screen over 14 days of a seeded league showed identical text (scores, lineups, game lines, games).
 - **Images:** the header and sign-in logo are `public/brand/jailbreak-logo-144.webp` / `-360.webp` (the PNG stays as source
   art). News pictures get a 240×168 WebP copy (see "Home news").
 
