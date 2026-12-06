@@ -16,7 +16,7 @@ Ship approved iOS and Android apps before the 2027-28 PWHL season, from one code
 - No Capacitor, React Native, PWA manifest, service worker or app icons.
 - `src/main.jsx` deletes the Firestore IndexedDB cache at every start. This stops offline use.
 - Google sign-in uses `signInWithPopup`, which fails inside iOS web views.
-- Tailwind comes from a CDN. A native app needs a build step.
+- Tailwind is built with the app (since 2026-12-05), so the native app needs no extra CSS step.
 - Recommended approach (pending CEO decision): **Capacitor**. Estimate: 4–8 weeks to a basic store-quality app.
 
 ## Responsibilities

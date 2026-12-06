@@ -349,7 +349,7 @@ Speed plan Phase 2 (CEO, 2026-12-04: PWHL reference data may be public; lineup s
 ### Mobile speed quick wins (A1–A3, 2026-12-05)
 
 From the mobile performance review (CEO, 2026-12-05). B1 (server-made player records) is in its own section below; B3
-(Home kept on the device) is below. B2 (Tailwind build) and C1 (Matchup slimmed) are separate changes.
+(Home kept on the device) is below; B2 (Tailwind built with the app) is in "UI". C1 (Matchup slimmed) is not built yet.
 
 - **One season download for stats** (`services/seasonBoxScores.js#loadSeasonBoxScores`): the season's `pwhl_games` and
   `pwhl_game_summaries`, shared for 2 minutes, one season kept, box scores cut to lineups, goalies and scoring plays.
@@ -360,7 +360,7 @@ From the mobile performance review (CEO, 2026-12-05). B1 (server-made player rec
 - **Startup:** `main.jsx` imports the providers and App at the same time. `AuthProvider` shows the app once the account
   is known and loads the role after (a cold `/admin-console` still waits for it). `index.html` holds a plain-CSS splash
   (`jb-splash-*` classes), painted before any script; `ui/AppSplash.jsx` is the same splash while the account is
-  restored. The Tailwind script sits after the splash in `<body>`, so the splash paints first.
+  restored. Tailwind is a normal CSS file since B2 (no script), so nothing runs before the app script.
 - **Home kept on the device (B3)** (`services/homeSnapshot.js`): the league list and what each Home card showed are
   saved in `localStorage` (`jb_home_<uid>`, one key per account, ≤ 1 MB, ignored after 14 days, removed on sign-out)
   and shown at once on the next visit; each live result replaces its part and is saved again. Timestamps are stored
@@ -905,8 +905,11 @@ use `getPSTDateStr()` for anything keyed by game day (notably `daily_lineups/{da
 
 `src/App.jsx` is the shell and does its own tab routing from a `currentTab` string synced to the URL — there
 is no router. Valid tabs: `home` (the base URL `/`; `/help…` and `/suggestions` are `sitePage`s, see "Customer support"), `matchup`, `roster`, `players`, `draft_room`, plus the League tabs in
-`shell/navigation.js#LEAGUE_TABS`, which all render `League` with a different `initialTab`. Styling is **Tailwind via CDN `<script>` in `index.html`** — there is no Tailwind build step,
-so no custom config or `@apply`.
+`shell/navigation.js#LEAGUE_TABS`, which all render `League` with a different `initialTab`. Styling is **Tailwind 3.4.17, built with the app**
+(B2, 2026-12-05: `tailwind.config.js`, `postcss.config.js`, `src/tailwind.css` imported after `index.css`). Default theme,
+no `@apply` so far. Only classes written out in full in `index.html` or `src/**/*.{js,jsx}` are built: never put a class
+name together from pieces at run time (`bg-${color}-500`), or it will have no style. Before, the Play CDN script compiled
+classes in the browser on every load.
 
 ### Player headshots
 

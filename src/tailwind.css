@@ -1,0 +1,4 @@
+/* Tailwind (B2). Imported after index.css in main.jsx, so it comes after the app's own CSS, as the CDN script's styles did. */
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
