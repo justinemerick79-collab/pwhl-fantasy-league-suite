@@ -2,6 +2,7 @@ import { db } from '../firebase.js';
 import { collection, getDocs, query, where, doc, getDoc } from 'firebase/firestore';
 import { dayPointsFromDoc } from './dayPoints';
 import { loadSeasonBoxScores } from './seasonBoxScores';
+import { loadSeasonTotals } from './playerSeasonStats';
 function normalizePosition(pos) {
   if (!pos) return 'F';
   const up = String(pos).toUpperCase().trim();
@@ -87,6 +88,23 @@ async function checkIsSimulation() {
     console.warn("[StatsEngine] Error checking simulation state:", e);
   }
   return false;
+}
+
+/**
+ * Season totals of every player for the Players screen: the server-made pwhl_season_stats/{S} doc (one read; plan B1,
+ * functions/playerSeasonStats.js). A simulation (totals up to a past date) and a season with no server build yet use
+ * fetchAggregatedStats, which adds up the whole season's box scores in the browser. Same shape either way.
+ */
+export async function fetchSeasonStats(seasonId, cutoffDate) {
+  if (!(await checkIsSimulation())) {
+    try {
+      const totals = await loadSeasonTotals(seasonId);
+      if (totals) return totals;
+    } catch (err) {
+      console.warn('[StatsEngine] Season totals doc not used; adding up box scores instead.', err);
+    }
+  }
+  return fetchAggregatedStats(seasonId, cutoffDate);
 }
 
 /**

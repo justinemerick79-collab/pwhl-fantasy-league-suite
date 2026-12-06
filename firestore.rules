@@ -136,6 +136,16 @@ service cloud.firestore {
       allow read: if isAuthenticated();
       allow write: if isAuthenticated() && isAdmin();
     }
+    // Server-made player card and Players screen stats (functions/playerSeasonStats.js, 2026-12-05). PWHL data, so
+    // any signed-in user reads; only the server writes.
+    match /pwhl_player_seasons/{docId} {
+      allow read: if isAuthenticated();
+      allow write: if false;
+    }
+    match /pwhl_season_stats/{seasonId} {
+      allow read: if isAuthenticated();
+      allow write: if false;
+    }
     match /pwhl_season_player_stats/{document=**} {
       allow read: if isAuthenticated();
       allow write: if isAuthenticated() && isAdmin();
