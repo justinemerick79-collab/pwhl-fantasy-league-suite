@@ -238,12 +238,38 @@ async function requireAdmin(request, action) {
  * works from the deployed site. data: { seasonId: 'all' | 'recent' | '<id>' }.
  * Returns the log lines for the Admin Panel.
  */
+/**
+ * After a league's schedule is rebuilt (schedule.js#refreshSeasonSchedules), give its new matchups their live
+ * score at once: every day from the first period's start to today. Without this a matchup that began before the
+ * rebuild would show 0 until the next write to a day of its period.
+ */
+async function scoreRebuiltLeagues(rebuilt, log = console.log) {
+  if (!rebuilt || rebuilt.length === 0) return;
+  const { updateLiveScoresForDate } = require("./liveMatchupScores");
+  const today = pacificDateStr();
+  const byFirstDay = {};
+  for (const r of rebuilt) {
+    const first = pacificDateStr(new Date(r.firstStart).getTime());
+    (byFirstDay[first] = byFirstDay[first] || []).push(r.leagueId);
+  }
+  for (const [first, leagueIds] of Object.entries(byFirstDay)) {
+    for (let d = first; d <= today; d = addDays(d, 1)) {
+      try {
+        await updateLiveScoresForDate(db, d, { calculateTeamWeekScore, getSystemDate, leagueIds });
+      } catch (err) {
+        log(`Live scores for ${d} after a schedule rebuild failed: ${err.message || err}`);
+      }
+    }
+  }
+}
+
 exports.runDataSync = onCall({ region: "us-central1", timeoutSeconds: 1800, memory: "1GiB" }, async (request) => {
   await requireAdmin(request, "run the data sync");
   const target = String(request.data?.seasonId || "recent");
   const lines = [];
   const log = (m) => { lines.push(m); console.log(`[Sync] ${m}`); };
   const result = await runSync(db, { target, maxSummaries: 40, log });
+  await scoreRebuiltLeagues(result.rebuiltLeagues, log);
   try { await planGameDay(db, Date.now()); } catch (e) { log(`Game-day plan failed: ${e.message}`); }
   log("Sync complete.");
   return { ...result, log: lines };
@@ -263,7 +289,8 @@ exports.syncDailyData = onSchedule(
       // A/B. Seasons, teams, rosters, schedule, week maps, missing summaries and
       // player stats for recent seasons (functions/dataSync.js — the same code the
       // admin Sync button runs).
-      await runSync(db, { target: "recent", maxSummaries: 20, log: (m) => console.log(`[Sync] ${m}`) });
+      const syncResult = await runSync(db, { target: "recent", maxSummaries: 20, log: (m) => console.log(`[Sync] ${m}`) });
+      await scoreRebuiltLeagues(syncResult.rebuiltLeagues);
 
       // C. Rebuild yesterday's (Pacific) points from the box scores that live
       // polling and the 1:00 am official switch keep. A day with no box scores
@@ -2387,8 +2414,15 @@ async function finalizeLeagueWeek(leagueId, weekInfo) {
       continue;
     }
 
-    const homeScore = teamScores[matchup.homeTeamId] || 0.0;
-    const awayScore = teamScores[matchup.awayTeamId] || 0.0;
+    // A matchup period that began in an earlier calendar week (a short week joined to this one,
+    // functions/matchupPeriods.js) is scored over the whole period, like a multi-week playoff round.
+    let homeScore = teamScores[matchup.homeTeamId] || 0.0;
+    let awayScore = teamScores[matchup.awayTeamId] || 0.0;
+    if (matchup.roundStart && new Date(matchup.roundStart) < new Date(weekInfo.start)) {
+      const range = [new Date(matchup.roundStart), new Date(weekInfo.end)];
+      homeScore = (await calculateTeamWeekScore(leagueId, matchup.homeTeamId, ...range, { dailyPointsCache, lineupCache, positionCache, seasonCache })).totalScore;
+      awayScore = (await calculateTeamWeekScore(leagueId, matchup.awayTeamId, ...range, { dailyPointsCache, lineupCache, positionCache, seasonCache })).totalScore;
+    }
 
     let homeWin = false, awayWin = false;
     if (homeScore > awayScore) homeWin = true;

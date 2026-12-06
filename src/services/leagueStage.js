@@ -49,8 +49,13 @@ export function getLeagueStage(league, { now = Date.now(), seasonWeeks } = {}) {
   // Playoffs done, or none to play (status 'none': no playoffs chosen, or no weeks left) once the regular season ends.
   if (league.playoffs?.status === 'complete' || league.playoffs?.status === 'none' || league.playoffs?.championTeamId) return 'complete';
 
+  // Preseason until the first matchup period starts (its first game day when the season opens mid-week).
+  const firstPeriod = league.schedule?.periods?.[0];
   const firstWeek = league.schedule?.regularSeasonWeeks?.[0];
-  if (firstWeek != null && Array.isArray(seasonWeeks)) {
+  if (firstPeriod?.start) {
+    const startMs = toMs(firstPeriod.start);
+    if (!Number.isNaN(startMs) && nowMs < startMs) return 'preseason';
+  } else if (firstWeek != null && Array.isArray(seasonWeeks)) {
     const wk = seasonWeeks.find(w => Number(w.week) === Number(firstWeek));
     const startMs = toMs(wk?.start);
     if (!Number.isNaN(startMs) && nowMs < startMs) return 'preseason';
@@ -76,7 +81,14 @@ export function leagueStageLine(league, opts) {
     case 'drafting': return 'Draft live';
     case 'preseason': return 'Season starts soon';
     case 'complete': return 'Season over';
-    case 'in_season': return league.currentWeek ? `Week ${league.currentWeek}` : 'In season';
+    case 'in_season': {
+      // currentWeek is a calendar week; show the league's own number for it (its matchup period).
+      if (!league.currentWeek) return 'In season';
+      const p = (league.schedule?.periods || []).find(x => (x.weeks || []).map(Number).includes(Number(league.currentWeek)));
+      const regular = league.schedule?.regularSeasonWeeks || [];
+      const idx = regular.map(Number).indexOf(Number(league.currentWeek));
+      return `Week ${p ? p.n : (idx >= 0 ? idx + 1 : league.currentWeek)}`;
+    }
     default: return '';
   }
 }

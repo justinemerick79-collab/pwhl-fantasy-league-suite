@@ -1,6 +1,7 @@
 import { Check, Shield } from 'lucide-react';
 import CelebrationCard from './matchup/CelebrationCard';
 import { formatPoints } from './matchup/matchupFormat';
+import { leaguePeriods, leagueWeekLabel } from '../services/leaguePeriods';
 
 /**
  * Playoff bracket for the Standings tab. Pure display: the bracket itself is
@@ -106,7 +107,7 @@ export default function PlayoffBracket({ leagueData, teams, rankedTeams, playoff
           return (
             <div key={r}>
               <h4 className={LABEL}>
-                {roundLabel(r, playoffs.totalRounds)}{games[0] ? ` · Week ${games[0].week}` : ''}
+                {roundLabel(r, playoffs.totalRounds)}{games[0] ? ` · ${leagueWeekLabel(leaguePeriods(leagueData), games[0].week)}` : ''}
               </h4>
               <div className="space-y-2 mt-2">
                 {games.length === 0 && <p className="text-sm text-slate-500">TBD</p>}

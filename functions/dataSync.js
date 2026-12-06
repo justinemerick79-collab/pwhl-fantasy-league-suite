@@ -12,6 +12,7 @@ const { Timestamp } = require("firebase-admin/firestore");
 const { fetchFromApi, fetchGameSummary } = require("./hockeytech");
 const { buildSeasonWeeks } = require("./seasonWeeks");
 const { buildSeasonUniverse, fetchSeasonRosters, isRegularSeason } = require("./playerUniverse");
+const { refreshSeasonSchedules } = require("./schedule");
 
 const SEASON_LOOKBACK_YEARS = 2;
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
@@ -81,6 +82,18 @@ async function syncSeason(db, season, { log, maxSummaries, api = fetchFromApi, f
   }
   await db.collection("pwhl_seasons").doc(sId).set(seasonUpdate, { merge: true });
 
+  // Leagues of this season that have not played yet follow the new week map (schedule.js#refreshSeasonSchedules).
+  let rebuiltLeagues = [];
+  if (seasonUpdate.weeks && isRegularSeason(season)) {
+    try {
+      const r = await refreshSeasonSchedules(db, sId, { log: (m) => log(`  ${m}`) });
+      rebuiltLeagues = r.rebuilt;
+      if (r.rebuilt.length || r.frozen.length) log(`  league schedules: ${r.rebuilt.length} rebuilt, ${r.frozen.length} kept (already settled), ${r.unchanged} unchanged`);
+    } catch (err) {
+      log(`  league schedule refresh failed: ${err.message || err}`);
+    }
+  }
+
   // Game summaries: completed games with no usable stored summary. Each write
   // fires the season-totals rebuild (onGameSummaryWritten), so cap per run.
   const finished = games.filter(g => String(g.status) === "4" && g.game_id).map(g => String(g.game_id));
@@ -110,7 +123,7 @@ async function syncSeason(db, season, { log, maxSummaries, api = fetchFromApi, f
   const stats = [...skaters, ...goalies].filter(s => s.player_id);
   await commitInChunks(db, stats.map(s => [db.collection("pwhl_player_stats").doc(`${sId}_${s.player_id}`), { ...s, season_id: sId }]));
   log(`  ${stats.length} player stat lines`);
-  return { summariesLeft };
+  return { summariesLeft, rebuiltLeagues };
 }
 
 /**
@@ -141,24 +154,27 @@ async function removeSeasonsNotInFeed(db, feedSeasons, log) {
 
 /**
  * @param {{target?: 'recent'|'all'|string, maxSummaries?: number, log?: Function}} [opts]
- * @returns {Promise<{seasons: string[], summariesLeft: number}>}
+ * @returns {Promise<{seasons: string[], summariesLeft: number, removedSeasons: string[],
+ *   rebuiltLeagues: Array<{leagueId: string, firstStart: string}>}>}  rebuiltLeagues: schedules rebuilt for a new week map
  */
 async function runSync(db, { target = "recent", maxSummaries = 40, log = console.log, api = fetchFromApi, sleepMs = 150, drafts = null } = {}) {
   const feedSeasons = (await api({ feed: "modulekit", view: "seasons" }))?.SiteKit?.Seasons || [];
   const seasons = selectSeasons(feedSeasons, target);
   log(`Syncing ${seasons.length} season(s): ${seasons.map(s => s.season_name || s.season_id).join(", ") || "none"}`);
   let summariesLeft = 0;
+  const rebuiltLeagues = [];
   for (const season of seasons) {
     try {
       const r = await syncSeason(db, season, { log, maxSummaries, api, feedSeasons, sleepMs, drafts }); // the cap applies per season
       summariesLeft += r.summariesLeft;
+      rebuiltLeagues.push(...(r.rebuiltLeagues || []));
     } catch (err) {
       log(`  Season ${season.season_id} failed: ${err.message || err}`);
     }
   }
   let removedSeasons = [];
   try { removedSeasons = await removeSeasonsNotInFeed(db, feedSeasons, log); } catch (err) { log(`Season clean-up failed: ${err.message || err}`); }
-  return { seasons: seasons.map(s => String(s.season_id)), summariesLeft, removedSeasons };
+  return { seasons: seasons.map(s => String(s.season_id)), summariesLeft, removedSeasons, rebuiltLeagues };
 }
 
 module.exports = { runSync, selectSeasons, syncSeason, removeSeasonsNotInFeed };

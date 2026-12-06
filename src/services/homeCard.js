@@ -17,6 +17,7 @@
 
 import { getLeagueStage } from './leagueStage';
 import { leagueMemberIds } from './leagueStatus';
+import { leaguePeriods, periodForWeek } from './leaguePeriods';
 
 const pacificDay = (value) => {
   if (!value) return '';
@@ -49,10 +50,13 @@ export const ordinal = (n) => {
   return `${n}${s[(v - 20) % 10] || s[v] || s[0]}`;
 };
 
-/** A matchup counts for `week` if it is stored under it, or it is a playoff round that covers it. */
+/**
+ * A matchup counts for `week` if it is stored under it, or it covers it: a two-week matchup period (the opening
+ * weekend joined to week 2, functions/matchupPeriods.js) or a multi-week playoff round lists every week in roundWeeks.
+ */
 export function matchupCoversWeek(m, week) {
   if (Number(m.week) === Number(week)) return true;
-  return Boolean(m.isPlayoff && Array.isArray(m.roundWeeks) && m.roundWeeks.map(Number).includes(Number(week)));
+  return Boolean(Array.isArray(m.roundWeeks) && m.roundWeeks.map(Number).includes(Number(week)));
 }
 
 /**
@@ -98,17 +102,19 @@ export function homeCardState({ league, uid, teams = [], matchups = [], seasonWe
     };
   }
 
-  const { week, isOffWeek } = weekForDate(seasonWeeks, now, league.currentWeek);
-  const weekMatchups = matchups.filter(m => matchupCoversWeek(m, week));
+  const { week: calendarWeek, isOffWeek } = weekForDate(seasonWeeks, now, league.currentWeek);
+  const weekMatchups = matchups.filter(m => matchupCoversWeek(m, calendarWeek));
+  // The number the league shows ("Week 1" = its first matchup period), else the calendar week.
+  const periods = leaguePeriods(league, seasonWeeks);
+  const week = periodForWeek(periods, calendarWeek)?.n ?? calendarWeek;
 
   if (stage === 'preseason') {
-    const firstWeek = league.schedule?.regularSeasonWeeks?.[0];
-    const first = matchups.find(m => Number(m.week) === Number(firstWeek) && myTeam && (m.homeTeamId === myTeam.id || m.awayTeamId === myTeam.id));
+    const firstPeriod = periods.find(p => !p.playoff) || null;
+    const first = firstPeriod && matchups.find(m => Number(m.week) === Number(firstPeriod.lastWeek) && myTeam && (m.homeTeamId === myTeam.id || m.awayTeamId === myTeam.id));
     const oppId = first && (first.homeTeamId === myTeam.id ? first.awayTeamId : first.homeTeamId);
-    const startWeek = (seasonWeeks || []).find(w => Number(w.week) === Number(firstWeek));
     return {
       ...base, kind: 'preseason', opponent: teams.find(t => t.id === oppId) || null,
-      startDate: startWeek?.start || null, matchupReason: 'Season not started',
+      startDate: firstPeriod?.start || null, matchupReason: 'Season not started',
     };
   }
 

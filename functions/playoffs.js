@@ -59,9 +59,22 @@ function pairRound(alive, seedOf, byes = 0) {
   return { pairs, byes: byeTeams };
 }
 
-/** The weeks of round r (1-based). */
-function roundWeeks(playoffWeeks, r, duration) {
+/**
+ * The calendar weeks of round r (1-based). A round lasts `duration` matchup periods. With `playoffPeriods`
+ * (league.schedule.periods where playoff, since 2026-12-05) a period can cover two calendar weeks; without them
+ * (older leagues) every playoff week is one period.
+ */
+function roundWeeks(playoffWeeks, r, duration, playoffPeriods = null) {
+  if (Array.isArray(playoffPeriods) && playoffPeriods.length) {
+    return playoffPeriods.slice((r - 1) * duration, r * duration).flatMap(p => p.weeks || []);
+  }
   return playoffWeeks.slice((r - 1) * duration, r * duration);
+}
+
+/** Playoff rounds the reserved weeks can hold. */
+function roundsAvailable(playoffWeeks, duration, playoffPeriods = null) {
+  const units = Array.isArray(playoffPeriods) && playoffPeriods.length ? playoffPeriods.length : playoffWeeks.length;
+  return Math.floor(units / duration);
 }
 
 function settings(league) {
@@ -86,16 +99,18 @@ async function afterWeekSettled(db, leagueId, weekNum) {
     const seasonWeeks = seasonSnap && seasonSnap.exists ? (seasonSnap.data().weeks || []) : [];
     const regular = league.schedule?.regularSeasonWeeks || [];
     const playoffWeeks = league.schedule?.playoffWeeks || [];
+    const playoffPeriods = (league.schedule?.periods || []).filter(x => x.playoff);
     const { teams: playoffTeams, duration } = settings(league);
     const weekStart = (w) => (seasonWeeks || []).find(x => x.week === w)?.start || null;
     const nameOf = {};
 
     const writeRound = (r, pairs, seedOf) => {
-      const weeks = roundWeeks(playoffWeeks, r, duration);
+      const weeks = roundWeeks(playoffWeeks, r, duration, playoffPeriods);
       const week = weeks[weeks.length - 1];
+      const firstPeriod = playoffPeriods[(r - 1) * duration];
       pairs.forEach(([high, low], i) => {
         tx.set(leagueRef.collection("matchups").doc(`week_${week}_playoff_${r}_${i + 1}`), {
-          week, isPlayoff: true, round: r, roundWeeks: weeks, roundStart: weekStart(weeks[0]),
+          week, isPlayoff: true, round: r, roundWeeks: weeks, roundStart: firstPeriod?.start || weekStart(weeks[0]),
           homeTeamId: high, awayTeamId: low, homeSeed: seedOf[high], awaySeed: seedOf[low],
           homeTeamName: nameOf[high] || "Team", awayTeamName: nameOf[low] || "Team",
           homeScore: 0, awayScore: 0, status: "pending", createdAt: Timestamp.now()
@@ -110,7 +125,7 @@ async function afterWeekSettled(db, leagueId, weekNum) {
       teams.forEach(t => { nameOf[t.id] = t.teamName; });
       const n = bracketSize(playoffTeams, teams.length);
       const rounds = roundCount(n);
-      if (rounds === 0 || playoffWeeks.length < rounds * duration) {
+      if (rounds === 0 || roundsAvailable(playoffWeeks, duration, playoffPeriods) < rounds) {
         const reason = playoffTeams === 0 ? "off" : rounds === 0 ? "fewer than 2 playoff teams" : "not enough playoff weeks";
         tx.update(leagueRef, { playoffs: { status: "none", reason } });
         return "no playoffs";
@@ -126,7 +141,7 @@ async function afterWeekSettled(db, leagueId, weekNum) {
     // ── Advance: the last week of the current round just settled ──
     const p = league.playoffs;
     if (!p || p.status !== "in_progress") return "nothing to do";
-    const weeks = roundWeeks(playoffWeeks, p.round, duration);
+    const weeks = roundWeeks(playoffWeeks, p.round, duration, playoffPeriods);
     if (weekNum !== weeks[weeks.length - 1]) return "mid-round";
 
     const roundSnap = await tx.get(leagueRef.collection("matchups").where("week", "==", weekNum).where("isPlayoff", "==", true));

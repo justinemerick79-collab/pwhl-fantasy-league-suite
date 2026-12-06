@@ -119,8 +119,10 @@ Current state when run against the emulator with the repo's own rules:
 | `test-customer-support.js` | **passes** — support requests, support tier, suggestions (duplicates, votes, merge, remove), matcher parity; `--only functions,firestore,auth` |
 | `test-player-season-stats.js` | **passes** — server season records = the old browser totals and last-5 games (3 games from the 358 fixture), cutoff, dirty mark + rebuild, rules; `--only firestore,auth`, no network |
 | `test-home-snapshot.js` | **passes** — pure logic, no emulator: `npx tsx test-home-snapshot.js` (Home kept on the device) |
+| `test-matchup-periods.js` | **passes** — pure logic, no emulator: `npx tsx test-matchup-periods.js` (week builder on 3 real seasons, schedule plan, screen helpers) |
+| `test-schedule-periods.js` | **passes** — a two-week Week 1 through the real settlement job, live score, rebuild and freeze; `--only functions,firestore,auth` |
 
-All thirty-three pass. Tests that run the real sync must wait for the background `onGameSummaryWritten` writes to
+All thirty-five pass. Tests that run the real sync must wait for the background `onGameSummaryWritten` writes to
 stop before cleanup (see `test-season-weeks.js`), or leftover players leak into later tests (`test-bot-draft.js`). `test-admin-callables.js` also needs the Functions emulator on port 5001, so start all three
 emulators — or run any of these via `firebase emulators:exec --only functions,firestore,auth "npx tsx <script>"`,
 which starts the emulators, sets both env vars, runs the script and shuts down.
@@ -184,15 +186,51 @@ its weeks are not 1–14; `verify-test-league.js` derives its expectation the sa
 server (bot last pick) make that write, so the one transition covers both. Simulation leagues are skipped; they
 still build their own schedule in `initializeTestEnvironment`.
 
-- Uses only non-off weeks that **start after** the draft, and sets `currentWeek` to the first of them. Settlement
-  starts from `currentWeek`, so without this a league drafted mid-season would settle its past weeks with no games.
-- Reserves the last `ceil(log2(playoffTeams)) × playoffDuration` game weeks for playoffs, recorded in
-  `league.schedule.playoffWeeks` (see Playoffs below).
+- Plans **matchup periods** (next section), using only periods whose first puck drop is **after** the draft, and sets
+  `currentWeek` to the first calendar week of the first. Settlement starts from `currentWeek`, so without this a league
+  drafted mid-season would settle its past weeks with no games. (Before 2026-12-05 the test was "the calendar week
+  starts after the draft", so the Saturday 2026-12-05 opener counted for no league.)
+- Reserves the last `ceil(log2(playoffTeams)) × playoffDuration` periods for playoffs, recorded in
+  `league.schedule.playoffWeeks` and `periods[].playoff` (see Playoffs below).
 - Circle-method round-robin, repeated with home/away swapped on each pass. Odd team counts give one bye a week
   (no matchup document). `matchupDuration: 2` keeps the same pairs for 2 weeks, but each week still settles on its
   own — `finalizeLeagueWeek` is per week.
 - Idempotent: does nothing if the league already has any matchup. Team order is sorted, so a retry is identical.
 - No week map → skipped with a logged error, the same rule as `getWeekBounds`.
+
+### Matchup periods: a short week joins its neighbour
+
+CEO, 2026-12-05 ("Week 1 should be 12/5 through 12/13; breaks need not be in the schedule"). Modelled on ESPN and
+Yahoo, which extend a matchup around a short opening week and the NHL All-Star / Olympic breaks.
+`functions/matchupPeriods.js#buildMatchupPeriods(seasonWeeks)` (pure) turns the calendar week map into the weeks a
+league plays. `pwhl_seasons/{S}.weeks` itself is unchanged (calendar weeks, now also `gameDays` and `firstGameAt`,
+in both copies of the builder).
+
+- **Short** game week: fewer than 3 game days, or fewer than half the median week's games, or the season's first game
+  week starting on a Friday–Sunday. It joins the touching game week (no off week between) with fewer game days; tie →
+  the next. At most 2 calendar weeks a period. Breaks are never bridged (a stub before a break joins the week before)
+  and a zero-game week is never a period. The first period starts on its first game day. Real results (test fixture
+  `test-fixtures/season-week-maps.json`): 2026-27 → `1+2` (Dec 5–13), nothing else; 2025-26 → `1+2`, `10+11` (the
+  stub before the Olympic break); 2024-25 → `1+2`, `18+19`, `22+23`.
+- **Storage:** a period's matchups are stored under its **last** calendar week with `roundWeeks` + `roundStart` (only
+  when it covers 2 weeks) and `leagueWeek` (the number shown) — the shape of a multi-week playoff round, so
+  `finalizeLeagueWeek` (regular matchups now also score from `roundStart`), `liveMatchupScores` and `ensureWeekOfficial`
+  (each calendar week still settles in turn) need no other change. `league.schedule.periods`
+  `[{ n, weeks, start, end, playoff, extended, reason }]` and `schedule.draftedAt` are stored for the screens and for
+  rebuilds. Playoff rounds take `duration` periods (`playoffs.roundWeeks(…, playoffPeriods)`).
+- **Screens** read only the stored periods (`src/services/leaguePeriods.js`; no browser copy of the rule): Matchup
+  (header "Week N", date range, a 9-day day strip, arrows step by period, result popup), Schedule, Roster's week label,
+  Home card, the stage line, the bracket. Leagues scheduled before 2026-12-05 number their scheduled weeks from 1.
+- **The schedule follows the feed until play starts:** after each sync writes a regular season's week map,
+  `schedule.js#refreshSeasonSchedules` rebuilds every non-simulation league of that season whose periods changed —
+  same rules, same draft time — **only while none of its matchups is settled**; then the schedule is frozen and a change
+  is only logged. The callers (`syncDailyData`, `runDataSync`) then recompute the rebuilt leagues' live scores from
+  the first period's start to today. Leagues created before this change are rebuilt by the first sync after deploy.
+  It reads the season's leagues with two `==` queries (text and number `season_id`), not one `in`: with `in`,
+  `test-season-weeks.js` stalled the emulator at clean-up every run (cause not found; `main` passed every run).
+- **Deploy order:** functions, then hosting. The screens fall back to calendar numbering for a league with no periods.
+- Live scores now count through the end of the matchup's own week (its last), not the changed day's week: the 1 am
+  re-write of an early day used to cut a multi-week matchup's running score back.
 
 ### Live scoring and the official switch
 

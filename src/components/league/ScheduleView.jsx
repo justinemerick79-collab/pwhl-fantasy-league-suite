@@ -7,8 +7,11 @@ import { TeamAvatar } from '../ui/TeamAvatar';
 import { inputClass } from '../ui/styles';
 import { CARD } from './leagueFormat';
 import { formatScore, formatWeekRange, leagueSeasonId, loadSeasonWeeks } from './leagueData';
+import { leaguePeriods, periodForWeek } from '../../services/leaguePeriods';
 
 // League → Schedule: one team's matchup for every week (my team first; any team from the picker).
+// A "week" is the league's matchup period (services/leaguePeriods.js): Week 1 of 2026-27 runs Dec 5 – 13, because
+// the opening weekend joined the next week. PWHL breaks are not listed.
 // Settled weeks show the score and W / L / T; the current week is marked Now (its live score is on Matchup);
 // an ended week not yet settled shows Pending; later weeks show their dates.
 
@@ -54,24 +57,30 @@ export default function ScheduleView({ activeLeagueId, leagueData, teams, myTeam
     return <EmptyState title="No schedule yet" className="min-h-[40dvh]" />;
   }
 
-  const weekInfo = (w) => data.weeks.find(x => Number(x.week) === Number(w));
+  const periods = leaguePeriods(leagueData, data.weeks);
   const currentWeek = Number(leagueData.currentWeek) || null;
+  const currentPeriod = currentWeek != null ? periodForWeek(periods, currentWeek) : null;
   const mine = data.matchups.filter(m => m.homeTeamId === teamId || m.awayTeamId === teamId);
 
   // Regular weeks (a week with no matchup is a bye), then this team's playoff matchups.
+  // A matchup is stored under its period's last calendar week.
   const rows = [
-    ...regularWeeks.map((w, i) => ({
-      key: `w${w}`,
-      label: `Week ${i + 1}`,
-      week: Number(w),
-      matchup: mine.find(m => !m.isPlayoff && Number(m.week) === Number(w)) || null,
+    ...periods.filter(p => !p.playoff).map(p => ({
+      key: `w${p.lastWeek}`,
+      label: `Week ${p.n}`,
+      period: p,
+      matchup: mine.find(m => !m.isPlayoff && Number(m.week) === p.lastWeek) || null,
     })),
-    ...mine.filter(m => m.isPlayoff).sort((a, b) => Number(a.week) - Number(b.week)).map(m => ({
-      key: m.id,
-      label: m.round ? `Playoffs · Round ${m.round}` : 'Playoffs',
-      week: Number(m.roundStart ?? m.week),
-      matchup: m,
-    })),
+    ...mine.filter(m => m.isPlayoff).sort((a, b) => Number(a.week) - Number(b.week)).map(m => {
+      const p = periodForWeek(periods, m.week);
+      const first = periodForWeek(periods, Array.isArray(m.roundWeeks) && m.roundWeeks.length ? m.roundWeeks[0] : m.week);
+      return {
+        key: m.id,
+        label: m.round ? `Playoffs · Round ${m.round}` : 'Playoffs',
+        period: p && first ? { ...p, start: first.start, n: first.n } : p,
+        matchup: m,
+      };
+    }),
   ];
 
   return (
@@ -95,14 +104,14 @@ export default function ScheduleView({ activeLeagueId, leagueData, teams, myTeam
       <ol className={`${CARD} divide-y divide-[var(--border-subtle)]`} aria-label={`${teamName(teamId)} schedule`}>
         {rows.map(row => {
           const m = row.matchup;
-          const isCurrent = currentWeek != null && row.week === currentWeek && m?.status !== 'completed';
+          const isCurrent = Boolean(currentPeriod && row.period && currentPeriod.lastWeek === row.period.lastWeek) && m?.status !== 'completed';
           const result = m ? resultFor(m, teamId) : null;
           const opponentId = m ? (m.homeTeamId === teamId ? m.awayTeamId : m.homeTeamId) : null;
           const myScore = m ? (m.homeTeamId === teamId ? m.homeScore : m.awayScore) : 0;
           const oppScore = m ? (m.homeTeamId === teamId ? m.awayScore : m.homeScore) : 0;
-          const range = formatWeekRange(weekInfo(row.week));
+          const range = formatWeekRange(row.period);
           // Scores are stored when a week settles; the live score of the current week is on Matchup.
-          const isPending = Boolean(m) && !result && !isCurrent && currentWeek != null && row.week < currentWeek;
+          const isPending = Boolean(m) && !result && !isCurrent && currentWeek != null && Boolean(row.period) && row.period.lastWeek < currentWeek;
           return (
             <li key={row.key} className={`flex items-center gap-3 min-h-[60px] px-4 py-2 ${isCurrent ? 'bg-[var(--brand-primary-tint)]' : ''}`}>
               <div className="w-20 shrink-0">
