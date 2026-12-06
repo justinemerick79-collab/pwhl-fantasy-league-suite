@@ -1,6 +1,7 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import './index.css'
+import './tailwind.css' // after index.css, as the old CDN styles were (CLAUDE.md, "Tailwind build")
 import { keepCacheOnDisk } from './cachePolicy'
 
 const dbNames = [
