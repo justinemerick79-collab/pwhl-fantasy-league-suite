@@ -2,9 +2,10 @@
  * One cached file per season with the PWHL reference data every screen needs: players, PWHL teams, games and
  * projections (Phase 2 speed plan; CEO 2026-12-04: PWHL reference data may be read by anyone).
  *
- * Served at /bundles/season/<seasonId> through a Hosting rewrite (firebase.json). Hosting's CDN keeps it for
- * CDN_SECONDS, so the database is read about once per half hour per CDN location instead of once per visit; a
- * browser keeps it BROWSER_SECONDS. The browser loads it with `loadBundle` and reads the named queries from its
+ * Served at /bundles/season/<seasonId>?v=<dataVersion> through a Hosting rewrite (firebase.json). The sync and
+ * each projections run write pwhl_seasons/{S}.dataVersion, so a change gives the file a new URL, and the CDN and
+ * browser keep each version a day (VERSIONED_SECONDS). Without ?v (seasons list not loaded yet) the CDN keeps it
+ * CDN_SECONDS and a browser BROWSER_SECONDS. The browser loads it with `loadBundle` and reads the named queries from its
  * cache (src/contexts/DataContext.jsx). A Firestore bundle skips security rules, so it holds only public data.
  *
  * The player list uses the season fallback rule (functions/universeSeason.js, one rule each side): an upcoming
@@ -18,7 +19,11 @@ const { loadSeasonPlayerPool } = require("./universeSeason");
 
 const CDN_SECONDS = 1800;
 const BROWSER_SECONDS = 300;
+// With ?v=<pwhl_seasons/{S}.dataVersion> the URL changes whenever the sync or a projections run changes the data,
+// so the file can be kept a day: a new version is a new URL and the CDN fetches it at once.
+const VERSIONED_SECONDS = 86400;
 const SEASON_ID_RE = /^\d{1,4}$/;
+const VERSION_RE = /^\d{1,15}$/;
 
 function seasonQueries(db, requested, resolved) {
   const inSeason = (col, sId) => db.collection(col).where("season_id", "in", [String(sId), Number(sId)]);
@@ -58,7 +63,10 @@ async function handleSeasonBundle(db, req, res) {
 
   try {
     const { bytes, resolvedSeasonId, isFallback } = await buildSeasonBundle(db, seasonId);
-    res.set("Cache-Control", `public, max-age=${BROWSER_SECONDS}, s-maxage=${CDN_SECONDS}`);
+    const versioned = VERSION_RE.test(String(req.query.v || ""));
+    res.set("Cache-Control", versioned
+      ? `public, max-age=${VERSIONED_SECONDS}, s-maxage=${VERSIONED_SECONDS}`
+      : `public, max-age=${BROWSER_SECONDS}, s-maxage=${CDN_SECONDS}`);
     res.set("Content-Type", "application/octet-stream");
     res.set("X-Resolved-Season", resolvedSeasonId);
     res.set("X-Fallback-Season", isFallback ? "1" : "0");

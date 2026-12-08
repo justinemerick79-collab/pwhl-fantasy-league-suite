@@ -7,7 +7,7 @@ import { useTimeTravel } from '../contexts/TimeTravelContext';
 import { useData } from '../contexts/DataContext';
 import { normalizePosition, resolveUniverseSeason } from '../services/pwhlService';
 import { leaguePeriods, leagueWeekLabel } from '../services/leaguePeriods';
-import { saveDailyLineup, getDailyLineup, getLocalDateStr, getPSTDateStr } from '../services/leagueService';
+import { saveDailyLineup, getDailyLineup, lineupFromDayDoc, getLocalDateStr, getPSTDateStr } from '../services/leagueService';
 import { dayPointsFromDoc } from '../services/dayPoints';
 import { withRetry } from '../services/retry';
 import { timeTrace } from '../services/perf';
@@ -66,6 +66,19 @@ function teamPlayerIds(team) {
 // PWHL teams, the documents of this team's players, the day's games and the day's lineup — about 25 documents. Before,
 // it waited for the whole season (every player, projection and game: about 1,000 documents) on every visit.
 // The day's points come from the daily_game_stats listener (useLiveDay), so a live update needs no reload.
+// Position, PWHL team and name of a player from the day load's player docs (Roster's cache), or null.
+function positionFromDocs(cache) {
+  return (id) => {
+    const d = cache[id];
+    if (!d) return null;
+    return {
+      pos: normalizePosition(d.position),
+      teamId: d.otherSeason ? '' : String(d.current_team_id || d.team_id || ''),
+      name: d.name || `${d.first_name || ''} ${d.last_name || ''}`.trim() || id,
+    };
+  };
+}
+
 export default function Roster({ activeLeagueId }) {
   const { currentUser } = useAuth();
   const { activeSeasonId, activeSeasonReady, getSimulatedDate } = useTimeTravel();
@@ -309,15 +322,7 @@ export default function Roster({ activeLeagueId }) {
           withRetry(() => getDocs(dayGamesQuery(selectedDateStr)), { label: 'Day games' }),
         ]);
 
-        const positionOf = (id) => {
-          const d = cache[id];
-          if (!d) return null;
-          return {
-            pos: normalizePosition(d.position),
-            teamId: d.otherSeason ? '' : String(d.current_team_id || d.team_id || ''),
-            name: d.name || `${d.first_name || ''} ${d.last_name || ''}`.trim() || id,
-          };
-        };
+        const positionOf = positionFromDocs(cache);
         const lineup = await withRetry(() => getDailyLineup(activeLeagueId, myTeam.id, selectedDateStr,
           { team: myTeam, league: leagueData, positionOf }), { label: 'Lineup' });
 
@@ -347,6 +352,26 @@ export default function Roster({ activeLeagueId }) {
   const simDateStr = getLocalDateStr(simDate);
   const lineupKey = `${activeLeagueId}|${myTeam?.id || ''}|${selectedDateStr}`;
   const dayData = rosterData?.lineupKey === lineupKey ? rosterData : null;
+
+  // The viewed day's saved lineup, live: a move made on another device shows here without a reload (Phase 2).
+  // It starts once the day load has finished (that load also covers a day with no doc: the last saved lineup or the
+  // default). The doc is cleaned against the team with the player docs the day load read. While this screen's own
+  // save is in flight its optimistic lineup wins; the server's write then arrives with the same lineup.
+  const isUpdatingRef = useRef(false);
+  useEffect(() => { isUpdatingRef.current = isUpdating; }, [isUpdating]);
+  const dayLoaded = !!dayData;
+  const myTeamId = myTeam?.id || null;
+  useEffect(() => {
+    if (!dayLoaded || !activeLeagueId || !myTeamId || !selectedDateStr) return undefined;
+    const ref = doc(db, `fantasy_leagues/${activeLeagueId}/teams/${myTeamId}/daily_lineups`, selectedDateStr);
+    return onSnapshot(ref, (snap) => {
+      if (!snap.exists() || isUpdatingRef.current) return;
+      const { league, team } = latestRef.current;
+      if (!league || !team) return;
+      const next = lineupFromDayDoc(snap.data(), { team, league, positionOf: positionFromDocs(playerDocsRef.current.byId) });
+      setDailyLineup(prev => (JSON.stringify(prev) === JSON.stringify(next) ? prev : next));
+    }, (err) => console.warn('Lineup listener stopped:', err));
+  }, [dayLoaded, activeLeagueId, myTeamId, selectedDateStr]);
   const pwhlGamesToday = dayData?.games || [];
 
   // Timing: Roster opened → first rows on screen (services/perf.js). Recorded once per opening.

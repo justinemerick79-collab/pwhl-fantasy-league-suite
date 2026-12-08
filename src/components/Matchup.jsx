@@ -12,6 +12,7 @@ import { useToast } from '../contexts/FeedbackContext';
 import PlayerCardModal from './PlayerCardModal';
 import MatchupResultModal from './MatchupResultModal';
 import { track } from '../services/analytics';
+import { timeTrace } from '../services/perf';
 import { useLiveDay, useLiveGames } from '../hooks/useLiveStats';
 import LiveBadge from './LiveBadge';
 import { leagueMemberIds } from '../services/leagueStatus';
@@ -424,6 +425,13 @@ export default function Matchup({ activeLeagueId, setCurrentTab }) {
   // this once its writes land, so a mismatch means the displayed data is stale.
   const matchupDataKey = `${activeLeagueId || ''}|${selectedMatchupDate ? getLocalDateStr(selectedMatchupDate) : ''}|${resolvedCurrentWeek}`;
   const matchupsRefreshing = Boolean(leagueData) && loadedMatchupKey !== matchupDataKey;
+
+  // Timing: Matchup opened → first scores on screen (services/perf.js). Recorded once per opening.
+  const [readyTrace] = useState(() => timeTrace('matchup_ready'));
+  const matchupShown = loadedMatchupKey !== null;
+  useEffect(() => {
+    if (matchupShown) readyTrace.stop({ league_id: activeLeagueId });
+  }, [matchupShown, readyTrace, activeLeagueId]);
 
   // Fetch matchups and player stats when leagueData updates
   useEffect(() => {
