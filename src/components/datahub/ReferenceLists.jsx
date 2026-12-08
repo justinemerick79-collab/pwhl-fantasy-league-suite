@@ -2,6 +2,7 @@ import { StatTable } from '../ui/StatTable';
 import { EmptyState } from '../ui/States';
 import { StatusPill } from '../ui/StatusPill';
 import { initials } from '../ui/format';
+import { pwhlTeamLogo } from '../../services/pwhlTeamLogo';
 
 const LIST = 'flex flex-col rounded-xl border border-[var(--border-primary)] bg-white divide-y divide-[var(--border-subtle)] overflow-hidden';
 
@@ -14,8 +15,8 @@ export function TeamsList({ teams }) {
         const bareId = String(t.team_id || t.id || '').split('_').pop();
         return (
           <li key={t.id} className="flex items-center gap-3 px-3 py-2 min-h-[56px]">
-            {t.team_logo_url ? (
-              <img src={t.team_logo_url} alt={t.name || t.city || ''} className="w-9 h-9 object-contain shrink-0" />
+            {pwhlTeamLogo(t) ? (
+              <img src={pwhlTeamLogo(t)} alt={t.name || t.city || ''} className="w-9 h-9 object-contain shrink-0" />
             ) : (
               <span
                 aria-hidden="true"

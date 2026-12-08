@@ -121,8 +121,9 @@ Current state when run against the emulator with the repo's own rules:
 | `test-home-snapshot.js` | **passes** — pure logic, no emulator: `npx tsx test-home-snapshot.js` (Home kept on the device) |
 | `test-matchup-periods.js` | **passes** — pure logic, no emulator: `npx tsx test-matchup-periods.js` (week builder on 3 real seasons, schedule plan, screen helpers) |
 | `test-schedule-periods.js` | **passes** — a two-week Week 1 through the real settlement job, live score, rebuild and freeze; `--only functions,firestore,auth` |
+| `test-pwhl-team-logos.js` | **passes** — small PWHL logo copies (stubbed fetch, no network); `--only firestore,auth,storage` |
 
-All thirty-five pass. Tests that run the real sync must wait for the background `onGameSummaryWritten` writes to
+All thirty-six pass. Tests that run the real sync must wait for the background `onGameSummaryWritten` writes to
 stop before cleanup (see `test-season-weeks.js`), or leftover players leak into later tests (`test-bot-draft.js`). `test-admin-callables.js` also needs the Functions emulator on port 5001, so start all three
 emulators — or run any of these via `firebase emulators:exec --only functions,firestore,auth "npx tsx <script>"`,
 which starts the emulators, sets both env vars, runs the script and shuts down.
@@ -393,7 +394,7 @@ Speed plan Phase 2 (CEO, 2026-12-04: PWHL reference data may be public; lineup s
 ### Mobile speed quick wins (A1–A3, 2026-12-05)
 
 From the mobile performance review (CEO, 2026-12-05). B1 (server-made player records) is in its own section below; B3
-(Home kept on the device) is below; B2 (Tailwind built with the app) is in "UI"; C1 (Matchup slimmed) and C2 (Moves and Activity) are below.
+(Home kept on the device) is below; B2 (Tailwind built with the app) is in "UI"; C1 (Matchup slimmed), C2 (Moves and Activity) and C3 (small team logos) are below.
 
 - **One season download for stats** (`services/seasonBoxScores.js#loadSeasonBoxScores`): the season's `pwhl_games` and
   `pwhl_game_summaries`, shared for 2 minutes, one season kept, box scores cut to lineups, goalies and scoring plays.
@@ -428,6 +429,13 @@ From the mobile performance review (CEO, 2026-12-05). B1 (server-made player rec
   waiver claims are deleted by the server. Activity (`league/ActivityView.jsx`) reads the newest 50 entries
   (`orderBy('at','desc')`, `limit`) and "Show more" reads the next 50 with `startAfter`. Before, Moves read every trade of
   the season and Activity the newest 200 on each visit.
+- **Small PWHL team logos (C3, 2026-12-08)** (`functions/pwhlTeamLogos.js#refreshTeamLogos`): after each sync writes
+  `pwhl_teams`, one 160×160 WebP per distinct `team_logo_url` is stored at `pwhl-team-logos/<sha1 of URL>.webp` (token
+  URL, works signed out) and the team doc gets `logo_small_url` + `logo_small_from` (the feed URL it was made from; a new
+  URL makes a new copy; another season's team with the same URL reuses it). The 12 feed logos are 860 KB; the copies
+  96 KB. Screens read a team logo only through `src/services/pwhlTeamLogo.js#pwhlTeamLogo` (copy, else the feed URL) —
+  never `team_logo_url` directly. A failed copy is logged and tried next sync; it never fails the sync. In the
+  emulator without the Storage emulator the step is skipped. `test-pwhl-team-logos.js` covers it.
 
 ### Server-made player season stats (B1, 2026-12-05)
 

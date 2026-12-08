@@ -20,6 +20,7 @@ import GameLogRow from './player/GameLogRow';
 import { initials } from './ui/format';
 import { formatPoints } from './matchup/matchupFormat';
 import { bioLine, draftLine, seasonStatItems } from './player/playerFormat';
+import { pwhlTeamLogo } from '../services/pwhlTeamLogo';
 
 // The player card, on the kit Sheet (bottom sheet on phones, centred from 768 px).
 // Props (unchanged): `player` (initial data; the card reloads the rest) or `playerId`, `onClose`,
@@ -111,7 +112,7 @@ export default function PlayerCardModal({ player: initialPlayer, playerId, onClo
         if (tDoc?.exists()) {
           const tData = tDoc.data();
           teamCode = tData.code || tData.name || teamId;
-          teamLogo = tData.team_logo_url || '';
+          teamLogo = pwhlTeamLogo(tData);
         }
 
         // Keep what the caller passed (Players sends `status`: mine / rostered / available),

@@ -12,6 +12,7 @@ const { Timestamp } = require("firebase-admin/firestore");
 const { fetchFromApi, fetchGameSummary } = require("./hockeytech");
 const { buildSeasonWeeks } = require("./seasonWeeks");
 const { buildSeasonUniverse, fetchSeasonRosters, isRegularSeason } = require("./playerUniverse");
+const { refreshTeamLogos } = require("./pwhlTeamLogos");
 const { refreshSeasonSchedules } = require("./schedule");
 
 const SEASON_LOOKBACK_YEARS = 2;
@@ -50,7 +51,7 @@ function selectSeasons(seasons, target, nowMs = Date.now()) {
  * @param {{log: Function, maxSummaries: number}} opts
  * @returns {Promise<{summariesLeft: number}>}
  */
-async function syncSeason(db, season, { log, maxSummaries, api = fetchFromApi, feedSeasons = [], sleepMs = 150, drafts = null }) {
+async function syncSeason(db, season, { log, maxSummaries, api = fetchFromApi, feedSeasons = [], sleepMs = 150, drafts = null, logoMaker = undefined }) {
   const sId = String(season.season_id);
   log(`Season ${season.season_name || sId}:`);
 
@@ -58,6 +59,8 @@ async function syncSeason(db, season, { log, maxSummaries, api = fetchFromApi, f
   const { teams, rosters } = await fetchSeasonRosters(api, sId, sleepMs);
   await commitInChunks(db, teams.filter(t => t.id).map(t => [db.collection("pwhl_teams").doc(`${sId}_${t.id}`), { ...t, season_id: sId }]));
   log(`  ${teams.length} teams, ${rosters.size} rostered players`);
+  // Small logo copies for the screens (functions/pwhlTeamLogos.js). Never fails the sync.
+  await refreshTeamLogos(db, sId, teams, { log, ...(logoMaker ? { maker: logoMaker } : {}) });
 
   // Schedule
   const games = (await api({ feed: "modulekit", view: "schedule", season_id: sId }))?.SiteKit?.Schedule || [];
@@ -158,7 +161,7 @@ async function removeSeasonsNotInFeed(db, feedSeasons, log) {
  * @returns {Promise<{seasons: string[], summariesLeft: number, removedSeasons: string[],
  *   rebuiltLeagues: Array<{leagueId: string, firstStart: string}>}>}  rebuiltLeagues: schedules rebuilt for a new week map
  */
-async function runSync(db, { target = "recent", maxSummaries = 40, log = console.log, api = fetchFromApi, sleepMs = 150, drafts = null } = {}) {
+async function runSync(db, { target = "recent", maxSummaries = 40, log = console.log, api = fetchFromApi, sleepMs = 150, drafts = null, logoMaker = undefined } = {}) {
   const feedSeasons = (await api({ feed: "modulekit", view: "seasons" }))?.SiteKit?.Seasons || [];
   const seasons = selectSeasons(feedSeasons, target);
   log(`Syncing ${seasons.length} season(s): ${seasons.map(s => s.season_name || s.season_id).join(", ") || "none"}`);
@@ -166,7 +169,7 @@ async function runSync(db, { target = "recent", maxSummaries = 40, log = console
   const rebuiltLeagues = [];
   for (const season of seasons) {
     try {
-      const r = await syncSeason(db, season, { log, maxSummaries, api, feedSeasons, sleepMs, drafts }); // the cap applies per season
+      const r = await syncSeason(db, season, { log, maxSummaries, api, feedSeasons, sleepMs, drafts, logoMaker }); // the cap applies per season
       summariesLeft += r.summariesLeft;
       rebuiltLeagues.push(...(r.rebuiltLeagues || []));
     } catch (err) {
