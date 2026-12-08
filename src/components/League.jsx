@@ -35,6 +35,9 @@ import { GOALIE_SCORING, SKATER_SCORING } from './league/leagueFormat';
 // Draft recap load their own data).
 
 // Remount per league, so nothing from the previous league shows while the next one loads.
+
+// Trade statuses Moves shows (MovesView: pending offers, accepted trades in review).
+const OPEN_TRADE_STATUSES = ['pending', 'accepted'];
 export default function League(props) {
   return <LeagueScreen key={props.activeLeagueId || 'none'} {...props} />;
 }
@@ -223,11 +226,15 @@ function LeagueScreen({ activeLeagueId, initialTab, setActiveLeagueId }) {
       const loadedTeams = tSnap.docs.map(d => ({ id: d.id, ...d.data() }));
       setTeams(loadedTeams);
       
-      // Fetch Waiver Claims & Trades
+      // Waiver claims and open trades (Moves). Claims are deleted when their waiver is processed
+      // (functions/transactions.js), so the collection stays small. Trades are kept when they end, so read only
+      // the ones Moves shows: waiting for an answer, or in the review period. Ended trades are in Activity.
+      // Before 2026-12-08 every trade of the season was read on each visit to any League page (speed plan C2).
       const claimsSnap = await getDocs(collection(db, `fantasy_leagues/${activeLeagueId}/waiver_claims`));
       setWaiverClaims(claimsSnap.docs.map(d => ({ id: d.id, ...d.data() })));
 
-      const tradesSnap = await getDocs(collection(db, `fantasy_leagues/${activeLeagueId}/trades`));
+      const tradesSnap = await getDocs(query(collection(db, `fantasy_leagues/${activeLeagueId}/trades`),
+        where('status', 'in', OPEN_TRADE_STATUSES)));
       setTrades(tradesSnap.docs.map(d => ({ id: d.id, ...d.data() })));
 
       const playoffSnap = await getDocs(query(collection(db, `fantasy_leagues/${activeLeagueId}/matchups`), where('isPlayoff', '==', true)));

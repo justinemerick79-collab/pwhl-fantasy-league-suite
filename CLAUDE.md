@@ -393,7 +393,7 @@ Speed plan Phase 2 (CEO, 2026-12-04: PWHL reference data may be public; lineup s
 ### Mobile speed quick wins (A1–A3, 2026-12-05)
 
 From the mobile performance review (CEO, 2026-12-05). B1 (server-made player records) is in its own section below; B3
-(Home kept on the device) is below; B2 (Tailwind built with the app) is in "UI"; C1 (Matchup slimmed) is below.
+(Home kept on the device) is below; B2 (Tailwind built with the app) is in "UI"; C1 (Matchup slimmed) and C2 (Moves and Activity) are below.
 
 - **One season download for stats** (`services/seasonBoxScores.js#loadSeasonBoxScores`): the season's `pwhl_games` and
   `pwhl_game_summaries`, shared for 2 minutes, one season kept, box scores cut to lineups, goalies and scoring plays.
@@ -423,6 +423,11 @@ From the mobile performance review (CEO, 2026-12-05). B1 (server-made player rec
   old and new screen over 14 days of a seeded league showed identical text (scores, lineups, game lines, games).
 - **Images:** the header and sign-in logo are `public/brand/jailbreak-logo-144.webp` / `-360.webp` (the PNG stays as source
   art). News pictures get a 240×168 WebP copy (see "Home news").
+- **Moves and Activity read a page, not the whole season (C2, 2026-12-08).** Moves (`League.jsx`) reads only trades
+  with `status` `pending` or `accepted` (open offers and trades in review); ended trades are in Activity, and processed
+  waiver claims are deleted by the server. Activity (`league/ActivityView.jsx`) reads the newest 50 entries
+  (`orderBy('at','desc')`, `limit`) and "Show more" reads the next 50 with `startAfter`. Before, Moves read every trade of
+  the season and Activity the newest 200 on each visit.
 
 ### Server-made player season stats (B1, 2026-12-05)
 
