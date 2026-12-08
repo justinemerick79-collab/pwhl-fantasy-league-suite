@@ -30,6 +30,7 @@ import MoveSheet from './roster/MoveSheet';
 import { dayStatLine, gameLineText, gameTimeText } from './roster/rosterFormat';
 import { formatPoints, formatShortDate, formatTime } from './matchup/matchupFormat';
 import { ownerFullName } from '../services/ownerName';
+import { pwhlTeamLogo } from '../services/pwhlTeamLogo';
 
 // Drag-and-drop is an extra for mouse users only; touch screens move players with the Move sheet.
 // Read once: the pointer type of a device does not change while the app runs.
@@ -191,7 +192,7 @@ export default function Roster({ activeLeagueId }) {
         const teams = {};
         teamsSnap.docs.forEach(d => {
           const t = d.data();
-          teams[String(t.id)] = { code: t.code || t.name || t.id, logo: t.team_logo_url || '' };
+          teams[String(t.id)] = { code: t.code || t.name || t.id, logo: pwhlTeamLogo(t) };
         });
         if (!cancelled) setSeasonRef({ seasonId, weeks: (seasonSnap.exists() && seasonSnap.data().weeks) || NO_WEEKS, teams });
       } catch (err) {

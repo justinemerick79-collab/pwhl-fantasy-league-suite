@@ -27,6 +27,7 @@ import { columnsFor, seasonYears } from './players/playersFormat';
 import { leagueValues } from '../services/leagueValue.js';
 import { projectedPoints, rankLineFromProjection } from '../services/scoring.js';
 import { inputClass } from './ui/styles';
+import { pwhlTeamLogo } from '../services/pwhlTeamLogo';
 
 // Players shown before "Show more" (PL-16).
 const PAGE_SIZE = 50;
@@ -477,7 +478,7 @@ export default function Players({ activeLeagueId, onProposeTrade }) {
     const owner = getPlayerOwnerInfo(player.id);
     const teamInfo = pwhlTeams[player.team_id] || {};
     const teamCode = teamInfo.code || player.team_name || player.team_id || 'FA';
-    const teamLogo = teamInfo.logo || teamInfo.team_logo_url || ''; // DataContext stores it as `logo`
+    const teamLogo = teamInfo.logo || pwhlTeamLogo(teamInfo); // DataContext stores it as `logo`
 
     const normPos = normalizePosition(player.position || player.pos);
     const name = player.name || `${player.first_name || ''} ${player.last_name || ''}`.trim() || 'Unknown Player';

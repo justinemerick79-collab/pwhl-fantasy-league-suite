@@ -2,6 +2,7 @@ import { db } from '../firebase.js';
 import { collection, doc, documentId, getDoc, getDocs, limit, orderBy, query, where } from 'firebase/firestore';
 import { resolveUniverseSeason } from './pwhlService';
 import { withRetry } from './retry';
+import { pwhlTeamLogo } from './pwhlTeamLogo';
 
 // Matchup reads only what it shows (mobile speed plan C1, 2026-12-05), the same way Roster does since Phase 1:
 // the two teams' players, the season's PWHL teams (once per season), the viewed day's games, and the lineups of the
@@ -74,7 +75,7 @@ export async function loadSeasonPwhlTeams(seasonId, seasons) {
   const teams = {};
   snap.docs.forEach(d => {
     const t = d.data();
-    teams[String(t.id)] = { code: t.code || t.name || t.id, logo: t.team_logo_url || '' };
+    teams[String(t.id)] = { code: t.code || t.name || t.id, logo: pwhlTeamLogo(t) };
   });
   return teams;
 }

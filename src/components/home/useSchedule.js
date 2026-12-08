@@ -4,6 +4,7 @@ import { db } from '../../firebase.js';
 import { useLiveGames } from '../../hooks/useLiveStats';
 import { getPSTDateStr } from '../../services/leagueService';
 import { scheduleGames } from '../../services/pwhlSchedule';
+import { pwhlTeamLogo } from '../../services/pwhlTeamLogo';
 
 // Home's PWHL schedule data. Public: works signed out (firestore.rules allows single docs and lists of 50 at most).
 // Reads: one listener on pwhl_games from today (Pacific) on, live_state/current, and each team doc once for logos.
@@ -36,7 +37,7 @@ export function useSchedule() {
       for (const s of snaps) {
         if (!s?.exists()) continue;
         const t = s.data();
-        byId[String(t.id)] = { code: t.code, name: t.name, logo: t.team_logo_url };
+        byId[String(t.id)] = { code: t.code, name: t.name, logo: pwhlTeamLogo(t) };
       }
       setTeams({ key: teamKeys, byId });
     });

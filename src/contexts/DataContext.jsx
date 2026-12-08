@@ -5,6 +5,7 @@ import { collection, getDocs, query, where } from 'firebase/firestore';
 import { resolveUniverseSeason } from '../services/pwhlService';
 import { withRetry } from '../services/retry';
 import { loadSeasonBundle } from '../services/seasonBundle';
+import { pwhlTeamLogo } from '../services/pwhlTeamLogo';
 
 // A full season is several hundred documents; on a slow phone link one try can take long. Wait longer than for
 // small reads before a retry, so a slow download is not cut off and started again.
@@ -175,7 +176,7 @@ export function DataProvider({ children }) {
         const t = d.data();
         teamsMap[String(t.id)] = {
           code: t.code || t.name || t.id,
-          logo: t.team_logo_url || ''
+          logo: pwhlTeamLogo(t)
         };
       });
 

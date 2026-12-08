@@ -12,6 +12,7 @@ import { LeadersTable, ProjectionsTable } from './datahub/LeagueTables';
 import { TeamsList, SeasonsTable } from './datahub/ReferenceLists';
 import { ScheduleList } from './datahub/Schedule';
 import { selectClass, num } from './datahub/format';
+import { pwhlTeamLogo } from '../services/pwhlTeamLogo';
 
 const TABS = [
   { value: 'players', label: 'Players' },
@@ -386,7 +387,7 @@ export default function DataHub() {
       String(t.code || '').toUpperCase() === sId ||
       String(t.id?.split('_').pop()) === String(resolvedTeamId)
     );
-    return t ? t.team_logo_url || '' : '';
+    return t ? pwhlTeamLogo(t) : '';
   };
 
   // Team filter values are the bare feed team id, which is what player, stat and

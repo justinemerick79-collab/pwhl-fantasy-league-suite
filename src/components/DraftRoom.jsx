@@ -47,6 +47,7 @@ import {
 import { projectedPoints } from '../services/scoring';
 import { leagueValues } from '../services/leagueValue.js';
 import { leagueMemberIds } from '../services/leagueStatus.js';
+import { pwhlTeamLogo } from '../services/pwhlTeamLogo';
 
 // Players shown before "Show more", and picks shown before "Show all".
 const PAGE_SIZE = 50;
@@ -212,7 +213,7 @@ export default function DraftRoom({ activeLeagueId, setCurrentTab }) {
           teamsMap[String(t.id)] = {
             name: t.name,
             code: t.code || t.name || t.id,
-            logo: t.team_logo_url || ''
+            logo: pwhlTeamLogo(t)
           };
         });
 
@@ -225,7 +226,7 @@ export default function DraftRoom({ activeLeagueId, setCurrentTab }) {
             teamsMap[String(t.id)] = {
               name: t.name,
               code: t.code || t.name || t.id,
-              logo: t.team_logo_url || ''
+              logo: pwhlTeamLogo(t)
             };
           });
         }
