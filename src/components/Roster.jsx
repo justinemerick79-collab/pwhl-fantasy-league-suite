@@ -6,6 +6,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { useTimeTravel } from '../contexts/TimeTravelContext';
 import { useData } from '../contexts/DataContext';
 import { normalizePosition, resolveUniverseSeason } from '../services/pwhlService';
+import { leaguePeriods, leagueWeekLabel } from '../services/leaguePeriods';
 import { saveDailyLineup, getDailyLineup, lineupFromDayDoc, getLocalDateStr, getPSTDateStr } from '../services/leagueService';
 import { dayPointsFromDoc } from '../services/dayPoints';
 import { withRetry } from '../services/retry';
@@ -985,7 +986,7 @@ export default function Roster({ activeLeagueId }) {
             onNextWeek={() => goToWeekOffset(7)}
             canPrev={resolvedCurrentWeek > 1}
             canNext={!(seasonWeeks.length > 0 && resolvedCurrentWeek >= seasonWeeks.length)}
-            weekLabel={`Week ${resolvedCurrentWeek}`}
+            weekLabel={leagueWeekLabel(leaguePeriods(leagueData, seasonWeeks), resolvedCurrentWeek)}
           />
           {scheduleMissing && <p className="py-3 text-center text-sm text-slate-500">No schedule yet</p>}
         </div>

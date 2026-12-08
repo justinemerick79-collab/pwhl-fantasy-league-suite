@@ -110,15 +110,19 @@ Current state when run against the emulator with the repo's own rules:
 | `test-live-scores.js` | **passes** — `--only firestore,auth` is enough (calls the module directly) |
 | `test-home-cards.js` | **passes** — pure logic, no emulator: `npx tsx test-home-cards.js` |
 | `test-team-logos.js` | **passes** — needs the Storage emulator too: `--only functions,firestore,auth,storage`; SafeSearch stubbed, no network |
-| `test-news.js` | **passes** — saved feeds in `test-fixtures/news/`, no network; `--only firestore,auth` |
+| `test-news.js` | **passes** — saved feeds in `test-fixtures/news/`, no network (small pictures through a stand-in); `--only firestore,auth` |
 | `test-public-home.js` | **passes** — what signed-out visitors may read (rules, REST, no token); `--only firestore,auth` |
 | `test-pwhl-schedule.js` | **passes** — pure logic, no emulator: `npx tsx test-pwhl-schedule.js` |
 | `test-league-value.js` | **passes** — pure logic, no emulator: `npx tsx test-league-value.js` |
 | `test-name-safety.js` | **passes** — name filter, renames, create/join names, owner names, name reports, rescan, hidden teams, trade-offer limit; `--only firestore,auth` |
 | `test-draft-queue.js` | **passes** — queue-aware auto-pick (server/browser parity, callables, trigger); `--only functions,firestore,auth` |
 | `test-customer-support.js` | **passes** — support requests, support tier, suggestions (duplicates, votes, merge, remove), matcher parity; `--only functions,firestore,auth` |
+| `test-player-season-stats.js` | **passes** — server season records = the old browser totals and last-5 games (3 games from the 358 fixture), cutoff, dirty mark + rebuild, rules; `--only firestore,auth`, no network |
+| `test-home-snapshot.js` | **passes** — pure logic, no emulator: `npx tsx test-home-snapshot.js` (Home kept on the device) |
+| `test-matchup-periods.js` | **passes** — pure logic, no emulator: `npx tsx test-matchup-periods.js` (week builder on 3 real seasons, schedule plan, screen helpers) |
+| `test-schedule-periods.js` | **passes** — a two-week Week 1 through the real settlement job, live score, rebuild and freeze; `--only functions,firestore,auth` |
 
-All thirty-one pass. Tests that run the real sync must wait for the background `onGameSummaryWritten` writes to
+All thirty-five pass. Tests that run the real sync must wait for the background `onGameSummaryWritten` writes to
 stop before cleanup (see `test-season-weeks.js`), or leftover players leak into later tests (`test-bot-draft.js`). `test-admin-callables.js` also needs the Functions emulator on port 5001, so start all three
 emulators — or run any of these via `firebase emulators:exec --only functions,firestore,auth "npx tsx <script>"`,
 which starts the emulators, sets both env vars, runs the script and shuts down.
@@ -182,15 +186,51 @@ its weeks are not 1–14; `verify-test-league.js` derives its expectation the sa
 server (bot last pick) make that write, so the one transition covers both. Simulation leagues are skipped; they
 still build their own schedule in `initializeTestEnvironment`.
 
-- Uses only non-off weeks that **start after** the draft, and sets `currentWeek` to the first of them. Settlement
-  starts from `currentWeek`, so without this a league drafted mid-season would settle its past weeks with no games.
-- Reserves the last `ceil(log2(playoffTeams)) × playoffDuration` game weeks for playoffs, recorded in
-  `league.schedule.playoffWeeks` (see Playoffs below).
+- Plans **matchup periods** (next section), using only periods whose first puck drop is **after** the draft, and sets
+  `currentWeek` to the first calendar week of the first. Settlement starts from `currentWeek`, so without this a league
+  drafted mid-season would settle its past weeks with no games. (Before 2026-12-05 the test was "the calendar week
+  starts after the draft", so the Saturday 2026-12-05 opener counted for no league.)
+- Reserves the last `ceil(log2(playoffTeams)) × playoffDuration` periods for playoffs, recorded in
+  `league.schedule.playoffWeeks` and `periods[].playoff` (see Playoffs below).
 - Circle-method round-robin, repeated with home/away swapped on each pass. Odd team counts give one bye a week
   (no matchup document). `matchupDuration: 2` keeps the same pairs for 2 weeks, but each week still settles on its
   own — `finalizeLeagueWeek` is per week.
 - Idempotent: does nothing if the league already has any matchup. Team order is sorted, so a retry is identical.
 - No week map → skipped with a logged error, the same rule as `getWeekBounds`.
+
+### Matchup periods: a short week joins its neighbour
+
+CEO, 2026-12-05 ("Week 1 should be 12/5 through 12/13; breaks need not be in the schedule"). Modelled on ESPN and
+Yahoo, which extend a matchup around a short opening week and the NHL All-Star / Olympic breaks.
+`functions/matchupPeriods.js#buildMatchupPeriods(seasonWeeks)` (pure) turns the calendar week map into the weeks a
+league plays. `pwhl_seasons/{S}.weeks` itself is unchanged (calendar weeks, now also `gameDays` and `firstGameAt`,
+in both copies of the builder).
+
+- **Short** game week: fewer than 3 game days, or fewer than half the median week's games, or the season's first game
+  week starting on a Friday–Sunday. It joins the touching game week (no off week between) with fewer game days; tie →
+  the next. At most 2 calendar weeks a period. Breaks are never bridged (a stub before a break joins the week before)
+  and a zero-game week is never a period. The first period starts on its first game day. Real results (test fixture
+  `test-fixtures/season-week-maps.json`): 2026-27 → `1+2` (Dec 5–13), nothing else; 2025-26 → `1+2`, `10+11` (the
+  stub before the Olympic break); 2024-25 → `1+2`, `18+19`, `22+23`.
+- **Storage:** a period's matchups are stored under its **last** calendar week with `roundWeeks` + `roundStart` (only
+  when it covers 2 weeks) and `leagueWeek` (the number shown) — the shape of a multi-week playoff round, so
+  `finalizeLeagueWeek` (regular matchups now also score from `roundStart`), `liveMatchupScores` and `ensureWeekOfficial`
+  (each calendar week still settles in turn) need no other change. `league.schedule.periods`
+  `[{ n, weeks, start, end, playoff, extended, reason }]` and `schedule.draftedAt` are stored for the screens and for
+  rebuilds. Playoff rounds take `duration` periods (`playoffs.roundWeeks(…, playoffPeriods)`).
+- **Screens** read only the stored periods (`src/services/leaguePeriods.js`; no browser copy of the rule): Matchup
+  (header "Week N", date range, a 9-day day strip, arrows step by period, result popup), Schedule, Roster's week label,
+  Home card, the stage line, the bracket. Leagues scheduled before 2026-12-05 number their scheduled weeks from 1.
+- **The schedule follows the feed until play starts:** after each sync writes a regular season's week map,
+  `schedule.js#refreshSeasonSchedules` rebuilds every non-simulation league of that season whose periods changed —
+  same rules, same draft time — **only while none of its matchups is settled**; then the schedule is frozen and a change
+  is only logged. The callers (`syncDailyData`, `runDataSync`) then recompute the rebuilt leagues' live scores from
+  the first period's start to today. Leagues created before this change are rebuilt by the first sync after deploy.
+  It reads the season's leagues with two `==` queries (text and number `season_id`), not one `in`: with `in`,
+  `test-season-weeks.js` stalled the emulator at clean-up every run (cause not found; `main` passed every run).
+- **Deploy order:** functions, then hosting. The screens fall back to calendar numbering for a league with no periods.
+- Live scores now count through the end of the matchup's own week (its last), not the changed day's week: the 1 am
+  re-write of an early day used to cut a multi-week matchup's running score back.
 
 ### Live scoring and the official switch
 
@@ -349,6 +389,62 @@ Speed plan Phase 2 (CEO, 2026-12-04: PWHL reference data may be public; lineup s
   the manager opted out of usage data. Attributes carry ids and counts only.
 - **Deploy order:** functions → hosting → rules. Rules last: an old browser still writing `daily_lineups` directly
   keeps working until the new page is out.
+
+### Mobile speed quick wins (A1–A3, 2026-12-05)
+
+From the mobile performance review (CEO, 2026-12-05). B1 (server-made player records) is in its own section below; B3
+(Home kept on the device) is below; B2 (Tailwind built with the app) is in "UI"; C1 (Matchup slimmed) is below.
+
+- **One season download for stats** (`services/seasonBoxScores.js#loadSeasonBoxScores`): the season's `pwhl_games` and
+  `pwhl_game_summaries`, shared for 2 minutes, one season kept, box scores cut to lineups, goalies and scoring plays.
+  `fetchAggregatedStats` and `fetchPlayerGameHistory` both read it. The player card used to download both lists twice
+  per tap (≈15 MB at season end) with a 5 s limit; Players read them again on every open. Do not add another direct
+  read of `pwhl_game_summaries` for a whole season in the browser.
+- **Player card** runs its reads at the same time and shows the header before the stats (`player_card_ready` timing).
+- **Startup:** `main.jsx` imports the providers and App at the same time. `AuthProvider` shows the app once the account
+  is known and loads the role after (a cold `/admin-console` still waits for it). `index.html` holds a plain-CSS splash
+  (`jb-splash-*` classes), painted before any script; `ui/AppSplash.jsx` is the same splash while the account is
+  restored. Tailwind is a normal CSS file since B2 (no script), so nothing runs before the app script.
+- **Home kept on the device (B3)** (`services/homeSnapshot.js`): the league list and what each Home card showed are
+  saved in `localStorage` (`jb_home_<uid>`, one key per account, ≤ 1 MB, ignored after 14 days, removed on sign-out)
+  and shown at once on the next visit; each live result replaces its part and is saved again. Timestamps are stored
+  as `{ __ts }` and come back as Firestore Timestamps. The week map is saved without its game lists. It is only the
+  first paint, never a source of truth: nothing reads it outside Home.
+- **Empty cache answers are not "nothing there".** When the server is slow, `getDocs` answers from the local cache,
+  which on Safari/iPhone is in memory and empty. The league list therefore uses `getDocsFromServer` (before, a weak
+  connection showed "no leagues" and cleared the active league), and the Home card listeners skip an empty
+  cache-only snapshot. A failed list read keeps the saved list on screen.
+- **Matchup reads only what it shows (C1)** (`services/matchupData.js`): the two teams' player docs (`<season>_<id>`,
+  any season's doc if missing → team FA; ids from both rosters and both teams' lineups; cached per season), the season's
+  PWHL teams once, the viewed day's games (`date_played` range), and each team's lineups for the viewed week (by doc
+  id) plus the last one saved before it (`date` field, as settlement — Firestore cannot read doc ids newest first).
+  Before, it waited for the whole season file (every player, projection and game) and read every lineup of the
+  season. Player objects come from `DataContext.toSeasonPlayer`, the one mapping both use. A side-by-side run of the
+  old and new screen over 14 days of a seeded league showed identical text (scores, lineups, game lines, games).
+- **Images:** the header and sign-in logo are `public/brand/jailbreak-logo-144.webp` / `-360.webp` (the PNG stays as source
+  art). News pictures get a 240×168 WebP copy (see "Home news").
+
+### Server-made player season stats (B1, 2026-12-05)
+
+`functions/playerSeasonStats.js` builds two read models from `pwhl_games` + `pwhl_game_summaries`, so the player card
+and Players no longer download the whole season (A1's `loadSeasonBoxScores`, ≈7 MB at season end):
+
+- `pwhl_player_seasons/{S}_{id}`: `{ season_id, player_id, games: [{ gameId, date, dateWithDay, home, own, opp,
+  ownGoals, oppGoals, otOrSo, skater?, goalie? }] }` — one small read for the card (totals and "Last 5 games").
+- `pwhl_season_stats/{S}`: `{ skaters, goalies, gameCount }` in `fetchAggregatedStats`' shape — one read for Players.
+- **When it is rebuilt:** `onGameSummaryWritten` marks the season (`pwhl_seasons/{S}.statsDirtyAt`);
+  `seasonStatsScheduled` (every 10 min) rebuilds a marked season once and stamps `statsBuiltAt`. A summary is written
+  only when a game becomes official, so the records lag official stats by at most 10 min. Admin callable
+  `rebuildSeasonStats` builds one season now. A player with no game left loses her record.
+- **Browser** (`src/services/playerSeasonStats.js`): the card adds up the games dated on or before the **Pacific** day
+  of the simulated date (`totalsFromGames`, `historyFromGames`), so simulations work from the same record. Players uses
+  `statsEngine.fetchSeasonStats` — the season doc, except in a simulation (the old cutoff path). With no build yet
+  (`statsBuiltAt` missing), both use the old path. The line and total rules are a copy of the server's and of the old
+  browser code: **keep the three in step**; `test-player-season-stats.js` compares them. The server leaves out a goalie
+  who dressed but never played; the old code kept an all-zero row, which every screen shows the same as no row.
+- Rules: signed-in read, server-only write (both collections).
+- **First deploy:** functions → rules → hosting, then run `rebuildSeasonStats` for the active season (Admin callable)
+  or wait for the next official game. Until then the screens use the old path.
 
 ### Auto-draft must never stall
 
@@ -837,7 +933,7 @@ check. Empty `statviewtype` results are normal in pre-season and are not treated
 PWHL reference data (read-mostly, synced from the feed): `pwhl_seasons`, `pwhl_teams`, `pwhl_players`,
 `pwhl_games`, `pwhl_game_summaries`, `pwhl_player_stats`, `pwhl_season_player_stats`, `pwhl_projections/{seasonId}/player_projections`.
 
-Computed: `daily_game_stats`.
+Computed: `daily_game_stats`, `pwhl_player_seasons`, `pwhl_season_stats`.
 
 Fantasy: `fantasy_leagues/{leagueId}` with subcollections `teams/{teamId}` (and nested
 `daily_lineups/{date}`), `matchups`, `draft`, `draft_presence`, `draft_queues`, `waivers`, `waiver_claims`, `trades`, `activity`.
@@ -860,8 +956,11 @@ use `getPSTDateStr()` for anything keyed by game day (notably `daily_lineups/{da
 
 `src/App.jsx` is the shell and does its own tab routing from a `currentTab` string synced to the URL — there
 is no router. Valid tabs: `home` (the base URL `/`; `/help…` and `/suggestions` are `sitePage`s, see "Customer support"), `matchup`, `roster`, `players`, `draft_room`, plus the League tabs in
-`shell/navigation.js#LEAGUE_TABS`, which all render `League` with a different `initialTab`. Styling is **Tailwind via CDN `<script>` in `index.html`** — there is no Tailwind build step,
-so no custom config or `@apply`.
+`shell/navigation.js#LEAGUE_TABS`, which all render `League` with a different `initialTab`. Styling is **Tailwind 3.4.17, built with the app**
+(B2, 2026-12-05: `tailwind.config.js`, `postcss.config.js`, `src/tailwind.css` imported after `index.css`). Default theme,
+no `@apply` so far. Only classes written out in full in `index.html` or `src/**/*.{js,jsx}` are built: never put a class
+name together from pieces at run time (`bg-${color}-500`), or it will have no style. Before, the Play CDN script compiled
+classes in the browser on every load.
 
 ### Player headshots
 
@@ -1032,6 +1131,12 @@ Sources: The IX Sports' PWHL feed (all items) and Daily Faceoff's main feed (onl
 a team name — add a new team there). The PWHL site has no RSS; Google News is not used.
 
 - A link must be https on the source's own host; an image must be https on its image hosts, else none. Titles are plain text.
+- **Small pictures** (2026-12-05): each article's image is fetched once (redirects refused, 15 MB, 8 s), re-encoded to a
+  240×168 WebP and stored at `news-thumbs/{id}.webp` with a download token (works signed out; no Storage rule needed).
+  Fields `thumbUrl`, `thumbPath`, `thumbFrom` (the original it was made from). Feed articles first, then kept articles
+  that left their feed (newest first). At most 20 a run; a failure is tried
+  next run, and the app shows the original meanwhile. A pruned item's file is deleted. Daily Faceoff's feed gives
+  only its 2560 px photo (~470 KB) for an 80×56 row.
 - A feed that fails or parses to nothing keeps its old items; status per source in `news_sources/{key}` (admin read).
 - Pruned to 30 days and the newest 60. `news_items` is public (single items, lists of 50 at most), written only by the server.
 - `home/NewsSection.jsx` lists the newest 15 under the league cards; each row opens the article in a new tab

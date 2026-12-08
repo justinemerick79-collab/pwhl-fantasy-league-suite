@@ -64,7 +64,7 @@ Not handled today. Needed for notched iPhones and for the native build:
 | Share sheet | Invite code sharing uses `navigator.share` on web, the native share on device. |
 | Haptics | Light tap on your draft pick and on lineup save, nothing else. |
 | Platform look | Keep one app look on both platforms. Follow each platform only for system pieces: back gesture, share sheet, date pickers, permission prompts. |
-| Tailwind CDN | The native app needs a Tailwind build step. Tokens in `index.css` survive the move; arbitrary hex classes make it harder. |
+| Tailwind | Built with the app since 2026-12-05 (no CDN script). Write class names out in full; a name put together at run time is not built. |
 
 ## Accessibility (WCAG 2.2 AA)
 

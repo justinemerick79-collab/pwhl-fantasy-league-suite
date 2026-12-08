@@ -1,6 +1,8 @@
 import { db } from '../firebase.js';
 import { collection, getDocs, query, where, doc, getDoc } from 'firebase/firestore';
 import { dayPointsFromDoc } from './dayPoints';
+import { loadSeasonBoxScores } from './seasonBoxScores';
+import { loadSeasonTotals } from './playerSeasonStats';
 function normalizePosition(pos) {
   if (!pos) return 'F';
   const up = String(pos).toUpperCase().trim();
@@ -89,6 +91,23 @@ async function checkIsSimulation() {
 }
 
 /**
+ * Season totals of every player for the Players screen: the server-made pwhl_season_stats/{S} doc (one read; plan B1,
+ * functions/playerSeasonStats.js). A simulation (totals up to a past date) and a season with no server build yet use
+ * fetchAggregatedStats, which adds up the whole season's box scores in the browser. Same shape either way.
+ */
+export async function fetchSeasonStats(seasonId, cutoffDate) {
+  if (!(await checkIsSimulation())) {
+    try {
+      const totals = await loadSeasonTotals(seasonId);
+      if (totals) return totals;
+    } catch (err) {
+      console.warn('[StatsEngine] Season totals doc not used; adding up box scores instead.', err);
+    }
+  }
+  return fetchAggregatedStats(seasonId, cutoffDate);
+}
+
+/**
  * Dynamically aggregates cumulative player stats from raw game summaries
  * based on a simulated "Time Travel" cutoff date.
  *
@@ -108,21 +127,9 @@ async function checkIsSimulation() {
  * @returns {Object} { skaters: {}, goalies: {} } dictionaries keyed by player_id
  */
 export async function fetchAggregatedStats(seasonId, cutoffDate, startDate = null) {
-  // Helper to race getDocs with a timeout to prevent hanging on cached emulator connections
-  async function getDocsWithTimeout(colRef, timeoutMs = 5000) {
-    return Promise.race([
-      getDocs(colRef),
-      new Promise((_, reject) =>
-        setTimeout(() => reject(new Error("Connection timed out. This often happens if the browser is using a cached connection to a non-running Firestore emulator.")), timeoutMs)
-      )
-    ]);
-  }
-
-  // 1. Fetch all games for the season to determine which were Final BEFORE the cutoff date
-  const gamesQuery = query(collection(db, 'pwhl_games'), where('season_id', 'in', [seasonId, Number(seasonId)]));
-  const gamesSnap = await getDocsWithTimeout(gamesQuery, 5000);
-
-  const isSimulation = await checkIsSimulation();
+  // 1. The season's games and box scores: one shared download (services/seasonBoxScores.js). Before, this read
+  // both lists itself with a 5-second limit, which a full season on a phone link could not meet.
+  const [{ games, summaries }, isSimulation] = await Promise.all([loadSeasonBoxScores(seasonId), checkIsSimulation()]);
 
   // Extend the cutoff date to the end of the day so that games played on the simulated date are included.
   const adjustedCutoff = cutoffDate ? new Date(cutoffDate) : new Date();
@@ -131,8 +138,7 @@ export async function fetchAggregatedStats(seasonId, cutoffDate, startDate = nul
   }
 
   const pastGameIds = new Set();
-  gamesSnap.forEach(docSnap => {
-    const game = docSnap.data();
+  games.forEach(game => {
     // status '4' = Final in PWHL schedule feed
     let isFinal = game.status === '4' || game.status === '3';
 
@@ -159,9 +165,7 @@ export async function fetchAggregatedStats(seasonId, cutoffDate, startDate = nul
     return { skaters: {}, goalies: {} };
   }
 
-  // 2. Fetch game summaries for this season
-  const summariesQuery = query(collection(db, 'pwhl_game_summaries'), where('season_id', 'in', [seasonId, Number(seasonId)]));
-  const summariesSnap = await getDocsWithTimeout(summariesQuery, 5000);
+  // 2. Box scores of this season (loaded with the games above)
 
   const skaters = {}; // keyed by player_id string
   const goalies = {}; // keyed by player_id string
@@ -192,11 +196,9 @@ export async function fetchAggregatedStats(seasonId, cutoffDate, startDate = nul
     return goalies[key];
   };
 
-  summariesSnap.forEach(docSnap => {
-    const gameId = docSnap.id;
+  summaries.forEach(summary => {
+    const gameId = String(summary.id);
     if (!pastGameIds.has(gameId)) return; // Skip future or non-final games
-
-    const summary = docSnap.data();
 
     // ── STEP 1: Count goals per player from the scoring plays (goals array)
     // This gives us accurate PP/SH assists since lineup players[] only has totals

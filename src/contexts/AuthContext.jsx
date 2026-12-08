@@ -11,6 +11,8 @@ import {
 import { doc, getDoc, setDoc } from 'firebase/firestore';
 import { auth, db } from '../firebase';
 import { track, identify } from '../services/analytics';
+import AppSplash from '../components/ui/AppSplash';
+import { clearHomeSnapshots } from '../services/homeSnapshot';
 
 const AuthContext = createContext();
 
@@ -49,6 +51,7 @@ export function AuthProvider({ children }) {
   }
 
   function logout() {
+    clearHomeSnapshots(); // the Home view saved on this device (services/homeSnapshot.js)
     return signOut(auth);
   }
 
@@ -75,7 +78,12 @@ export function AuthProvider({ children }) {
     const unsubscribe = onAuthStateChanged(auth, async (user) => {
       setCurrentUser(user);
       identify(user ? user.uid : null);
-      
+
+      // Show the app as soon as the account is known (mobile speed plan A2, 2026-12-05). The role only opens the
+      // Admin console, so it loads after; before, every manager but the hardcoded admin waited for this read with
+      // a blank screen. A cold load of /admin-console still waits: App decides isAdminView from the role at once.
+      if (!window.location.pathname.startsWith('/admin-console')) setLoading(false);
+
       if (user) {
         // Hardcoded super-admin check
         if (user.email === 'justinemerick79@gmail.com') {
@@ -120,7 +128,7 @@ export function AuthProvider({ children }) {
 
   return (
     <AuthContext.Provider value={value}>
-      {!loading && children}
+      {loading ? <AppSplash /> : children}
     </AuthContext.Provider>
   );
 }

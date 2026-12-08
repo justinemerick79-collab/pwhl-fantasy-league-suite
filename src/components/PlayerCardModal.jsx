@@ -7,6 +7,8 @@ import { useAuth } from '../contexts/AuthContext';
 import { fetchPlayerGameHistory, normalizePosition } from '../services/pwhlService';
 import { fetchAggregatedStats } from '../services/statsEngine';
 import { projectedPoints } from '../services/scoring';
+import { loadPlayerSeasonGames, totalsFromGames, historyFromGames, pacificDay } from '../services/playerSeasonStats';
+import { timeTrace } from '../services/perf';
 import { Button, IconButton } from './ui/Button';
 import { Sheet } from './ui/Sheet';
 import { PositionChip } from './ui/PositionChip';
@@ -57,30 +59,41 @@ export default function PlayerCardModal({ player: initialPlayer, playerId, onClo
     setGameHistory([]);
     setStatsLoading(true);
     setError(null);
+    // Card opened → stats on screen (services/perf.js). Ids and states only.
+    const trace = timeTrace('player_card_ready');
 
     async function loadData() {
       try {
         const seasonId = initialPlayer?.season_id || activeSeasonId || '5';
         const simDate = getSimulatedDate();
 
-        // 1. Fetch player demographics if not fully loaded
+        // Mobile speed plan A1 (2026-12-05): independent reads run at the same time. Before, the card waited on
+        // 8 reads one after another, and downloaded the season's games and box scores twice.
+        // The player's server-made season record (plan B1): one small read. null = season not built yet → the old
+        // path below (the whole season's box scores, services/seasonBoxScores.js).
+        const serverGames = loadPlayerSeasonGames(seasonId, pId).catch((err) => {
+          console.warn('Player season record not used; adding up box scores instead.', err);
+          return null;
+        });
+        const leagueReads = activeLeagueId
+          ? Promise.all([
+            getDoc(doc(db, 'fantasy_leagues', activeLeagueId)),
+            getDocs(collection(db, `fantasy_leagues/${activeLeagueId}/teams`)),
+          ])
+          : Promise.resolve(null);
+
+        // 1. Player bio, if the caller did not pass it all
         let playerData = {};
         if (initialPlayer && initialPlayer.name && initialPlayer.shoots) {
           playerData = { ...initialPlayer };
         } else {
-          const docRef = doc(db, 'pwhl_players', `${seasonId}_${pId}`);
-          const snap = await getDoc(docRef);
-          if (snap.exists()) {
-            playerData = snap.data();
-          } else {
-            // Try fallback
-            const snap2 = await getDoc(doc(db, 'pwhl_players', String(pId)));
-            if (snap2.exists()) {
-              playerData = snap2.data();
-            } else {
-              throw new Error("Player not found.");
-            }
-          }
+          const [snap, snap2] = await Promise.all([
+            getDoc(doc(db, 'pwhl_players', `${seasonId}_${pId}`)),
+            getDoc(doc(db, 'pwhl_players', String(pId))).catch(() => null),
+          ]);
+          if (snap.exists()) playerData = snap.data();
+          else if (snap2?.exists()) playerData = snap2.data();
+          else throw new Error("Player not found.");
         }
 
         const normPos = normalizePosition(playerData.position || playerData.pos);
@@ -88,53 +101,79 @@ export default function PlayerCardModal({ player: initialPlayer, playerId, onClo
         const jersey_number = playerData.tp_jersey_number || playerData.jersey_number || '';
         const teamId = String(playerData.current_team_id || playerData.team_id || playerData.teamId || '');
 
-        // 2. Fetch team details
+        // 2. PWHL team and the league (owner, scoring), at the same time
+        const [tDoc, leagueRes] = await Promise.all([
+          teamId && teamId !== 'FA' ? getDoc(doc(db, 'pwhl_teams', `${seasonId}_${teamId}`)) : Promise.resolve(null),
+          leagueReads,
+        ]);
         let teamCode = playerData.teamCode || playerData.team || 'FA';
         let teamLogo = playerData.teamLogo || '';
-        if (teamId && teamId !== 'FA') {
-          const tDoc = await getDoc(doc(db, 'pwhl_teams', `${seasonId}_${teamId}`));
-          if (tDoc.exists()) {
-            const tData = tDoc.data();
-            teamCode = tData.code || tData.name || teamId;
-            teamLogo = tData.team_logo_url || '';
-          }
+        if (tDoc?.exists()) {
+          const tData = tDoc.data();
+          teamCode = tData.code || tData.name || teamId;
+          teamLogo = tData.team_logo_url || '';
         }
 
-        // 3. Resolve owner in active league
         // Keep what the caller passed (Players sends `status`: mine / rostered / available),
         // so the Trade button still knows the owner after the reload.
         let owner = initialPlayer?.owner || null;
         let scoringSettings = null;
         let leagueUndroppable = false;
-        if (activeLeagueId) {
-          const leagueSnap = await getDoc(doc(db, 'fantasy_leagues', activeLeagueId));
+        if (leagueRes) {
+          const [leagueSnap, teamsSnap] = leagueRes;
           if (leagueSnap.exists()) {
             const leagueData = leagueSnap.data();
             scoringSettings = leagueData.scoringSettings;
             leagueUndroppable = (leagueData.undroppable_players || []).includes(String(pId));
           }
-
-          const teamsSnap = await getDocs(collection(db, `fantasy_leagues/${activeLeagueId}/teams`));
-          const teamsList = teamsSnap.docs.map(d => ({ id: d.id, ...d.data() }));
-          const owningTeam = teamsList.find(t => (t.players || []).includes(String(pId)));
+          const owningTeam = teamsSnap.docs.map(d => ({ id: d.id, ...d.data() }))
+            .find(t => (t.players || []).includes(String(pId)));
           if (owningTeam) {
-            if (owningTeam.ownerId === currentUser?.uid) {
-              owner = { ...initialPlayer?.owner, status: 'mine', label: "Your team" };
-            } else {
-              owner = { ...initialPlayer?.owner, status: 'rostered', label: owningTeam.teamName };
-            }
+            owner = owningTeam.ownerId === currentUser?.uid
+              ? { ...initialPlayer?.owner, status: 'mine', label: "Your team" }
+              : { ...initialPlayer?.owner, status: 'rostered', label: owningTeam.teamName };
           } else {
             // Not on any team in this league: Free Agent (the Status pill shows it when owner is null).
             owner = null;
           }
         }
 
-        // 4. Fetch cumulative stats
-        const aggStats = await fetchAggregatedStats(seasonId, simDate);
+        const identity = {
+          ...playerData,
+          id: String(pId),
+          name,
+          pos: normPos,
+          jersey_number,
+          teamCode,
+          teamLogo,
+          owner,
+          isUndroppable: !!(initialPlayer?.isUndroppable || leagueUndroppable),
+        };
+        // Show the header now; the season line and last games keep their placeholders until the stats arrive.
+        if (active) {
+          setPlayer(prev => ({ ...prev, ...identity }));
+          setLoading(false);
+        }
+
+        // 3. Season totals and last 5 games: from the server record up to the league's day, else the old path
+        const games = await serverGames;
+        let activeStats;
+        let history;
+        if (games) {
+          const day = pacificDay(simDate);
+          activeStats = totalsFromGames(games, day, normPos === 'G');
+          history = historyFromGames(games, day, normPos, scoringSettings);
+        } else {
+          const [aggStats, oldHistory] = await Promise.all([
+            fetchAggregatedStats(seasonId, simDate),
+            fetchPlayerGameHistory(pId, normPos, teamCode, seasonId, simDate, scoringSettings),
+          ]);
+          activeStats = (normPos === 'G' ? aggStats.goalies[pId] : aggStats.skaters[pId]) || {};
+          history = oldHistory;
+        }
         let gp = 0, g_w = 0, a_otl = 0, pm_ga = 0, sog_sv = 0, blk_so = 0, hits = 0;
         let points = 0.0;
 
-        const activeStats = (normPos === 'G' ? aggStats.goalies[pId] : aggStats.skaters[pId]) || {};
         if (normPos === 'G') {
           gp = activeStats.gamesPlayed || 0;
           g_w = activeStats.wins || 0;
@@ -166,27 +205,16 @@ export default function PlayerCardModal({ player: initialPlayer, playerId, onClo
         points += projectedPoints(line, scoringSettings, normPos);
         points = Math.round(points * 100) / 100;
 
-        // 5. Fetch history
-        const history = await fetchPlayerGameHistory(pId, normPos, teamCode, seasonId, simDate, scoringSettings);
-
         if (active) {
           setPlayer({
-            ...playerData,
-            id: String(pId),
-            name,
-            pos: normPos,
-            jersey_number,
-            teamCode,
-            teamLogo,
-            owner,
-            isUndroppable: !!(initialPlayer?.isUndroppable || leagueUndroppable),
+            ...identity,
             gp, g_w, a_otl, pm_ga, sog_sv, blk_so, hits,
             toi: activeStats.timeOnIce || 0,
             points
           });
           setGameHistory(history);
-          setLoading(false);
           setStatsLoading(false);
+          trace.stop({ result: 'ok' });
         }
       } catch (err) {
         console.error("Error loading player modal details:", err);
@@ -194,6 +222,7 @@ export default function PlayerCardModal({ player: initialPlayer, playerId, onClo
           setError(err.message || "Couldn't load player");
           setLoading(false);
           setStatsLoading(false);
+          trace.stop({ result: 'error' });
         }
       }
     }

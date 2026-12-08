@@ -5,7 +5,9 @@ import { doc, collection, getDocs, query, where, updateDoc, onSnapshot } from 'f
 import { useAuth } from '../contexts/AuthContext';
 import { useMaskedTeams } from '../hooks/useHiddenTeams';
 import { useTimeTravel } from '../contexts/TimeTravelContext';
-import { useData } from '../contexts/DataContext';
+import { useData, toSeasonPlayer } from '../contexts/DataContext';
+import { teamPlayerIds, lineupPlayerIds, loadPlayerDocs, loadSeasonPwhlTeams, loadDayGames, loadLineupsForRange } from '../services/matchupData';
+import { withRetry } from '../services/retry';
 import { useToast } from '../contexts/FeedbackContext';
 import PlayerCardModal from './PlayerCardModal';
 import MatchupResultModal from './MatchupResultModal';
@@ -16,6 +18,7 @@ import LiveBadge from './LiveBadge';
 import { leagueMemberIds } from '../services/leagueStatus';
 import { teamScoreForDates, lineupForDay } from '../services/matchupScore';
 import { getLeagueStage, isPreDraftStage } from '../services/leagueStage';
+import { leaguePeriods, periodForDay, periodForWeek } from '../services/leaguePeriods';
 import { scheduleLeagueDraft } from '../services/leagueService';
 import { userErrorMessage } from '../services/userErrors';
 import { DayPicker } from './ui/DayPicker';
@@ -31,10 +34,14 @@ import TeamRosterSheet from './shared/TeamRosterSheet';
 import { formatPoints, formatShortDate, formatTime, getActiveStatsText } from './matchup/matchupFormat';
 
 
+// Shared empty values, so stamped state that falls back to them keeps one identity between renders.
+const NO_TEAMS = {};
+const NO_GAMES = [];
+
 export default function Matchup({ activeLeagueId, setCurrentTab }) {
   const { currentUser } = useAuth();
   const { activeSeasonId, activeSeasonReady, getSimulatedDate, simulationState } = useTimeTravel();
-  const { seasons, seasonsLoading, seasonCache, loadingStates, loadSeasonData } = useData();
+  const { seasons, seasonsLoading } = useData();
   const toast = useToast();
 
   const getLocalDateStr = (date) => {
@@ -89,30 +96,25 @@ export default function Matchup({ activeLeagueId, setCurrentTab }) {
   // Wait for the league (its season wins) or the real active season. Before, the '5' placeholder started a
   // download of a whole wrong season on every open (Phase 1 speed plan, 2026-12-04).
   const seasonIdKnown = Boolean(leagueData?.season_id) || activeSeasonReady;
+
+  // Matchup reads only what it shows (mobile speed plan C1, services/matchupData.js): the PWHL teams once per season
+  // here, the viewed day's games and the two teams' players below. Before, it waited for the whole season file.
+  const [seasonTeams, setSeasonTeams] = useState({ seasonId: null, teams: NO_TEAMS });
   useEffect(() => {
-    if (seasonId && seasonIdKnown && !seasonsLoading) {
-      loadSeasonData(seasonId);
-    }
-  }, [seasonId, seasonIdKnown, seasonsLoading, loadSeasonData]);
+    if (!seasonId || !seasonIdKnown || seasonsLoading) return undefined;
+    let cancelled = false;
+    loadSeasonPwhlTeams(seasonId, seasons)
+      .then(teams => { if (!cancelled) setSeasonTeams({ seasonId, teams }); })
+      .catch(err => {
+        console.error('Error loading PWHL teams:', err);
+        if (!cancelled) setSeasonTeams({ seasonId, teams: NO_TEAMS });
+      });
+    return () => { cancelled = true; };
+  }, [seasonId, seasonIdKnown, seasonsLoading, seasons]);
+  const pwhlTeams = seasonTeams.seasonId === seasonId ? seasonTeams.teams : NO_TEAMS;
 
-  const activeSeasonData = seasonCache[seasonId] || {
-    playersList: [],
-    pwhlTeams: {},
-    projectionsList: [],
-    gamesList: [],
-    resolvedSeasonId: seasonId,
-    isFallbackUniverse: false
-  };
-
-  const {
-    playersList,
-    pwhlTeams,
-    gamesList
-    } = activeSeasonData;
-
-  // Loading also while the season was never asked for (waiting for the real season id): otherwise the screen
-  // shows "no players" for a moment before the download starts. A failed load ends it (state false).
-  const seasonDataLoading = loadingStates[seasonId] === true || (!seasonCache[seasonId] && loadingStates[seasonId] === undefined);
+  // Only the season id is waited for now; every read below carries its own stamp.
+  const seasonDataLoading = !seasonIdKnown;
   const [loadedTeams, setTeams] = useState([]);
   const teams = useMaskedTeams(activeLeagueId, loadedTeams); // teams this member hid show as "Team N"
   const [loading, setLoading] = useState(true);
@@ -145,15 +147,38 @@ export default function Matchup({ activeLeagueId, setCurrentTab }) {
   const lastSeasonIdRef = useRef('');
   const lastWeekRef = useRef(null);
 
-  const pwhlGames = gamesList;
+  // The viewed day's PWHL games, stamped with the day.
+  const selectedDayStr = selectedMatchupDate ? getLocalDateStr(selectedMatchupDate) : '';
+  const [dayGamesState, setDayGamesState] = useState({ day: null, games: NO_GAMES });
+  useEffect(() => {
+    if (!selectedDayStr) return undefined;
+    let cancelled = false;
+    loadDayGames(selectedDayStr)
+      .then(games => { if (!cancelled) setDayGamesState({ day: selectedDayStr, games }); })
+      .catch(err => {
+        console.error('Error loading the day\'s games:', err);
+        if (!cancelled) setDayGamesState({ day: selectedDayStr, games: NO_GAMES });
+      });
+    return () => { cancelled = true; };
+  }, [selectedDayStr]);
+  const pwhlGames = dayGamesState.day === selectedDayStr ? dayGamesState.games : NO_GAMES;
+
+  // The two teams' player docs (raw), read in the matchup load below and kept for the season: a cache in a ref,
+  // and a copy in state (stamped with the season) for rendering.
+  const playerDocsRef = useRef({ seasonId: null, byId: {} });
+  const [playerDocs, setPlayerDocs] = useState({ seasonId: null, byId: {} });
 
   const playersMap = useMemo(() => {
     const map = {};
-    playersList.forEach(p => {
-      const cleanId = String(p.id);
+    if (playerDocs.seasonId !== seasonId) return map;
+    Object.entries(playerDocs.byId).forEach(([rosterId, raw]) => {
+      if (!raw) return; // found in no season: the row shows "Player {id}"
+      const p = toSeasonPlayer(raw, rosterId);
+      const cleanId = rosterId;
       const rating = p.rating || (p.pos === 'G' ? 85 : (p.pos === 'D' ? 82 : 84));
       map[cleanId] = {
         ...p,
+        id: rosterId,
         teamCode: pwhlTeams[p.team_id]?.code || p.team_name || 'FA',
         teamLogo: pwhlTeams[p.team_id]?.logo,
         team: pwhlTeams[p.team_id]?.code || p.team_name || 'FA',
@@ -161,7 +186,7 @@ export default function Matchup({ activeLeagueId, setCurrentTab }) {
       };
     });
     return map;
-  }, [playersList, pwhlTeams]);
+  }, [playerDocs, seasonId, pwhlTeams]);
 
   // Derived straight from the season doc rather than mirrored into state by an
   // effect. Mirroring left seasonWeeks one render behind `seasons`, which is the
@@ -172,6 +197,14 @@ export default function Matchup({ activeLeagueId, setCurrentTab }) {
     const currentSeasonDoc = seasons.find(s => String(s.season_id) === String(seasonId));
     return currentSeasonDoc?.weeks || [];
   }, [activeLeagueId, leagueData, seasons, seasonId, seasonsLoading, seasonDataLoading]);
+
+  // The league's matchup weeks (services/leaguePeriods.js). A period can cover two calendar weeks (2026-27's Week 1
+  // is Dec 5 – 13); its matchups are stored under its last calendar week.
+  const periods = useMemo(() => leaguePeriods(leagueData, seasonWeeks), [leagueData, seasonWeeks]);
+  const viewedPeriod = useMemo(
+    () => periodForDay(periods, getLocalDateStr(selectedMatchupDate || getSimulatedDate())),
+    [periods, selectedMatchupDate, getSimulatedDate]
+  );
 
   // Matchup Result Modal states
   const [showResultModal, setShowResultModal] = useState(false);
@@ -199,8 +232,9 @@ export default function Matchup({ activeLeagueId, setCurrentTab }) {
         cw = matchedWeek.week;
       }
     }
-    return cw;
-  }, [leagueData, seasonWeeks, selectedMatchupDate, getSimulatedDate]);
+    // Inside a matchup period, the week whose matchups are shown is the period's last (where they are stored).
+    return viewedPeriod ? viewedPeriod.lastWeek : cw;
+  }, [leagueData, seasonWeeks, selectedMatchupDate, getSimulatedDate, viewedPeriod]);
 
   // One matchup_view per league and week shown (not on every re-render).
   // Live scoring: today's points document and today's games. Each server update
@@ -220,8 +254,9 @@ export default function Matchup({ activeLeagueId, setCurrentTab }) {
   const matchupWeekBounds = useMemo(() => {
     const wk = (seasonWeeks || []).find(w => w.week === resolvedCurrentWeek);
     if (!wk) return null;
-    const weekStartStr = getPSTDateStr(wk.start);
-    const weekEndStr = getPSTDateStr(wk.end);
+    // A matchup period runs from its first day to its last (two calendar weeks when a short week joined).
+    const weekStartStr = viewedPeriod?.startDay || getPSTDateStr(wk.start);
+    const weekEndStr = viewedPeriod?.endDay || getPSTDateStr(wk.end);
 
     const s = parseDateStr(weekStartStr);
     s.setHours(0, 0, 0, 0);
@@ -231,7 +266,7 @@ export default function Matchup({ activeLeagueId, setCurrentTab }) {
       start: s,
       end: e
     };
-  }, [seasonWeeks, resolvedCurrentWeek]);
+  }, [seasonWeeks, resolvedCurrentWeek, viewedPeriod]);
 
   const { isOffWeek, weekDateRange } = useMemo(() => {
     if (!leagueData) return { isOffWeek: false, weekDateRange: '' };
@@ -239,9 +274,9 @@ export default function Matchup({ activeLeagueId, setCurrentTab }) {
     if (seasonWeeks && seasonWeeks.length > 0) {
       const wk = seasonWeeks.find(w => w.week === resolvedCurrentWeek);
       if (wk) {
-        const start = new Date(wk.start);
-        const end = new Date(wk.end);
-        const options = { month: 'short', day: 'numeric' };
+        const start = new Date(viewedPeriod?.start || wk.start);
+        const end = new Date(viewedPeriod?.end || wk.end);
+        const options = { month: 'short', day: 'numeric', timeZone: 'America/Los_Angeles' };
         return {
           isOffWeek: !!wk.isOffWeek,
           weekDateRange: `${start.toLocaleDateString([], options)} – ${end.toLocaleDateString([], options)}`
@@ -252,7 +287,7 @@ export default function Matchup({ activeLeagueId, setCurrentTab }) {
     // No week map (or this week is not in it): say so, never show invented dates.
     if (seasonsLoading || seasonDataLoading) return { isOffWeek: false, weekDateRange: '' };
     return { isOffWeek: false, weekDateRange: 'No schedule yet' };
-  }, [leagueData, seasonWeeks, resolvedCurrentWeek, seasonsLoading, seasonDataLoading]);
+  }, [leagueData, seasonWeeks, resolvedCurrentWeek, seasonsLoading, seasonDataLoading, viewedPeriod]);
 
   // Compute full season bounds (first week start to last week end)
   const seasonBounds = useMemo(() => {
@@ -405,20 +440,20 @@ export default function Matchup({ activeLeagueId, setCurrentTab }) {
     const loadMatchupData = async () => {
       try {
         const matchupsRef = collection(db, `fantasy_leagues/${activeLeagueId}/matchups`);
-        
-        // Parallel queries to fetch matchups and daily lineups
-        const fetchMatchups = getDocs(matchupsRef);
-        const fetchHomeLineups = myTeam?.id 
-          ? getDocs(collection(db, `fantasy_leagues/${activeLeagueId}/teams/${myTeam.id}/daily_lineups`))
-          : Promise.resolve({ docs: [] });
-        const fetchAwayLineups = oppTeamId 
-          ? getDocs(collection(db, `fantasy_leagues/${activeLeagueId}/teams/${oppTeamId}/daily_lineups`))
-          : Promise.resolve({ docs: [] });
 
-        const [matchupsSnap, homeLineupsSnap, awayLineupsSnap] = await Promise.all([
-          fetchMatchups,
-          fetchHomeLineups,
-          fetchAwayLineups
+        // The viewed week's lineups plus the last one saved before it (all that lineupForDay needs), not every
+        // lineup of the season. With no week map, the viewed day.
+        const dayStr = selectedMatchupDate ? getLocalDateStr(selectedMatchupDate) : getLocalDateStr(getSimulatedDate());
+        const rangeStart = matchupWeekBounds ? getLocalDateStr(matchupWeekBounds.start) : dayStr;
+        const rangeEnd = matchupWeekBounds ? getLocalDateStr(matchupWeekBounds.end) : dayStr;
+        const lineupsOf = (teamId) => (teamId
+          ? withRetry(() => loadLineupsForRange(activeLeagueId, teamId, rangeStart, rangeEnd), { label: 'Lineups' })
+          : Promise.resolve({}));
+
+        const [matchupsSnap, homeLineups, awayLineups] = await Promise.all([
+          getDocs(matchupsRef),
+          lineupsOf(myTeam?.id),
+          lineupsOf(oppTeamId),
         ]);
         setMatchupErrorKey(null);
 
@@ -430,21 +465,19 @@ export default function Matchup({ activeLeagueId, setCurrentTab }) {
         setWeeklyMatchups(filtered);
         setAllMatchupsFor({ leagueId: activeLeagueId, list: allMatchups });
 
-        // Process lineups
-        const homeLineups = {};
-        if (homeLineupsSnap && homeLineupsSnap.docs) {
-          homeLineupsSnap.docs.forEach(d => {
-            homeLineups[d.id] = d.data();
-          });
-        }
-        setHomeLineupsState(homeLineups);
+        // The two teams' players: everyone on either roster or in these lineups (a dropped player still in a
+        // lineup needs her position). Read once per season, then only new ids.
+        if (playerDocsRef.current.seasonId !== seasonId) playerDocsRef.current = { seasonId, byId: {} };
+        const cache = playerDocsRef.current.byId;
+        const ids = [...teamPlayerIds(myTeam), ...teamPlayerIds(resolvedOppTeam),
+          ...lineupPlayerIds(homeLineups), ...lineupPlayerIds(awayLineups)];
+        await withRetry(() => loadPlayerDocs(seasonId, ids, cache), { label: 'Matchup players' });
+        setPlayerDocs({ seasonId, byId: { ...cache } });
+        // Positions for the score (the rest of each player only matters for display).
+        const scorePlayers = {};
+        Object.entries(cache).forEach(([id, raw]) => { if (raw) scorePlayers[id] = { pos: toSeasonPlayer(raw, id).pos }; });
 
-        const awayLineups = {};
-        if (awayLineupsSnap && awayLineupsSnap.docs) {
-          awayLineupsSnap.docs.forEach(d => {
-            awayLineups[d.id] = d.data();
-          });
-        }
+        setHomeLineupsState(homeLineups);
         setAwayLineupsState(awayLineups);
 
         // Fetch points and calculate
@@ -473,7 +506,7 @@ export default function Matchup({ activeLeagueId, setCurrentTab }) {
 
         // Same rule as settlement and Home's live score (services/matchupScore.js; test-live-scores.js).
         const scoreFor = (lineups, team) => teamScoreForDates({
-          dates, lineups, team, playersMap, pointsByDate: pointsMap, rosterSettings: leagueData?.rosterSettings,
+          dates, lineups, team, playersMap: scorePlayers, pointsByDate: pointsMap, rosterSettings: leagueData?.rosterSettings,
         });
         setHomeScoreCalc(scoreFor(homeLineups, myTeam));
         setAwayScoreCalc(scoreFor(awayLineups, resolvedOppTeam));
@@ -494,14 +527,17 @@ export default function Matchup({ activeLeagueId, setCurrentTab }) {
   // teamScoreForDates. It is a useMemo, not state, and nothing here writes it,
   // so tracking its identity cannot loop.
   // liveVersion: reload when the server updates today's points during games.
-  }, [activeLeagueId, leagueData, activeSeasonId, getSimulatedDate, selectedMatchupDate, resolvedCurrentWeek, myTeam, oppTeamId, playersMap, matchupWeekBounds, resolvedOppTeam, seasonsLoading, seasonDataLoading, matchupDataKey, liveVersion]);
+  }, [activeLeagueId, leagueData, activeSeasonId, seasonId, getSimulatedDate, selectedMatchupDate, resolvedCurrentWeek, myTeam, oppTeamId, matchupWeekBounds, resolvedOppTeam, seasonsLoading, seasonDataLoading, matchupDataKey, liveVersion]);
 
   // Matchup Result Popup trigger (Listens in real-time to the completed week's matchup)
   useEffect(() => {
     if (!currentUser || !activeLeagueId || !teams.length || !seasonWeeks.length || !resolvedCurrentWeek) return;
 
-    if (resolvedCurrentWeek > 1) {
-      const completedWeek = resolvedCurrentWeek - 1;
+    // The week that just ended: the previous matchup period (stored under its last calendar week), else the
+    // previous calendar week (leagues with no schedule).
+    const idx = viewedPeriod ? periods.findIndex(p => p.lastWeek === viewedPeriod.lastWeek) : -1;
+    const completedWeek = viewedPeriod ? (periods[idx - 1]?.lastWeek ?? 0) : resolvedCurrentWeek - 1;
+    if (completedWeek >= 1) {
       const storageKey = `pwhl_matchup_popup_shown_week_${activeLeagueId}_${currentUser.uid}`;
       const lastShownWeek = localStorage.getItem(storageKey);
 
@@ -542,7 +578,7 @@ export default function Matchup({ activeLeagueId, setCurrentTab }) {
         }
       }
     }
-  }, [currentUser, activeLeagueId, teams, seasonWeeks, resolvedCurrentWeek]);
+  }, [currentUser, activeLeagueId, teams, seasonWeeks, resolvedCurrentWeek, viewedPeriod, periods]);
 
 
   useEffect(() => {
@@ -788,7 +824,6 @@ export default function Matchup({ activeLeagueId, setCurrentTab }) {
   });
 
   // ── Day picker: the days of the week viewed; chevrons jump to the start of the next/previous week ──
-  const selectedDayStr = selectedMatchupDate ? getLocalDateStr(selectedMatchupDate) : '';
   const weekDays = [];
   if (matchupWeekBounds) {
     const cur = new Date(matchupWeekBounds.start.getTime());
@@ -802,8 +837,14 @@ export default function Matchup({ activeLeagueId, setCurrentTab }) {
     const wk = seasonWeeks.find(w => w.week === weekNum);
     return wk ? parseDateStr(getPSTDateStr(wk.start)) : null;
   };
-  const prevWeekStart = weekStartDate(resolvedCurrentWeek - 1);
-  const nextWeekStart = weekStartDate(resolvedCurrentWeek + 1);
+  // Chevrons: the previous / next matchup period when one is viewed, else the previous / next calendar week.
+  const periodIdx = viewedPeriod ? periods.findIndex(p => p.lastWeek === viewedPeriod.lastWeek) : -1;
+  const prevWeekStart = viewedPeriod
+    ? (periods[periodIdx - 1]?.startDay ? parseDateStr(periods[periodIdx - 1].startDay) : weekStartDate(viewedPeriod.weeks[0] - 1))
+    : weekStartDate(resolvedCurrentWeek - 1);
+  const nextWeekStart = viewedPeriod
+    ? (periods[periodIdx + 1]?.startDay ? parseDateStr(periods[periodIdx + 1].startDay) : weekStartDate(viewedPeriod.lastWeek + 1))
+    : weekStartDate(resolvedCurrentWeek + 1);
 
   // Retry re-runs the matchup load: a new Date of the same day changes the effect's
   // selectedMatchupDate dep without moving the day (the date-sync guards see no change).
@@ -831,7 +872,7 @@ export default function Matchup({ activeLeagueId, setCurrentTab }) {
   const lineupPoints = (p) => dailyPlayerStats[p.id] || 0.0;
 
   // ── Games of the day viewed (status rules unchanged; LiveBadge's four states) ──
-  const gamesLoading = seasonsLoading || seasonDataLoading;
+  const gamesLoading = Boolean(selectedDayStr) && dayGamesState.day !== selectedDayStr;
   const dayGames = (() => {
     if (!selectedMatchupDate || pwhlGames.length === 0) return [];
     const dateStr = getLocalDateStr(selectedMatchupDate);
@@ -871,13 +912,18 @@ export default function Matchup({ activeLeagueId, setCurrentTab }) {
   // ── No-matchup states ──
   const teamsFailed = teamsErrorFor === activeLeagueId;
   const matchupFailed = matchupErrorKey === matchupDataKey;
-  // The league's first scheduled week (its "Week 1"), else the stored currentWeek.
-  const firstLeagueWeek = Number(leagueData?.schedule?.regularSeasonWeeks?.[0] ?? leagueData?.currentWeek ?? 1);
+  // The league's first matchup period (its "Week 1"), else the stored currentWeek. A period's matchups are stored
+  // under its last calendar week.
+  const firstPeriod = periods.find(p => !p.playoff) || null;
+  const firstLeagueWeek = Number(firstPeriod?.lastWeek ?? leagueData?.currentWeek ?? 1);
+  // The day a calendar week's matchup starts: its period's first day when the week opens a period.
   const weekStartDay = (weekNum) => {
+    const p = periodForWeek(periods, weekNum);
+    if (p && p.weeks[0] === Number(weekNum) && p.startDay) return parseDateStr(p.startDay);
     const wk = seasonWeeks.find(w => Number(w.week) === Number(weekNum));
     return wk ? parseDateStr(getPSTDateStr(wk.start)) : null;
   };
-  const leagueStartDate = weekStartDay(firstLeagueWeek);
+  const leagueStartDate = firstPeriod?.startDay ? parseDateStr(firstPeriod.startDay) : weekStartDay(firstLeagueWeek);
   if (leagueStartDate) leagueStartDate.setHours(0, 0, 0, 0);
   const noGamesPlayed = !myTeam?.wins && !myTeam?.losses && !myTeam?.ties;
   // Leagues without schedule.regularSeasonWeeks: the old start-week check still marks preseason.
@@ -1010,11 +1056,11 @@ export default function Matchup({ activeLeagueId, setCurrentTab }) {
             <div className="min-w-0">
               {isPreseason ? (
                 <h1 className="font-sports text-2xl font-bold text-[var(--text-primary)]">
-                  Week {firstLeagueWeek}{leagueStartDate ? ` starts ${formatShortDate(leagueStartDate)}` : ''}
+                  Week {firstPeriod?.n ?? firstLeagueWeek}{leagueStartDate ? ` starts ${formatShortDate(leagueStartDate)}` : ''}
                 </h1>
               ) : (
                 <>
-                  <h1 className="font-sports text-2xl font-bold text-[var(--text-primary)]">Week {resolvedCurrentWeek}</h1>
+                  <h1 className="font-sports text-2xl font-bold text-[var(--text-primary)]">{viewedPeriod ? `Week ${viewedPeriod.n}` : (periods.length && isOffWeek ? 'PWHL break' : `Week ${resolvedCurrentWeek}`)}</h1>
                   <div className="mt-1 flex items-center gap-2 flex-wrap text-sm text-slate-500">
                     <span>{weekDateRange}</span>
                     {isViewingToday && <LiveBadge liveDay={liveDay} />}
@@ -1097,7 +1143,7 @@ export default function Matchup({ activeLeagueId, setCurrentTab }) {
         matchup={completedMatchup}
         myTeam={myTeam}
         oppTeam={completedOppTeam}
-        weekNum={resolvedCurrentWeek - 1}
+        weekNum={viewedPeriod ? (periods[periods.findIndex(p => p.lastWeek === viewedPeriod.lastWeek) - 1]?.n ?? resolvedCurrentWeek - 1) : resolvedCurrentWeek - 1}
         isByeWeek={isCompletedWeekBye}
       />
     </div>

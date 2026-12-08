@@ -1,7 +1,7 @@
 # Design tokens
 
 Source of truth today: the `:root` variables and component classes in `src/index.css`.
-Tailwind comes from the CDN in `index.html`: no `tailwind.config`, no `@apply`, no build step.
+Tailwind 3.4 is built with the app (`tailwind.config.js`, default theme, no `@apply` so far; 2026-12-05).
 So a token is either a CSS variable used through a class in `index.css`, or one fixed Tailwind class named below.
 
 ## Colour

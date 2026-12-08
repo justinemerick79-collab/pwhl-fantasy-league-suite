@@ -9,7 +9,7 @@ import { useData } from '../contexts/DataContext';
 import { useToast } from '../contexts/FeedbackContext';
 import { userErrorMessage } from '../services/userErrors';
 import PlayerCardModal from './PlayerCardModal';
-import { fetchAggregatedStats } from '../services/statsEngine';
+import { fetchSeasonStats } from '../services/statsEngine';
 import { submitAddDrop, submitWaiverClaim } from '../services/leagueService.js';
 import { normalizePosition } from '../services/pwhlService.js';
 import PwhlTeamLabel from './PwhlTeamLabel';
@@ -192,7 +192,7 @@ export default function Players({ activeLeagueId, onProposeTrade }) {
       let fetchStats = Promise.resolve({ skaters: {}, goalies: {} });
       if (!isFallbackUniverse) {
         const simDate = getSimulatedDate();
-        fetchStats = fetchAggregatedStats(resolvedSeasonId, simDate);
+        fetchStats = fetchSeasonStats(resolvedSeasonId, simDate); // server totals doc (plan B1), else box scores
       }
 
       // 3. Prepare previous season stats query

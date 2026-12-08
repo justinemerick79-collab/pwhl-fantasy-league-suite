@@ -1,5 +1,6 @@
 import { db } from '../firebase.js';
 import { rankLineFromProjection, rankLineFromSeasonStats } from './scoring';
+import { loadSeasonBoxScores } from './seasonBoxScores';
 import { doc, writeBatch, collection, getDocs, query, where, getDoc } from 'firebase/firestore';
 
 export const normalizePosition = (posStr) => {
@@ -161,13 +162,13 @@ async function checkIsSimulation() {
 
 export async function fetchPlayerGameHistory(playerId, pos, teamCode, seasonId, simulatedDate, scoringSettings) {
   try {
-    const gamesQuery = query(collection(db, 'pwhl_games'), where('season_id', 'in', [String(seasonId), Number(seasonId)]));
-    const gamesSnap = await getDocs(gamesQuery);
-    const gamesList = gamesSnap.docs.map(d => ({ id: d.id, ...d.data() }));
-
-    const summariesQuery = query(collection(db, 'pwhl_game_summaries'), where('season_id', 'in', [String(seasonId), Number(seasonId)]));
-    const summariesSnap = await getDocs(summariesQuery);
-    const gameSummariesList = summariesSnap.docs.map(d => ({ id: d.id, ...d.data() }));
+    // The same shared download as the season totals (services/seasonBoxScores.js): the player card used to read
+    // every game and box score of the season twice per tap.
+    const [{ games: gamesList, summaries: gameSummariesList }, isSimulation] = await Promise.all([
+      loadSeasonBoxScores(seasonId),
+      checkIsSimulation(),
+    ]);
+    const gameById = new Map(gamesList.map(g => [String(g.game_id), g]));
 
     const cutoff = simulatedDate ? new Date(simulatedDate) : new Date();
     if (simulatedDate) {
@@ -183,10 +184,8 @@ export async function fetchPlayerGameHistory(playerId, pos, teamCode, seasonId, 
 
     const playerGames = [];
 
-    const isSimulation = await checkIsSimulation();
-
     gameSummariesList.forEach(summary => {
-      const gameDoc = gamesList.find(g => String(g.game_id) === String(summary.id));
+      const gameDoc = gameById.get(String(summary.id));
       if (!gameDoc) return;
 
       let isFinal = gameDoc.status === '4' || gameDoc.status === '3';
@@ -392,6 +391,16 @@ export function generateWeeksList(seasonStart, seasonEnd, games) {
     return isDate(raw) ? raw.slice(0, 10) : null;
   };
 
+  // Earliest puck drop (GameDateISO8601) as ISO, or null — the same as functions/seasonWeeks.js.
+  const firstStartIso = (list) => {
+    let best = null;
+    for (const g of list) {
+      const ms = g.GameDateISO8601 ? Date.parse(g.GameDateISO8601) : NaN;
+      if (Number.isFinite(ms) && (best === null || ms < best)) best = ms;
+    }
+    return best === null ? null : new Date(best).toISOString();
+  };
+
   const weeks = [];
   for (let monday = mondayOfStr(seasonStart.slice(0, 10)), n = 1; monday <= endDay; monday = addDaysStr(monday, 7), n++) {
     const sunday = addDaysStr(monday, 6);
@@ -405,7 +414,9 @@ export function generateWeeksList(seasonStart, seasonEnd, games) {
       end: new Date(pacificMidnightMs(addDaysStr(monday, 7)) - 1).toISOString(),
       gameCount: gamesInWeek.length,
       isOffWeek: gamesInWeek.length === 0,
-      games: gamesInWeek.map(g => (g.game_id || g.id).toString())
+      games: gamesInWeek.map(g => (g.game_id || g.id).toString()),
+      gameDays: [...new Set(gamesInWeek.map(gameDay))].sort(),
+      firstGameAt: firstStartIso(gamesInWeek)
     });
   }
   return weeks;
