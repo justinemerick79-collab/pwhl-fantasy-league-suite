@@ -3,6 +3,11 @@ import { createRoot } from 'react-dom/client'
 import './index.css'
 import './tailwind.css' // after index.css, as the old CDN styles were (CLAUDE.md, "Tailwind build")
 import { keepCacheOnDisk } from './cachePolicy'
+import { installErrorReporting, reportError } from './services/errorReporting'
+import { ErrorBoundary } from './components/ErrorBoundary'
+
+// First, before any other app code runs: report uncaught errors (issue #19).
+installErrorReporting();
 
 const dbNames = [
   "firestore/[DEFAULT]/pwhl-fantasy-mobile-26/main",
@@ -81,19 +86,23 @@ async function init() {
 
     createRoot(document.getElementById('root')).render(
       <StrictMode>
-        <AuthProvider>
-          <TimeTravelProvider>
-            <DataProvider>
-              <FeedbackProvider>
-                <App />
-              </FeedbackProvider>
-            </DataProvider>
-          </TimeTravelProvider>
-        </AuthProvider>
+        {/* Last line of defence: a provider's render error. Screens have their own boundaries (App.jsx). */}
+        <ErrorBoundary source="root" fullScreen>
+          <AuthProvider>
+            <TimeTravelProvider>
+              <DataProvider>
+                <FeedbackProvider>
+                  <App />
+                </FeedbackProvider>
+              </DataProvider>
+            </TimeTravelProvider>
+          </AuthProvider>
+        </ErrorBoundary>
       </StrictMode>,
     );
   } catch (err) {
     console.error("❌ App Initialization Failed:", err);
+    reportError(err, { source: 'init' });
     if (typeof document !== 'undefined') {
       const rootEl = document.getElementById('root');
       if (rootEl) {

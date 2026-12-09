@@ -103,6 +103,13 @@ const seasonBundle = require("./seasonBundle");
 exports.seasonBundle = onRequest({ region: "us-central1", memory: "512MiB", timeoutSeconds: 60 }, (req, res) =>
   seasonBundle.handleSeasonBundle(db, req, res));
 
+// Browser error reports (issue #19, functions/clientErrors.js): /api/client-error via the Hosting rewrite.
+// Open to signed-out visitors; small, capped, and written only to Cloud Logging / Error Reporting.
+const clientErrors = require("./clientErrors");
+const functionsLogger = require("firebase-functions/logger");
+exports.reportClientError = onRequest({ region: "us-central1", memory: "256MiB", maxInstances: 3, timeoutSeconds: 10 },
+  (req, res) => { clientErrors.handleClientError(req, res, { logger: functionsLogger }); });
+
 const draftRoom = require("./draftRoom");
 exports.startDueDraft = onCall({ region: "us-central1" }, async (request) => {
   requireSignedIn(request);
