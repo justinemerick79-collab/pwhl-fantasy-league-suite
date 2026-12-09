@@ -629,6 +629,10 @@ per-league paths must keep working.
 The clock listeners (`app_settings/active_season`, `simulation_state`, the active league's simulation fields) and `DataContext`'s season list
 restart when the signed-in user changes. The rules refuse them while signed out, and a failed listener never retries, so before 2026-12-02 a login
 kept the real date until a reload (no simulation bar; Matchup showed the wrong week).
+The browser never writes `app_settings/active_season` (only the Admin console does). Until 2026-12-08 the listener wrote a
+default (season `'5'`) whenever the doc was missing: for a manager the rules refused it, the listener saw "missing" again
+and retried without end (~490 refused writes in the emulator); for an admin a cache-only "missing" answer could have reset
+the real season. A missing doc now only logs an error, and only when the server says so.
 
 **Waivers and accepted trades are processed on the server**, never in the browser (`functions/transactions.js`).
 `processTransactionsScheduled` runs every 15 minutes for all `active`/`active_full` leagues, using each league's
