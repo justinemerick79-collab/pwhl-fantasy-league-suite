@@ -1,6 +1,6 @@
 import { createContext, useContext, useState, useEffect, useCallback, useMemo } from 'react';
 import { db } from '../firebase';
-import { doc, onSnapshot, setDoc } from 'firebase/firestore';
+import { doc, onSnapshot } from 'firebase/firestore';
 import { useAuth } from './AuthContext';
 
 const EMPTY_LEAGUE_SIM = { isSimulation: false, simulatedDate: null, leagueId: null };
@@ -47,10 +47,14 @@ export function TimeTravelProvider({ children }) {
         setActiveSeasonId(data.active_season_id ? String(data.active_season_id) : '5');
         setActiveSeasonName(data.active_season_name || '2024-25 Regular Season');
         setActiveSeasonLoadedFor(uid);
-      } else {
-        setDoc(docRef, { active_season_id: '5', active_season_name: '2024-25 Regular Season' }, { merge: true }).catch(console.error);
+      } else if (!snap.metadata.fromCache) {
+        // Missing on the server: keep the placeholder and stop waiting. Never write a default here. Until 2026-12-08
+        // this wrote season '5': refused for managers (rules: admin only), and for an admin a cache-only "missing"
+        // answer (offline, weak connection) could have reset the real active season. Admin console → Active season sets it.
+        console.error('app_settings/active_season is missing. Set it in Admin console → Active season.');
         setActiveSeasonLoadedFor(uid);
       }
+      // A cache-only "missing" answer is not "nothing there": wait for the server.
     }, (error) => {
       console.error("TimeTravelContext active_season onSnapshot error:", error);
     });
