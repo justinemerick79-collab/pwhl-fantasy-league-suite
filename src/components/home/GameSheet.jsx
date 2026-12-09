@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { CalendarPlus, ExternalLink, MapPin, Ticket, Tv } from 'lucide-react';
 import { Sheet } from '../ui/Sheet';
-import { boxSummary, dayLabel, timeLabel } from '../../services/pwhlSchedule';
+import { boxSummary, dayLabel, goalTimeline, timeLabel } from '../../services/pwhlSchedule';
 import { useBoxScore } from './useSchedule';
 import { StatusPill } from '../ui/StatusPill';
 
@@ -48,6 +48,7 @@ function LiveDetails({ game }) {
   const box = useBoxScore(game.id);
   if (!box) return null;
   const s = boxSummary(box);
+  const timeline = goalTimeline(box); // null for box scores saved before the goal list (old scorer list instead)
   const code = (side) => (side === 'home' ? game.home.code : game.away.code);
   return (
     <div className="flex flex-col gap-4">
@@ -58,7 +59,9 @@ function LiveDetails({ game }) {
           <span className="font-sports text-lg font-bold tabular-nums">{s.shots.home}</span>
         </div>
       )}
-      {s.points.length > 0 && (
+      {timeline ? (
+        timeline.length > 0 && <GoalTimeline groups={timeline} game={game} />
+      ) : s.points.length > 0 && (
         <DetailList title="Scoring">
           {s.points.map(p => (
             <li key={`${p.team}-${p.name}`} className="flex items-center gap-2 text-sm">
@@ -80,6 +83,48 @@ function LiveDetails({ game }) {
           ))}
         </DetailList>
       )}
+    </div>
+  );
+}
+
+// One row per goal, as sports apps show it: time, team, scorer, the score after the goal; the assists below.
+function GoalTimeline({ groups, game }) {
+  return (
+    <div className="flex flex-col gap-3">
+      <h3 className="text-xs font-semibold text-[var(--text-secondary)]">Scoring</h3>
+      {groups.map(group => (
+        <section key={group.period} className="flex flex-col gap-2" aria-label={group.title}>
+          <h4 className="text-xs font-semibold text-[var(--text-secondary)]">{group.title}</h4>
+          <ol className="flex flex-col divide-y divide-[var(--border-primary)]">
+            {group.goals.map(goal => {
+              const team = goal.team === 'home' ? game.home : game.away;
+              return (
+                <li key={goal.key} className="flex items-start gap-3 py-2">
+                  <span className="w-10 shrink-0 pt-0.5 text-xs tabular-nums text-[var(--text-secondary)]">{goal.time}</span>
+                  <TeamLogo team={team} />
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <span className="truncate text-sm font-semibold text-[var(--text-primary)]">{goal.scorer}</span>
+                      <span className="sr-only">({team.code})</span>
+                      {goal.tags.map(t => (
+                        <span key={t} className="shrink-0 rounded px-1 text-[12px] leading-5 font-semibold bg-[var(--bg-surface-alt)] text-[var(--text-secondary)]">{t}</span>
+                      ))}
+                    </div>
+                    <p className="text-xs text-[var(--text-secondary)] truncate">
+                      {goal.assists.length ? goal.assists.join(', ') : 'Unassisted'}
+                    </p>
+                  </div>
+                  <span className="shrink-0 pt-0.5 font-sports text-sm tabular-nums" aria-label={`${game.away.code} ${goal.away}, ${game.home.code} ${goal.home}`}>
+                    <span className={goal.team === 'visitor' ? 'font-bold text-[var(--text-primary)]' : 'text-[var(--text-secondary)]'}>{goal.away}</span>
+                    <span className="text-[var(--text-secondary)]">–</span>
+                    <span className={goal.team === 'home' ? 'font-bold text-[var(--text-primary)]' : 'text-[var(--text-secondary)]'}>{goal.home}</span>
+                  </span>
+                </li>
+              );
+            })}
+          </ol>
+        </section>
+      ))}
     </div>
   );
 }
