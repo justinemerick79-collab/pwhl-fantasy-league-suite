@@ -122,6 +122,10 @@ async function seed() {
   }
   // A game with no box score yet (counted nowhere).
   batch.set(adb.doc(`pwhl_games/${S}_996009`), { game_id: "996009", season_id: S, status: "1", date_played: "2026-12-20", home_team_code: HOME, visiting_team_code: AWAY });
+  // An unplayed game with an empty box score (the feed's shape before puck drop; production holds one for every
+  // scheduled game): adds nothing and is not counted.
+  batch.set(adb.doc(`pwhl_games/${S}_996010`), { game_id: "996010", season_id: S, status: "1", date_played: "2026-12-21", home_team_code: HOME, visiting_team_code: AWAY });
+  batch.set(adb.doc(`pwhl_game_summaries/996010`), { season_id: S, game_id: "996010", home_team_lineup: { players: [] }, visitor_team_lineup: { players: [] }, goalies: { home: [], visitor: [] }, goals: [], meta: { final: "0" } });
   batch.set(adb.doc(`pwhl_seasons/${S}`), { season_id: S, season_name: "Test season stats" });
   batch.set(adb.doc(`pwhl_seasons/${UNBUILT}`), { season_id: UNBUILT, season_name: "Test unbuilt" });
   await batch.commit();
@@ -143,7 +147,7 @@ try {
 
   // ── 1. Season totals doc = browser aggregation ──
   const r = await rebuildSeasonStats(adb, S, { log: () => {} });
-  check(r.games === 3 && r.players > 30, `build: 3 games, ${r.players} players`);
+  check(r.games === 3 && r.players > 30, `build: 3 games (an empty box score not counted), ${r.players} players`);
   const doc = (await adb.doc(`pwhl_season_stats/${S}`).get()).data();
   const old = await fetchAggregatedStats(S, FAR);
   check(Object.keys(old.skaters).length > 30 && same(doc.skaters, old.skaters), `skater totals match the browser (${Object.keys(doc.skaters).length} players)`);
