@@ -14,7 +14,7 @@
  */
 const { Timestamp } = require("firebase-admin/firestore");
 const { fetchGameSummary } = require("./hockeytech");
-const { normalizeBoxScore, pointsForGame, boxHash, diffBoxScores, DEFAULT_SCORING, STAT_KEYS_SKATER, STAT_KEYS_GOALIE, round2 } = require("./boxScore");
+const { normalizeBoxScore, scoringPlays, pointsForGame, boxHash, diffBoxScores, DEFAULT_SCORING, STAT_KEYS_SKATER, STAT_KEYS_GOALIE, round2 } = require("./boxScore");
 const { pacificDateStr, addDays } = require("./dates");
 
 const MIN = 60 * 1000;
@@ -82,6 +82,8 @@ async function refreshGame(db, gameId, nowMs, deps = defaultDeps, opts = {}) {
     unchangedSince: Timestamp.fromMillis(unchangedSinceMs),
   };
   if (changed) Object.assign(update, { skaters: box.skaters, goalies: box.goalies, changedAt: now });
+  // The goals in order, for the game tray (not part of the hash: a time or order fix is not a stat correction).
+  update.goals = scoringPlays(summary);
   if (isFinal && !prev?.finalAt) update.finalAt = now;
   if (opts.postCheck) update.postChecks = (prev?.postChecks || 0) + 1;
   if (official && prev?.status !== "official") update.officialAt = now;

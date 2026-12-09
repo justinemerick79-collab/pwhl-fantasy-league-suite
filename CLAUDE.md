@@ -1136,7 +1136,10 @@ games kept until the day ends, ordered by start time (`GameDateISO8601`, shown i
 TBD dates left out. Status follows Matchup: `'2'` live, `'3'` final (unofficial), `'4'` final; today's score, period and
 clock come from `live_state/current` (only when its `date` is the game's day). A card opens the tray (`home/GameSheet.jsx`):
 teams, time or score, venue, broadcasters, tickets and calendar links (https only, new tab), and for a started game
-shots, scorers and goalies from `game_box_scores/{id}` (`boxSummary`). It uses the real clock, never the simulated date.
+shots, goals and goalies from `game_box_scores/{id}` (`boxSummary`). **Goals** (2026-12-08, ESPN style): one row per goal,
+grouped by period — time, team, scorer, PPG/SHG/ENG/PS, the score after it (away–home), assists below
+(`pwhlSchedule.js#goalTimeline`). The live poller stores `goals` (`boxScore.js#scoringPlays`; not in the stat hash) on every
+poll; a box score saved before that has none and shows the old scorer list. It uses the real clock, never the simulated date.
 
 **Public reads** (`firestore.rules`, `test-public-home.js`): signed out, a visitor may `get` single docs from
 `pwhl_games`, `pwhl_teams`, `live_state`, `game_box_scores`, `news_items`, and `list` only `pwhl_games` and

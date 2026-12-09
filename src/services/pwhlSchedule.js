@@ -98,6 +98,45 @@ export function scheduleGames(rows, { todayPST, live, teamsById, limit = SHOW_GA
     .slice(0, limit);
 }
 
+/** Heading for a goal's period in the tray: "1st Period" … "3rd Period", "Overtime", then "2OT", "3OT" (playoffs). */
+export function goalPeriodTitle(period) {
+  const p = num(period) || 1;
+  if (p <= 3) return `${['1st', '2nd', '3rd'][p - 1]} Period`;
+  return p === 4 ? 'Overtime' : `${p - 3}OT`;
+}
+
+/**
+ * The tray's goal rows from game_box_scores/{id}.goals (functions/boxScore.js#scoringPlays), grouped by period, each
+ * with the score after it: [{ period, title, goals: [{ key, time, team, scorer, assists, tags, away, home }] }].
+ * null when the box score has no goal list (saved before 2026-12-08): the tray then shows the old scorer list.
+ */
+export function goalTimeline(box) {
+  if (!Array.isArray(box?.goals)) return null;
+  const score = { home: 0, visitor: 0 };
+  const groups = [];
+  box.goals
+    .filter(g => g && (g.team === 'home' || g.team === 'visitor') && g.scorer)
+    .map((g, i) => ({ g, i }))
+    .sort((a, b) => num(a.g.period) - num(b.g.period) || num(a.g.sec) - num(b.g.sec) || a.i - b.i)
+    .forEach(({ g, i }) => {
+      score[g.team] += 1;
+      const period = num(g.period) || 1;
+      let group = groups[groups.length - 1];
+      if (!group || group.period !== period) groups.push(group = { period, title: goalPeriodTitle(period), goals: [] });
+      group.goals.push({
+        key: `${period}-${str(g.time)}-${str(g.scorer.id) || i}`,
+        time: str(g.time),
+        team: g.team,
+        scorer: str(g.scorer.name),
+        assists: (Array.isArray(g.assists) ? g.assists : []).map(a => str(a?.name)).filter(Boolean).slice(0, 2),
+        tags: [g.pp && 'PPG', g.sh && 'SHG', g.en && 'ENG', g.ps && 'PS'].filter(Boolean),
+        away: score.visitor,
+        home: score.home,
+      });
+    });
+  return groups;
+}
+
 /** Tray summary from game_box_scores/{id}: shots per side, who scored or assisted, and the goalies. */
 export function boxSummary(box) {
   const skaters = Object.values(box?.skaters || {});

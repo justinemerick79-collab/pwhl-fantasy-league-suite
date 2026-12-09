@@ -177,7 +177,35 @@ function diffBoxScores(before, after) {
   return out;
 }
 
+/**
+ * The game's goals in order, for the game tray (src/components/home/GameSheet.jsx): one row per goal.
+ * → [{ period: 1, time: "0:39", sec: 39, team: "home"|"visitor", scorer: {id, name}, assists: [{id, name}],
+ *      pp, sh, en, ps }]. Shootout goals are not in the feed's goals list and are not included.
+ */
+function scoringPlays(summary) {
+  const flag = (v) => v === "1" || v === 1;
+  const who = (p) => (p?.player_id ? { id: String(p.player_id), name: nameOf(p) } : null);
+  const plays = [];
+  for (const g of Array.isArray(summary?.goals) ? summary.goals : []) {
+    const scorer = who(g.goal_scorer);
+    if (!scorer) continue;
+    const time = String(g.time || "");
+    const [m, sec] = time.split(":").map(Number);
+    plays.push({
+      period: int(g.period_id || g.period?.id) || 1,
+      time,
+      sec: Number.isFinite(Number(g.s)) && g.s !== "" ? Number(g.s) : (Number.isFinite(m) && Number.isFinite(sec) ? m * 60 + sec : 0),
+      team: flag(g.home) ? "home" : "visitor",
+      scorer,
+      assists: [who(g.assist1_player), who(g.assist2_player)].filter(Boolean),
+      pp: flag(g.power_play), sh: flag(g.short_handed), en: flag(g.empty_net), ps: flag(g.penalty_shot),
+    });
+  }
+  return plays.sort((a, b) => a.period - b.period || a.sec - b.sec);
+}
+
 module.exports = {
+  scoringPlays,
   normalizeBoxScore, scoreSkater, scoreGoalie, pointsForGame, boxHash, diffBoxScores,
   normalizePosition, DEFAULT_SCORING, STAT_KEYS_SKATER, STAT_KEYS_GOALIE, round2,
 };

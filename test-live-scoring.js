@@ -108,6 +108,7 @@ async function partLiveDay() {
   await live.runLivePoll(db, t, deps);
   let b = await box(gid);
   check(b?.status === "live" && b.skaters[firstSkater(FINAL).player_id].sog === 1, `live box score stored (status ${b?.status})`);
+  check(Array.isArray(b?.goals) && b.goals.length === 0, "no goals yet → an empty goal list for the tray");
   const lsGame = (await db.collection("live_state").doc("current").get()).data().games.find(x => x.gameId === gid);
   check(lsGame.status === "2" && lsGame.homeGoals != null && lsGame.period != null, `live_state carries status, score and period for the app (status ${lsGame.status}, ${lsGame.homeGoals}-${lsGame.visitorGoals}, P${lsGame.period})`);
   let d = await day(date);
@@ -126,6 +127,10 @@ async function partLiveDay() {
   await live.runLivePoll(db, t, deps);
   b = await box(gid);
   check(b.status === "final" && b.finalAt, `status 4 → final (status ${b.status})`);
+  const feedGoals = (FINAL.goals || []).length;
+  check(b.goals?.length === feedGoals && feedGoals > 0, `goal list stored for the tray (${b.goals?.length} of ${feedGoals})`);
+  check(b.goals.every((g, i) => i === 0 || g.period > b.goals[i - 1].period || (g.period === b.goals[i - 1].period && g.sec >= b.goals[i - 1].sec)), "goals in game order");
+  check(b.goals[0].scorer?.name && Array.isArray(b.goals[0].assists) && (b.goals[0].team === "home" || b.goals[0].team === "visitor"), `goal row shape (${b.goals[0].scorer?.name}, ${b.goals[0].assists.length} assists, ${b.goals[0].team})`);
   const corrections0 = (await db.collection("stat_corrections").where("gameId", "==", gid).get()).size;
   check(corrections0 === 0, "live → final changes are not corrections");
 

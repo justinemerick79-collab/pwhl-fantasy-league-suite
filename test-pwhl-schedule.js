@@ -7,7 +7,7 @@
  * live score / period / clock from live_state only on its own day, Matchup's status rule (2 live, 3 unofficial,
  * 4 final), OT/SO labels, https-only links and logos, broadcasters de-duplicated, and the tray's box summary.
  */
-import { scheduleGames, gameView, boxSummary, periodLabel, dayLabel } from "./src/services/pwhlSchedule.js";
+import { scheduleGames, gameView, boxSummary, goalTimeline, goalPeriodTitle, periodLabel, dayLabel } from "./src/services/pwhlSchedule.js";
 
 let failures = 0;
 const check = (ok, label) => { console.log(`${ok ? "✅" : "❌"} ${label}`); if (!ok) failures++; };
@@ -75,6 +75,23 @@ check(s.shots.home === 9 && s.shots.visitor === 5, `shots per side (${s.shots.ho
 check(s.points.map(p => p.name).join(",") === "A Skater,D Skater,B Skater", "scorers by points, then goals");
 check(s.goalies.length === 2 && !s.goalies.some(g => g.name === "Backup"), "a goalie who did not play is left out");
 check(boxSummary(null).points.length === 0 && !boxSummary(null).hasShots, "no box score: empty summary");
+
+// Goal rows (game tray): order, running score, period groups, assists, tags; old box scores → null.
+const P = (id, name) => ({ id, name });
+const tl = goalTimeline({ goals: [
+  { period: 2, time: "7:13", sec: 433, team: "visitor", scorer: P("4", "D Skater"), assists: [], pp: false },
+  { period: 1, time: "0:39", sec: 39, team: "visitor", scorer: P("1", "A Skater"), assists: [P("2", "B Skater"), P("3", "C Skater")] },
+  { period: 1, time: "11:15", sec: 675, team: "home", scorer: P("5", "E Skater"), assists: [P("6", "F Skater")], pp: true },
+  { period: 4, time: "2:01", sec: 121, team: "home", scorer: P("5", "E Skater"), assists: [], en: false, sh: true },
+] });
+check(tl.map(g => g.title).join(",") === "1st Period,2nd Period,Overtime", `grouped by period (${tl.map(g => g.title)})`);
+const flat = tl.flatMap(g => g.goals);
+check(flat.map(g => `${g.away}-${g.home}`).join(",") === "1-0,1-1,2-1,2-2", `score after each goal, away–home (${flat.map(g => `${g.away}-${g.home}`)})`);
+check(flat[0].assists.join(",") === "B Skater,C Skater" && flat[1].assists.join(",") === "F Skater" && flat[2].assists.length === 0, "assists: two, one, none");
+check(flat[1].tags.join() === "PPG" && flat[3].tags.join() === "SHG" && flat[0].tags.length === 0, "power-play and short-handed tags");
+check(goalTimeline({ skaters: {} }) === null && goalTimeline(null) === null, "box score without a goal list → null (old scorer list)");
+check(goalTimeline({ goals: [] }).length === 0, "no goals yet → no rows");
+check(goalPeriodTitle(5) === "2OT" && goalPeriodTitle(3) === "3rd Period", "playoff double overtime title");
 
 console.log(failures ? `\n${failures} failed` : "\nAll passed");
 process.exit(failures ? 1 : 0);
