@@ -24,6 +24,8 @@ import { timeTrace } from './services/perf';
 import { readHomeLeagues, saveHomeLeagues } from './services/homeSnapshot';
 import { httpsCallable } from 'firebase/functions';
 import { getLeagueStage, isPreDraftStage } from './services/leagueStage';
+import { setErrorContext } from './services/errorReporting';
+import { ErrorBoundary } from './components/ErrorBoundary';
 
 // Every tab a URL path may name ('settings', 'teams', 'league_menu': old names that now open League info).
 // 'home' is the base URL '/' (CEO, 2026-12-02): login lands there; other paths still open their page.
@@ -573,6 +575,15 @@ function App() {
   const simDateStr = getCurrentSimDateStr();
   const simBusy = isDayAdvancing || isSkippingWeek || isTeardownLoading;
 
+  // Where the manager is, for error reports (issue #19). Also the key that resets a screen's error boundary.
+  const errorScreen = currentUser && isAdminView && !activeSitePage ? 'admin'
+    : activeSitePage ? activeSitePage.kind
+      : currentUser && showGetStarted ? 'get_started'
+        : onHome ? 'home' : displayTab;
+  useEffect(() => {
+    setErrorContext({ uid: currentUid || null, screen: errorScreen, leagueId: activeLeagueId || null });
+  }, [currentUid, errorScreen, activeLeagueId]);
+
   const selectTab = (key) => {
     setSitePage(null);
     setShowGetStarted(false);
@@ -619,11 +630,14 @@ function App() {
         onGoToDraft={() => selectTab('draft_room')}
       />
 
-      {currentUser && isAdminView && !activeSitePage && <Suspense fallback={<ScreenFallback />}><AdminPanel /></Suspense>}
+      {currentUser && isAdminView && !activeSitePage && (
+        <ErrorBoundary resetKey={errorScreen}><Suspense fallback={<ScreenFallback />}><AdminPanel /></Suspense></ErrorBoundary>
+      )}
 
       {/* Help centre (public) and Suggestions (signed in). The logo goes Home; breadcrumbs go to the help home. */}
       {activeSitePage && (
         <main className="max-w-3xl mx-auto px-4 pt-4 md:pt-6 pb-[calc(40px+env(safe-area-inset-bottom))] md:pb-10">
+          <ErrorBoundary resetKey={errorScreen}>
           <Suspense fallback={<ScreenFallback />}>
           {activeSitePage.kind === 'help' ? (
             <HelpCenter
@@ -638,19 +652,23 @@ function App() {
             <Suggestions uid={currentUser.uid} />
           )}
           </Suspense>
+          </ErrorBoundary>
         </main>
       )}
 
       {/* "Join or start a league" chosen on Home or in the switcher */}
       {currentUser && !isAdminView && showGetStarted && (
         <div className="py-6 md:py-12 min-h-[calc(100dvh-56px)]">
-          <GetStarted onLeagueReady={handleLeagueReady} onBack={handleNavHome} />
+          <ErrorBoundary resetKey={errorScreen}>
+            <GetStarted onLeagueReady={handleLeagueReady} onBack={handleNavHome} />
+          </ErrorBoundary>
         </div>
       )}
 
       {/* Home, at '/'. No tab bar here; the bottom padding clears the iPhone home indicator. */}
       {onHome && (
         <main className="max-w-2xl mx-auto px-4 pt-4 md:pt-6 pb-[calc(40px+env(safe-area-inset-bottom))] md:pb-10">
+          <ErrorBoundary resetKey={errorScreen}>
           <Home
             leagues={homeLeagues}
             loading={Boolean(currentUser) && (loadingLeagues || leaguesLoadedFor !== currentUser.uid)}
@@ -666,6 +684,7 @@ function App() {
             onSuggestions={() => openSitePage({ kind: 'suggestions' })}
             onContact={openContact}
           />
+          </ErrorBoundary>
         </main>
       )}
 
@@ -683,6 +702,7 @@ function App() {
             />
           )}
 
+          <ErrorBoundary resetKey={`${errorScreen}:${activeLeagueId || ''}`}>
           <Suspense fallback={<ScreenFallback />}>
           {displayTab === 'matchup' && <Matchup activeLeagueId={activeLeagueId} setCurrentTab={setCurrentTab} />}
           {displayTab === 'roster' && <Roster activeLeagueId={activeLeagueId} />}
@@ -699,6 +719,7 @@ function App() {
           )}
           {displayTab === 'draft_room' && <DraftRoom activeLeagueId={activeLeagueId} setCurrentTab={setCurrentTab} />}
           </Suspense>
+          </ErrorBoundary>
         </main>
       )}
 

@@ -21,6 +21,13 @@
         }
       },
       {
+        "source": "/api/client-error",
+        "function": {
+          "functionId": "reportClientError",
+          "region": "us-central1"
+        }
+      },
+      {
         "source": "**",
         "destination": "/index.html"
       }

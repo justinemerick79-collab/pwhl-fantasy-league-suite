@@ -122,8 +122,9 @@ Current state when run against the emulator with the repo's own rules:
 | `test-matchup-periods.js` | **passes** — pure logic, no emulator: `npx tsx test-matchup-periods.js` (week builder on 3 real seasons, schedule plan, screen helpers) |
 | `test-schedule-periods.js` | **passes** — a two-week Week 1 through the real settlement job, live score, rebuild and freeze; `--only functions,firestore,auth` |
 | `test-pwhl-team-logos.js` | **passes** — small PWHL logo copies (stubbed fetch, no network); `--only firestore,auth,storage` |
+| `test-client-errors.js` | **passes** — app error reports: pure, `npx tsx test-client-errors.js`; under `emulators:exec --only functions` it also posts one real report |
 
-All thirty-six pass. Tests that run the real sync must wait for the background `onGameSummaryWritten` writes to
+All thirty-seven pass. Tests that run the real sync must wait for the background `onGameSummaryWritten` writes to
 stop before cleanup (see `test-season-weeks.js`), or leftover players leak into later tests (`test-bot-draft.js`). `test-admin-callables.js` also needs the Functions emulator on port 5001, so start all three
 emulators — or run any of these via `firebase emulators:exec --only functions,firestore,auth "npx tsx <script>"`,
 which starts the emulators, sets both env vars, runs the script and shuts down.
@@ -1164,6 +1165,36 @@ a team name — add a new team there). The PWHL site has no RSS; Google News is 
 - Pruned to 30 days and the newest 60. `news_items` is public (single items, lists of 50 at most), written only by the server.
 - `home/NewsSection.jsx` lists the newest 15 under the league cards; each row opens the article in a new tab
   (`noopener noreferrer`). With no news, the section is hidden. Times use the real clock (news is real-world).
+
+### Error reporting (issue #19)
+
+CEO, 2026-12-08. App and server errors both go to **Google Cloud Error Reporting** (Cloud console → Error Reporting,
+project `pwhl-fantasy-mobile-26`), which groups them, counts affected users and sends the project's error emails.
+
+- **App:** `src/services/errorReporting.js`. `main.jsx` installs it before any other app code: uncaught errors
+  (`window.onerror`) and unhandled promise rejections. `components/ErrorBoundary.jsx` catches a render error, reports it
+  with the component stack and shows "Something went wrong" + Retry (a reload; after a deploy, a stale screen chunk is the
+  usual cause). One boundary wraps the providers (`main.jsx`); each screen area in `App.jsx` has its own, reset by
+  `errorScreen` (and the league id), so the header still works and another screen recovers. `App.jsx` sets the context
+  (`setErrorContext`: uid, screen, league id). The start-up failure card reports too.
+- **What a report holds:** error name, message, stack, component stack, source, screen, league id, uid, page path (no
+  query), user agent, app version (`VITE_APP_VERSION`, the git commit, `-dirty` for a build with uncommitted changes;
+  `vite.config.js`). **Ids only**; the server replaces emails in error text with `[email]` and strips query strings from
+  stack URLs. The uid is what the browser says, not checked.
+- **Limits:** the browser sends at most 10 reports a page load, the same error once, and ignores extension errors,
+  ResizeObserver notices and cross-origin "Script error.". The reporter imports no Firebase code, so it works when the
+  app's own code failed to load. On localhost nothing is sent; `?emulator` mode sends to the Functions emulator;
+  `?errorDebug` logs `[error-report]` to the console instead.
+- **Server:** `reportClientError` (`functions/clientErrors.js`, HTTP, Hosting rewrite `/api/client-error` before the `**`
+  rewrite). Open to signed-out visitors; body ≤ 16 KB, fields cut to fixed sizes, 20 reports a minute per address per
+  instance, `maxInstances: 3`, always answers 204. It writes one Cloud Logging entry with the `ReportedErrorEvent` type
+  and `serviceContext.service = 'web-app'` through `logger.write` — **not** `logger.error`, which appends the server's
+  own stack to the message and spoils the grouping. Nothing is stored in Firestore.
+- **Functions' own errors** (thrown, or logged with a stack) reach Error Reporting without any code.
+- **Stacks are minified** in production (`index-XXXX.js:1:2345`): the screen, the component stack and the message are
+  the clues. No source maps are published.
+- **Alerts to the CEO** are a console setting, not code: Error Reporting → Configure notifications → an email channel.
+- Deploy order: functions, then hosting (the rewrite needs the function).
 
 ### Product analytics
 
