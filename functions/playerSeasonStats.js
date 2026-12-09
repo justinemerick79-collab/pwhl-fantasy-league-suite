@@ -167,7 +167,7 @@ function finishAverages(t) {
 
 /**
  * Pure: games + box scores → { players: Map<id, GameEntry[]>, skaters, goalies, gameCount }.
- * A box score counts when its game is in `games` with a date. (Box scores are saved only for finished games.)
+ * A box score counts when its game is in `games` with a date and the box score lists players (an unplayed game's has none).
  * GameEntry: { gameId, date, dateWithDay, home, own, opp, ownGoals, oppGoals, otOrSo, skater?, goalie? }
  */
 function buildFromSummaries(games, summaries) {
@@ -204,8 +204,11 @@ function buildFromSummaries(games, summaries) {
   for (const summary of summaries) {
     const game = gameById.get(String(summary.id ?? summary.game_id));
     if (!game || !(game.date_played || game.date)) continue;
-    gameCount++;
     const { skaters: sk, goalies: gk } = gameLines(summary);
+    // An unplayed game's box score has no players (production holds one for every scheduled game, left by the old
+    // browser sync): it adds nothing, and must not count as a game.
+    if (sk.size === 0 && gk.size === 0) continue;
+    gameCount++;
     for (const [id, { side, line }] of sk) {
       entryFor(id, game, side).skater = line;
       addSkaterLine((skaters[id] ||= emptySkater()), line);

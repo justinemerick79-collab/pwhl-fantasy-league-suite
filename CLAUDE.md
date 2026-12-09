@@ -449,6 +449,9 @@ and Players no longer download the whole season (A1's `loadSeasonBoxScores`, ≈
   `seasonStatsScheduled` (every 10 min) rebuilds a marked season once and stamps `statsBuiltAt`. A summary is written
   only when a game becomes official, so the records lag official stats by at most 10 min. Admin callable
   `rebuildSeasonStats` builds one season now. A player with no game left loses her record.
+- **Unplayed games:** production holds a box score for every scheduled game (the old browser sync downloaded them all);
+  an unplayed game's lists no players, adds nothing and is not counted in `gameCount` (since 2026-12-08; before, the
+  log said "180 games" with 6 played). The live poller replaces it with the real one when the game turns official.
 - **Browser** (`src/services/playerSeasonStats.js`): the card adds up the games dated on or before the **Pacific** day
   of the simulated date (`totalsFromGames`, `historyFromGames`), so simulations work from the same record. Players uses
   `statsEngine.fetchSeasonStats` — the season doc, except in a simulation (the old cutoff path). With no build yet
