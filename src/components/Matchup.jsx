@@ -879,7 +879,7 @@ export default function Matchup({ activeLeagueId, setCurrentTab }) {
     const stats = scoringStatLine(p.pos || p.position, dailyPlayerStatsBreakdown[p.id], leagueData?.scoringSettings);
     // Live game: "LIVE · P2 12:34"; the stats go on the row's third line (lineupDetail), else the opponent follows.
     const tag = game ? liveGameTag(game, liveGames, getLocalDateStr(selectedMatchupDate)) : null;
-    if (tag) return <LiveMeta tag={tag} fallback={stats ? '' : gameText(p, game, false)} />;
+    if (tag) return <LiveMeta compact tag={tag} fallback={stats ? '' : gameText(p, game, false)} />;
     return [gameText(p, game), stats].filter(Boolean).join(' · ');
   };
   const lineupDetail = (p) => {
