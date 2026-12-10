@@ -31,3 +31,10 @@ export function formatTime(date) {
 }
 
 // A player's stat line for the day is services/scoring.js#scoringStatLine (only the stats the league scores).
+
+/** "B. Beaulieu" from "Brooke Beaulieu" (phones, side-by-side lineups). One-word names stay as they are. */
+export function shortName(name) {
+  const parts = String(name || '').trim().split(/\s+/).filter(Boolean);
+  if (parts.length < 2) return parts[0] || '';
+  return `${parts[0].charAt(0)}. ${parts.slice(1).join(' ')}`;
+}

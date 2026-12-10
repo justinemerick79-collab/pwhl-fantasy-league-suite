@@ -736,6 +736,15 @@ admin). They are shown in LM Tools (`league/ToolsView.jsx` Teams card, `PlayoffS
   (`jb_last_league_<uid>`), then the newest. `pwhl_active_league` stays as the services' bridge key.
 - Seed each stage locally: `scripts/seedDevLeague.js filling | unscheduled | scheduled | draft | preseason | season`.
 
+### Matchup lineups side by side
+
+CEO, 2026-12-09 (ESPN style). `matchup/LineupCompare.jsx` is one table at every width, with no tabs on a phone: my player ·
+my points · slot · their points · their player, so each slot's two players share a row. Starters, then a **Daily total**
+row (starters only, as the score counts), then the bench (`BE`). Phones show short names (`matchupFormat.js#shortName`,
+"B. Beaulieu"; the full name stays for screen readers) and put the team code at the start of the second line; from 640 px
+the full name and the team code sit on the first line. A live game's tag is `compact` there: the dot and "P2 12:34" on a
+phone (the word LIVE is screen-reader only), the full "LIVE · P2 12:34" from 640 px. Tap a name → player card.
+
 ### Draft room: lobby, one device, queue
 
 CEO, 2026-12-03. Plan: side-session notes `draft-room-plan.md`.
