@@ -12,7 +12,7 @@ import { dayPointsFromDoc } from '../services/dayPoints';
 import { withRetry } from '../services/retry';
 import { timeTrace } from '../services/perf';
 import PlayerCardModal from './PlayerCardModal';
-import { useLiveDay } from '../hooks/useLiveStats';
+import { useLiveDay, useLiveGames } from '../hooks/useLiveStats';
 import LiveBadge from './LiveBadge';
 import { isLeaguePreDraft } from '../services/leagueStatus';
 import { getLeagueStage, isPreDraftStage } from '../services/leagueStage';
@@ -27,7 +27,10 @@ import { EmptyState, ErrorState, Skeleton, SkeletonRows } from './ui/States';
 import LineupSlotRow from './roster/LineupSlotRow';
 import { SlotPill, BENCH_LABEL } from './roster/SlotPill';
 import MoveSheet from './roster/MoveSheet';
-import { dayStatLine, gameLineText, gameTimeText } from './roster/rosterFormat';
+import { gameLineText, gameTimeText } from './roster/rosterFormat';
+import { scoringStatLine } from '../services/scoring';
+import { liveGameTag } from '../services/pwhlSchedule';
+import { LiveMeta } from './ui/LiveGameTag';
 import { formatPoints, formatShortDate, formatTime } from './matchup/matchupFormat';
 import { ownerFullName } from '../services/ownerName';
 import { pwhlTeamLogo } from '../services/pwhlTeamLogo';
@@ -113,6 +116,8 @@ export default function Roster({ activeLeagueId }) {
   const [selectedDateStr, setSelectedDateStr] = useState(''); // "YYYY-MM-DD"
   // The viewed day's points document, live: its status (LiveBadge) and its points (rows).
   const liveDay = useLiveDay(selectedDateStr);
+  // Today's PWHL games (live_state/current): a row whose game is live shows "LIVE · P2 12:34".
+  const liveGames = useLiveGames();
   const lastSimDateStrRef = useRef('');
   const lastLeagueIdRef = useRef('');
   // league|today for which the preseason default day was already chosen (it is chosen once per today).
@@ -390,6 +395,7 @@ export default function Roster({ activeLeagueId }) {
     [shownDayDoc, activeLeagueId]
   );
 
+  const scoringSettings = leagueData?.scoringSettings;
   // One row model per player on the team.
   const playersMap = useMemo(() => {
     const map = {};
@@ -416,13 +422,15 @@ export default function Roster({ activeLeagueId }) {
         rating: raw.rating || (normPos === 'G' ? 85 : (normPos === 'D' ? 82 : 84)),
         // Second line of the row: the game before it starts, the stat line once there are stats.
         gameText: game ? gameLineText(game, actualTeamId, pwhlTeams) : '',
-        statLine: game && statsObj ? (dayStatLine(normPos, statsObj) || '—') : '',
+        // Only the stats the league scores (services/scoring.js#scoringStatLine).
+        statLine: game && statsObj ? (scoringStatLine(normPos, statsObj, scoringSettings) || '—') : '',
+        liveTag: liveGameTag(game, liveGames, selectedDateStr),
         points: dailyPointsMap[id] || 0.0,
         raw,
       };
     });
     return map;
-  }, [dayData, pwhlTeams, dailyPointsMap, dailyStatsMap]);
+  }, [dayData, pwhlTeams, dailyPointsMap, dailyStatsMap, scoringSettings, liveGames, selectedDateStr]);
 
   if (!activeLeagueId) {
     return <EmptyState icon={<Users className="w-8 h-8" />} title="Join or start a league" className="min-h-[60dvh]" />;
@@ -660,8 +668,11 @@ export default function Roster({ activeLeagueId }) {
     return time ? `Locked — game started ${time}` : 'Locked';
   };
 
-  // Second line: the stat line once there are stats; before that the game ("vs BOS 7:00 PM").
+  const detailFor = (p) => (p.liveTag && p.statLine && p.statLine !== '—' ? p.statLine : undefined);
+  // Second line: the stat line once there are stats; before that the game ("vs BOS 7:00 PM"). A live game leads.
   const metaFor = (p) => {
+    // Live game: "LIVE · P2 12:34"; the stats go on the row's third line (detailFor), else the opponent follows.
+    if (p.liveTag) return <LiveMeta tag={p.liveTag} fallback={detailFor(p) ? '' : p.gameText.replace(/ \d.*$/, '')} />;
     if (p.statLine) return p.statLine;
     if (!p.gameText) return 'No game';
     return selectedDateStr < simDateStr ? 'DNP' : p.gameText;
@@ -852,6 +863,7 @@ export default function Roster({ activeLeagueId }) {
                   pill={pillFor(p, pId, source)}
                   player={p}
                   meta={p ? metaFor(p) : undefined}
+                  detail={p ? detailFor(p) : undefined}
                   value={p ? pointsFor(p) : undefined}
                   badges={p ? badgesFor(p) : undefined}
                   onOpen={p ? () => handlePlayerClick(p) : undefined}
@@ -882,6 +894,7 @@ export default function Roster({ activeLeagueId }) {
                     pill={pillFor(p, p.id, source)}
                     player={p}
                     meta={metaFor(p)}
+                    detail={detailFor(p)}
                     value={pointsFor(p)}
                     badges={badgesFor(p)}
                     onOpen={() => handlePlayerClick(p)}

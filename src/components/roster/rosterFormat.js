@@ -28,29 +28,4 @@ export function gameLineText(game, teamId, pwhlTeams = {}) {
   return `${isHome ? 'vs' : '@'} ${oppCode}${time ? ` ${time}` : ''}`;
 }
 
-const signed = (n) => (n > 0 ? `+${n}` : String(n).replace('-', '\u2212'));
-
-/**
- * A player's stat line for one day, from a daily_game_stats entry.
- * Skater: "1G · 2A · +1 · 3SOG". Goalie: "W · 30 SV · 2 GA". '' when there is nothing to show.
- */
-export function dayStatLine(pos, stats) {
-  if (!stats) return '';
-  const parts = [];
-  if (pos === 'G') {
-    if (stats.wins > 0) parts.push('W');
-    else if (stats.overtimeLosses > 0) parts.push('OTL');
-    else if (stats.losses > 0) parts.push('L');
-    if (stats.saves !== undefined) parts.push(`${stats.saves} SV`);
-    if (stats.goalsAgainst !== undefined) parts.push(`${stats.goalsAgainst} GA`);
-    if (stats.shutouts > 0) parts.push('SO');
-    return parts.join(' · ');
-  }
-  if (stats.goals > 0) parts.push(`${stats.goals}G`);
-  if (stats.assists > 0) parts.push(`${stats.assists}A`);
-  if (stats.plusMinus) parts.push(signed(stats.plusMinus));
-  if (stats.sog > 0) parts.push(`${stats.sog}SOG`);
-  if (stats.hits > 0) parts.push(`${stats.hits}HIT`);
-  if (stats.blocks > 0) parts.push(`${stats.blocks}BLK`);
-  return parts.join(' · ');
-}
+// The day's stat line is services/scoring.js#scoringStatLine (only the stats the league scores).

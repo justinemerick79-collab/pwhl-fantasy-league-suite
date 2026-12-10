@@ -95,6 +95,7 @@ export function SegmentedControl({ options, value, onChange, label, fullWidth = 
             key={opt.value}
             type="button"
             aria-pressed={selected}
+            aria-label={opt.ariaLabel}
             onClick={() => onChange(opt.value)}
             className={`${fullWidth ? 'flex-1 min-w-0 px-2' : 'px-3'} min-h-[44px] rounded-md text-sm font-semibold whitespace-nowrap
               transition-colors cursor-pointer

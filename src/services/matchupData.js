@@ -75,7 +75,7 @@ export async function loadSeasonPwhlTeams(seasonId, seasons) {
   const teams = {};
   snap.docs.forEach(d => {
     const t = d.data();
-    teams[String(t.id)] = { code: t.code || t.name || t.id, logo: pwhlTeamLogo(t) };
+    teams[String(t.id)] = { code: t.code || t.name || t.id, name: t.name || '', logo: pwhlTeamLogo(t) };
   });
   return teams;
 }

@@ -23,25 +23,35 @@ function TeamCell({ code, logo, align }) {
   );
 }
 
-/** One game: away left, home right, score between, status under. `game` is a view model from Matchup. */
-export function GameCard({ game }) {
+/**
+ * One game: away left, home right, score between, status under. `game` is a view model from Matchup.
+ * A tap opens the game tray (home/GameSheet.jsx), as on Home.
+ */
+export function GameCard({ game, onOpen }) {
   const started = game.state !== 'scheduled';
   return (
-    <li className="rounded-lg border border-[var(--border-primary)] p-3 flex flex-col items-center gap-2">
-      <div className="w-full grid grid-cols-[1fr_auto_1fr] items-center gap-3">
+    <li>
+      <button
+        type="button"
+        onClick={onOpen ? () => onOpen(game) : undefined}
+        className="w-full min-h-[44px] rounded-lg border border-[var(--border-primary)] p-3 flex flex-col items-center gap-2
+          cursor-pointer hover:bg-[var(--bg-surface-alt)] text-left"
+      >
+      <span className="w-full grid grid-cols-[1fr_auto_1fr] items-center gap-3">
         <TeamCell code={game.awayCode} logo={game.awayLogo} />
         <span className="font-sports text-lg font-bold tabular-nums text-[var(--text-primary)]">
           {started ? `${game.awayGoals} – ${game.homeGoals}` : '–'}
         </span>
         <TeamCell code={game.homeCode} logo={game.homeLogo} align="right" />
-      </div>
+      </span>
       <GameStatus state={game.state} period={game.period} clock={game.clock} time={game.time} />
+      </button>
     </li>
   );
 }
 
 /** "Games" panel: skeleton while loading, "No games" when empty. */
-export function GamesPanel({ dateLabel, games, loading }) {
+export function GamesPanel({ dateLabel, games, loading, onOpenGame }) {
   return (
     <section aria-label="Games" className="rounded-xl border border-[var(--border-primary)] bg-white p-4 md:p-6">
       <h2 className="text-lg font-semibold text-[var(--text-primary)]">
@@ -56,7 +66,7 @@ export function GamesPanel({ dateLabel, games, loading }) {
         <p className="mt-3 py-6 text-center text-sm text-slate-500">No games</p>
       ) : (
         <ul className="mt-3 grid gap-2 md:grid-cols-2">
-          {games.map(g => <GameCard key={g.id} game={g} />)}
+          {games.map(g => <GameCard key={g.id} game={g} onOpen={onOpenGame} />)}
         </ul>
       )}
     </section>

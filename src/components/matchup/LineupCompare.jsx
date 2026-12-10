@@ -17,7 +17,7 @@ function EmptyRow({ pos }) {
   );
 }
 
-function Side({ rows, pick, pointsFor, metaFor, onOpenPlayer, mine }) {
+function Side({ rows, pick, pointsFor, metaFor, detailFor, onOpenPlayer, mine }) {
   const starters = rows.filter(r => r.slotLabel !== 'BN');
   const bench = rows.filter(r => r.slotLabel === 'BN');
   const row = (r, i) => {
@@ -31,6 +31,7 @@ function Side({ rows, pick, pointsFor, metaFor, onOpenPlayer, mine }) {
             team={p.teamCode}
             teamLogo={p.teamLogo}
             meta={metaFor(p)}
+            detail={detailFor ? detailFor(p) : undefined}
             value={formatPoints(pointsFor(p))}
             valueLabel="Points"
             onOpen={() => onOpenPlayer(p)}
@@ -54,7 +55,7 @@ function Side({ rows, pick, pointsFor, metaFor, onOpenPlayer, mine }) {
   );
 }
 
-export default function LineupCompare({ rows, myName, oppName, pointsFor, metaFor, onOpenPlayer }) {
+export default function LineupCompare({ rows, myName, oppName, pointsFor, metaFor, detailFor, onOpenPlayer }) {
   const [side, setSide] = useState('mine');
 
   if (!rows || rows.length === 0) {
@@ -66,7 +67,7 @@ export default function LineupCompare({ rows, myName, oppName, pointsFor, metaFo
   }
 
   const label = (text) => <span className="block truncate max-w-[10rem]">{text}</span>;
-  const shared = { rows, pointsFor, metaFor, onOpenPlayer };
+  const shared = { rows, pointsFor, metaFor, detailFor, onOpenPlayer };
 
   return (
     <section aria-label="Lineups" className="rounded-xl border border-[var(--border-primary)] bg-white overflow-hidden">
