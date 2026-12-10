@@ -1,13 +1,19 @@
 import { useState } from 'react';
 import { CalendarPlus, ExternalLink, MapPin, Ticket, Tv } from 'lucide-react';
 import { Sheet } from '../ui/Sheet';
-import { boxSummary, dayLabel, goalTimeline, timeLabel } from '../../services/pwhlSchedule';
+import { boxSummary, dayLabel, goalTimeline, teamFantasyRows, timeLabel } from '../../services/pwhlSchedule';
 import { useBoxScore } from './useSchedule';
 import { StatusPill } from '../ui/StatusPill';
+import { SegmentedControl } from '../ui/Form';
+import { PlayerRow } from '../ui/PlayerRow';
+import { formatPoints } from '../matchup/matchupFormat';
 
 // The game tray (CEO, 2026-12-02). Every game: teams, time or score, venue, where to watch, tickets.
-// A started game adds what a live game needs: period and clock, shots, who scored, and the goalies
-// (game_box_scores/{id}, written by the live poller, so these follow the game every few minutes).
+// Opened from Home's schedule and from Matchup's games list (CEO, 2026-12-09).
+// A started game (live or final) has tabs under the score (CEO, 2026-12-09): Gamecast (shots, goal rows, goalies,
+// venue) and one tab per team, listing the players who played with their fantasy points — the league's scoring when
+// opened from a league (`scoringSettings`), else the default. All from game_box_scores/{id}, written by the live
+// poller, so it follows the game every few minutes.
 
 export function GameStatusLine({ game, nowMs }) {
   if (game.state === 'live') return <StatusPill tone="live">LIVE · {game.period}{game.clock ? ` ${game.clock}` : ''}</StatusPill>;
@@ -44,8 +50,7 @@ function Side({ team, goals, started, lead }) {
   );
 }
 
-function LiveDetails({ game }) {
-  const box = useBoxScore(game.id);
+function LiveDetails({ game, box }) {
   if (!box) return null;
   const s = boxSummary(box);
   const timeline = goalTimeline(box); // null for box scores saved before the goal list (old scorer list instead)
@@ -129,6 +134,75 @@ function GoalTimeline({ groups, game }) {
   );
 }
 
+// One team's players in the game: the goalie(s) who played, then the skaters, with the stats that score and their
+// fantasy points, best first (services/pwhlSchedule.js#teamFantasyRows).
+function TeamPlayers({ box, side, scoringSettings }) {
+  if (!box) return <p className="py-6 text-center text-sm text-[var(--text-secondary)]">No player stats yet</p>;
+  const { goalies, skaters } = teamFantasyRows(box, side, scoringSettings);
+  if (goalies.length + skaters.length === 0) {
+    return <p className="py-6 text-center text-sm text-[var(--text-secondary)]">No player stats yet</p>;
+  }
+  const group = (title, rows) => rows.length > 0 && (
+    <section aria-label={title} className="flex flex-col">
+      <div className="flex items-center justify-between px-3 pb-1">
+        <h3 className="text-xs font-semibold text-[var(--text-secondary)]">{title}</h3>
+        <span className="text-xs font-semibold text-[var(--text-secondary)]" aria-hidden="true">Pts</span>
+      </div>
+      <ul className="divide-y divide-[var(--border-subtle)] rounded-lg border border-[var(--border-primary)] overflow-hidden">
+        {rows.map(r => (
+          <li key={r.id}>
+            <PlayerRow pos={r.pos} name={r.name} meta={r.line || '—'} value={formatPoints(r.points)} valueLabel="Fantasy points" />
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+  return (
+    <div className="flex flex-col gap-4">
+      {group(goalies.length > 1 ? 'Goalies' : 'Goalie', goalies)}
+      {group('Skaters', skaters)}
+    </div>
+  );
+}
+
+function TeamTabLabel({ team }) {
+  return (
+    <span className="inline-flex items-center gap-1.5">
+      <TeamLogo team={team} />
+      {team.code}
+    </span>
+  );
+}
+
+// Under the score of a started game: Gamecast · <away> · <home>. Keyed by game id, so another game opens on Gamecast.
+function StartedTabs({ game, scoringSettings, info }) {
+  const [tab, setTab] = useState('gamecast');
+  const box = useBoxScore(game.id);
+  return (
+    <div className="flex flex-col gap-4">
+      <SegmentedControl
+        label="Game details"
+        fullWidth
+        value={tab}
+        onChange={setTab}
+        options={[
+          { value: 'gamecast', label: 'Gamecast' },
+          { value: 'visitor', label: <TeamTabLabel team={game.away} />, ariaLabel: game.away.name || game.away.code },
+          { value: 'home', label: <TeamTabLabel team={game.home} />, ariaLabel: game.home.name || game.home.code },
+        ]}
+      />
+      {tab === 'gamecast' ? (
+        <>
+          <LiveDetails game={game} box={box} />
+          {info}
+        </>
+      ) : (
+        <TeamPlayers box={box} side={tab} scoringSettings={scoringSettings} />
+      )}
+    </div>
+  );
+}
+
 function DetailList({ title, children }) {
   return (
     <div className="flex flex-col gap-2">
@@ -155,7 +229,7 @@ function LinkOut({ href, icon: Icon, children }) {
   );
 }
 
-export default function GameSheet({ game, nowMs, onClose }) {
+export default function GameSheet({ game, nowMs, onClose, scoringSettings }) {
   const g = game;
   return (
     <Sheet open={Boolean(g)} onClose={onClose} title={g ? `${g.away.code} at ${g.home.code}` : ''}>
@@ -177,33 +251,42 @@ export default function GameSheet({ game, nowMs, onClose }) {
             <Side team={g.home} goals={g.homeGoals} started={g.started} lead={g.homeGoals > g.awayGoals} />
           </div>
 
-          {g.started && <LiveDetails game={g} />}
-
-          {(g.venue || g.broadcasters.length > 0) && (
-            <dl className="flex flex-col gap-3 text-sm">
-              {g.venue && (
-                <div className="flex items-start gap-3">
-                  <dt><MapPin className="w-4 h-4 mt-0.5 text-[var(--text-secondary)]" aria-label="Venue" /></dt>
-                  <dd className="text-[var(--text-primary)]">{g.venue}{g.location && <span className="text-[var(--text-secondary)]"> · {g.location}</span>}</dd>
-                </div>
-              )}
-              {g.broadcasters.length > 0 && (
-                <div className="flex items-start gap-3">
-                  <dt><Tv className="w-4 h-4 mt-0.5 text-[var(--text-secondary)]" aria-label="Watch on" /></dt>
-                  <dd className="text-[var(--text-primary)]">{g.broadcasters.join(', ')}</dd>
-                </div>
-              )}
-            </dl>
-          )}
-
-          {(g.ticketsUrl || (!g.started && g.calendarUrl)) && (
-            <div className="flex gap-2">
-              {g.ticketsUrl && <LinkOut href={g.ticketsUrl} icon={Ticket}>Tickets</LinkOut>}
-              {!g.started && g.calendarUrl && <LinkOut href={g.calendarUrl} icon={CalendarPlus}>Calendar</LinkOut>}
-            </div>
-          )}
+          {g.started
+            ? <StartedTabs key={g.id} game={g} scoringSettings={scoringSettings} info={<GameInfo game={g} />} />
+            : <GameInfo game={g} />}
         </div>
       )}
     </Sheet>
+  );
+}
+
+// Venue, where to watch, tickets, and (before puck drop) the calendar link.
+function GameInfo({ game: g }) {
+  return (
+    <>
+      {(g.venue || g.broadcasters.length > 0) && (
+        <dl className="flex flex-col gap-3 text-sm">
+          {g.venue && (
+            <div className="flex items-start gap-3">
+              <dt><MapPin className="w-4 h-4 mt-0.5 text-[var(--text-secondary)]" aria-label="Venue" /></dt>
+              <dd className="text-[var(--text-primary)]">{g.venue}{g.location && <span className="text-[var(--text-secondary)]"> · {g.location}</span>}</dd>
+            </div>
+          )}
+          {g.broadcasters.length > 0 && (
+            <div className="flex items-start gap-3">
+              <dt><Tv className="w-4 h-4 mt-0.5 text-[var(--text-secondary)]" aria-label="Watch on" /></dt>
+              <dd className="text-[var(--text-primary)]">{g.broadcasters.join(', ')}</dd>
+            </div>
+          )}
+        </dl>
+      )}
+
+      {(g.ticketsUrl || (!g.started && g.calendarUrl)) && (
+        <div className="flex gap-2">
+          {g.ticketsUrl && <LinkOut href={g.ticketsUrl} icon={Ticket}>Tickets</LinkOut>}
+          {!g.started && g.calendarUrl && <LinkOut href={g.calendarUrl} icon={CalendarPlus}>Calendar</LinkOut>}
+        </div>
+      )}
+    </>
   );
 }

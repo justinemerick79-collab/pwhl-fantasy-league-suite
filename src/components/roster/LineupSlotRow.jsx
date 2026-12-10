@@ -20,6 +20,7 @@ export default function LineupSlotRow({
   pill,
   player,
   meta,
+  detail,
   value,
   badges,
   onOpen,
@@ -47,6 +48,7 @@ export default function LineupSlotRow({
         team={player.team}
         teamLogo={player.teamLogo}
         meta={meta}
+        detail={detail}
         value={value}
         valueLabel="Points"
         badges={badges}

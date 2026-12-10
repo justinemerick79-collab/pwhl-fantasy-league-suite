@@ -8,6 +8,8 @@
  * The schedule is the real PWHL: it uses the real clock, never the simulated date.
  */
 
+import { boxPlayerPoints, scoringStatLine } from './scoring.js';
+
 export const SHOW_GAMES = 12;
 
 const str = (v) => (v === undefined || v === null ? '' : String(v));
@@ -30,7 +32,7 @@ export function periodLabel(period) {
 }
 
 /** "12:34" from "00:12:34" or "12:34"; nothing for an empty or zero clock (the feed's default before puck drop). */
-const clockLabel = (c) => {
+export const clockLabel = (c) => {
   const t = str(c).replace(/^00:/, '').replace(/^0(\d:)/, '$1');
   return /^[0:]*$/.test(t) ? '' : t;
 };
@@ -166,3 +168,39 @@ export function dayLabel(ms, nowMs) {
 }
 
 export const timeLabel = (ms) => new Date(ms).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+
+/**
+ * A player's game is live: { period: 'P2', clock: '12:34' } from live_state/current (useLiveGames), else null.
+ * Only for the day the live state is about (`live.date`), and only while the feed says in progress (status '2').
+ * Roster and Matchup rows show it as "LIVE · P2 12:34".
+ */
+export function liveGameTag(game, live, dateStr) {
+  if (!game || !live || live.date !== dateStr) return null;
+  const lg = live.byId?.[str(game.game_id || game.id)];
+  if (!lg || str(lg.status) !== '2') return null;
+  return { period: periodLabel(lg.period), clock: clockLabel(lg.clock) };
+}
+
+/**
+ * One side's players in a game, for the tray's team tabs: the goalies who played, then the skaters, each with the
+ * stats that score and their fantasy points under `scoringSettings` (default scoring when none), best first.
+ * @param {object|null} box game_box_scores/{id}
+ * @param {'home'|'visitor'} side
+ * @returns {{ goalies: Row[], skaters: Row[] }} Row = { id, name, pos, line, points }
+ */
+export function teamFantasyRows(box, side, scoringSettings) {
+  const byPoints = (a, b) => b.points - a.points || a.name.localeCompare(b.name);
+  const goalies = Object.entries(box?.goalies || {})
+    .filter(([, g]) => g?.team === side)
+    .map(([id, g]) => ({ id, name: str(g.name), pos: 'G', line: scoringStatLine('G', g, scoringSettings), points: boxPlayerPoints('goalies', g, scoringSettings, 'G') }))
+    .filter(r => r.points !== null)
+    .sort(byPoints);
+  const skaters = Object.entries(box?.skaters || {})
+    .filter(([, p]) => p?.team === side)
+    .map(([id, p]) => {
+      const pos = p.pos === 'D' ? 'D' : 'F';
+      return { id, name: str(p.name), pos, line: scoringStatLine(pos, p, scoringSettings), points: boxPlayerPoints('skaters', p, scoringSettings, pos) };
+    })
+    .sort(byPoints);
+  return { goalies, skaters };
+}

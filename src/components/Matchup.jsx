@@ -29,9 +29,13 @@ import DraftHome from './matchup/DraftHome';
 import CelebrationCard from './matchup/CelebrationCard';
 import LineupCompare from './matchup/LineupCompare';
 import { GamesPanel } from './matchup/GameCard';
+import GameSheet from './home/GameSheet';
 import DraftLobbySheet from './matchup/DraftLobbySheet';
 import TeamRosterSheet from './shared/TeamRosterSheet';
-import { formatPoints, formatShortDate, formatTime, getActiveStatsText } from './matchup/matchupFormat';
+import { formatPoints, formatShortDate, formatTime } from './matchup/matchupFormat';
+import { scoringStatLine } from '../services/scoring';
+import { gameView, liveGameTag } from '../services/pwhlSchedule';
+import { LiveMeta } from './ui/LiveGameTag';
 
 
 // Shared empty values, so stamped state that falls back to them keeps one identity between renders.
@@ -162,6 +166,8 @@ export default function Matchup({ activeLeagueId, setCurrentTab }) {
     return () => { cancelled = true; };
   }, [selectedDayStr]);
   const pwhlGames = dayGamesState.day === selectedDayStr ? dayGamesState.games : NO_GAMES;
+  // The game whose tray is open (home/GameSheet.jsx, the same tray as Home's schedule).
+  const [trayGameId, setTrayGameId] = useState(null);
 
   // The two teams' player docs (raw), read in the matchup load below and kept for the season: a cache in a ref,
   // and a copy in state (stamped with the season) for rendering.
@@ -850,25 +856,37 @@ export default function Matchup({ activeLeagueId, setCurrentTab }) {
   // selectedMatchupDate dep without moving the day (the date-sync guards see no change).
   const retryMatchupLoad = () => setSelectedMatchupDate(d => (d ? new Date(d.getTime()) : d));
 
-  // ── Lineup rows: game line and today's points ──
-  const getDailyGameText = (player) => {
+  // ── Lineup rows: game line, live tag, the stats the league scores, and the day's points ──
+  const dayGameFor = (player) => {
     if (!player || !selectedMatchupDate) return null;
     const dateStr = getLocalDateStr(selectedMatchupDate);
-    const game = pwhlGames.find(g => {
+    return pwhlGames.find(g => {
       if (!g.date_played && !g.date) return false;
       const gDateStr = (g.date_played || g.date || '').split('T')[0].split(' ')[0];
       if (gDateStr !== dateStr) return false;
       return (String(g.home_team) === String(player.team_id) || String(g.visiting_team) === String(player.team_id));
-    });
-    if (game) {
-      const isHome = String(game.home_team) === String(player.team_id);
-      const oppCode = isHome ? (game.visiting_team_code || game.visiting_team) : (game.home_team_code || game.home_team);
-      const timeStr = formatTime(parseDateStr(game.GameDateISO8601 || game.date_time_played || game.date_played || game.date));
-      return isHome ? `vs ${oppCode} ${timeStr}` : `@ ${oppCode} ${timeStr}`;
-    }
-    return 'No game';
+    }) || null;
   };
-  const lineupMeta = (p) => [getDailyGameText(p), getActiveStatsText(p, dailyPlayerStatsBreakdown[p.id])].filter(Boolean).join(' · ');
+  const gameText = (player, game, withTime = true) => {
+    if (!game) return 'No game';
+    const isHome = String(game.home_team) === String(player.team_id);
+    const oppCode = isHome ? (game.visiting_team_code || game.visiting_team) : (game.home_team_code || game.home_team);
+    const timeStr = withTime ? formatTime(parseDateStr(game.GameDateISO8601 || game.date_time_played || game.date_played || game.date)) : '';
+    return `${isHome ? 'vs' : '@'} ${oppCode}${timeStr ? ` ${timeStr}` : ''}`;
+  };
+  const lineupMeta = (p) => {
+    const game = dayGameFor(p);
+    const stats = scoringStatLine(p.pos || p.position, dailyPlayerStatsBreakdown[p.id], leagueData?.scoringSettings);
+    // Live game: "LIVE · P2 12:34"; the stats go on the row's third line (lineupDetail), else the opponent follows.
+    const tag = game ? liveGameTag(game, liveGames, getLocalDateStr(selectedMatchupDate)) : null;
+    if (tag) return <LiveMeta tag={tag} fallback={stats ? '' : gameText(p, game, false)} />;
+    return [gameText(p, game), stats].filter(Boolean).join(' · ');
+  };
+  const lineupDetail = (p) => {
+    const game = dayGameFor(p);
+    if (!game || !liveGameTag(game, liveGames, getLocalDateStr(selectedMatchupDate))) return undefined;
+    return scoringStatLine(p.pos || p.position, dailyPlayerStatsBreakdown[p.id], leagueData?.scoringSettings) || undefined;
+  };
   const lineupPoints = (p) => dailyPlayerStats[p.id] || 0.0;
 
   // ── Games of the day viewed (status rules unchanged; LiveBadge's four states) ──
@@ -895,6 +913,7 @@ export default function Matchup({ activeLeagueId, setCurrentTab }) {
       const state = isLive ? (realStatus === '3' ? 'unofficial' : 'live') : (isFinal ? 'final' : 'scheduled');
       return {
         id: game.id,
+        row: game,
         state,
         period: lg?.period || game.period || '1',
         clock: lg?.clock ? String(lg.clock).replace(/^00:/, '') : '',
@@ -908,6 +927,12 @@ export default function Matchup({ activeLeagueId, setCurrentTab }) {
       };
     });
   })();
+
+  // The open tray's game: the card's state wins (a simulation hides a later game's result; a past day is final).
+  const trayCard = trayGameId ? dayGames.find(g => String(g.id) === String(trayGameId)) || null : null;
+  const trayGame = trayCard
+    ? { ...gameView(trayCard.row, { live: liveGames, teamsById: pwhlTeams }), state: trayCard.state, started: trayCard.state !== 'scheduled' }
+    : null;
 
   // ── No-matchup states ──
   const teamsFailed = teamsErrorFor === activeLeagueId;
@@ -1107,6 +1132,7 @@ export default function Matchup({ activeLeagueId, setCurrentTab }) {
                 oppName={resolvedOppTeam.teamName}
                 pointsFor={lineupPoints}
                 metaFor={lineupMeta}
+                detailFor={lineupDetail}
                 onOpenPlayer={setSelectedCardPlayer}
               />
             )}
@@ -1115,6 +1141,7 @@ export default function Matchup({ activeLeagueId, setCurrentTab }) {
               dateLabel={selectedMatchupDate ? formatShortDate(selectedMatchupDate) : ''}
               games={dayGames}
               loading={gamesLoading}
+              onOpenGame={(g) => setTrayGameId(g.id)}
             />
           </div>
         </>
@@ -1131,6 +1158,13 @@ export default function Matchup({ activeLeagueId, setCurrentTab }) {
         canEnter={canEnterDraft}
         enterLabel={enterDraftLabel}
         onEnter={handleEnterDraft}
+      />
+
+      <GameSheet
+        game={trayGame}
+        nowMs={getSimulatedDate().getTime()}
+        scoringSettings={leagueData?.scoringSettings}
+        onClose={() => setTrayGameId(null)}
       />
 
       {selectedCardPlayer && (

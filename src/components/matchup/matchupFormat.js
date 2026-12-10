@@ -30,32 +30,4 @@ export function formatTime(date) {
   return new Date(date).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 }
 
-/** One player's stat line for the day: "1G · 2A · 3SOG" (skater) or "58:12 TOI · W · 30 SV · 2 GA" (goalie). */
-export function getActiveStatsText(player, stats) {
-  if (!stats) return '';
-  const isGoalie = player.position === 'G' || player.pos === 'G';
-
-  if (isGoalie) {
-    const parts = [];
-    if (stats.timeOnIce !== undefined) {
-      const m = Math.floor(stats.timeOnIce / 60);
-      const s = stats.timeOnIce % 60;
-      parts.push(`${m}:${String(s).padStart(2, '0')} TOI`);
-    }
-    if (stats.wins > 0) parts.push('W');
-    else if (stats.losses > 0) parts.push('L');
-    else if (stats.overtimeLosses > 0) parts.push('OTL');
-
-    if (stats.saves !== undefined) parts.push(`${stats.saves} SV`);
-    if (stats.goalsAgainst !== undefined) parts.push(`${stats.goalsAgainst} GA`);
-    if (stats.shutouts > 0) parts.push('SO');
-    return parts.join(' · ');
-  }
-  const parts = [];
-  if (stats.goals > 0) parts.push(`${stats.goals}G`);
-  if (stats.assists > 0) parts.push(`${stats.assists}A`);
-  if (stats.shotsOnGoal > 0) parts.push(`${stats.shotsOnGoal}SOG`);
-  if (stats.hits > 0) parts.push(`${stats.hits}HIT`);
-  if (stats.blockedShots > 0) parts.push(`${stats.blockedShots}BLK`);
-  return parts.join(' · ');
-}
+// A player's stat line for the day is services/scoring.js#scoringStatLine (only the stats the league scores).

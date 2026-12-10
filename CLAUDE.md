@@ -123,8 +123,9 @@ Current state when run against the emulator with the repo's own rules:
 | `test-schedule-periods.js` | **passes** — a two-week Week 1 through the real settlement job, live score, rebuild and freeze; `--only functions,firestore,auth` |
 | `test-pwhl-team-logos.js` | **passes** — small PWHL logo copies (stubbed fetch, no network); `--only firestore,auth,storage` |
 | `test-client-errors.js` | **passes** — app error reports: pure, `npx tsx test-client-errors.js`; under `emulators:exec --only functions` it also posts one real report |
+| `test-game-tray.js` | **passes** — pure, `npx tsx test-game-tray.js`: browser box-score points = server (358 fixture), scoring stat line, live tag, game tray team lists |
 
-All thirty-seven pass. Tests that run the real sync must wait for the background `onGameSummaryWritten` writes to
+All thirty-eight pass. Tests that run the real sync must wait for the background `onGameSummaryWritten` writes to
 stop before cleanup (see `test-season-weeks.js`), or leftover players leak into later tests (`test-bot-draft.js`). `test-admin-callables.js` also needs the Functions emulator on port 5001, so start all three
 emulators — or run any of these via `firebase emulators:exec --only functions,firestore,auth "npx tsx <script>"`,
 which starts the emulators, sets both env vars, runs the script and shuts down.
@@ -1141,6 +1142,21 @@ shots, goals and goalies from `game_box_scores/{id}` (`boxSummary`). **Goals** (
 grouped by period — time, team, scorer, PPG/SHG/ENG/PS, the score after it (away–home), assists below
 (`pwhlSchedule.js#goalTimeline`). The live poller stores `goals` (`boxScore.js#scoringPlays`; not in the stat hash) on every
 poll; a box score saved before that has none and shows the old scorer list. It uses the real clock, never the simulated date.
+
+**Tabs and Matchup (CEO, 2026-12-09).** A started game's tray has tabs under the score: **Gamecast** (shots, goal rows,
+goalies, venue, tickets) · **<away>** · **<home>**. A team tab lists that side's goalie(s) who played, then every skater in
+the lineup, with the stats that score and their fantasy points, best first (`pwhlSchedule.js#teamFantasyRows`). Points use
+the league's scoring when the tray is opened from Matchup (`scoringSettings` prop), else the default; the box score's
+position gives the defence bonus. `scoring.js#boxPlayerPoints` is a browser copy of `boxScore.js` scoreSkater/scoreGoalie —
+**keep in step** (`test-game-tray.js` compares them). Matchup's games list opens the same tray (`GameCard` is a button);
+the card's state wins over the feed's, so a simulation never shows a later game's result.
+
+**Live player rows (CEO, 2026-12-09).** On Roster and Matchup, a player whose game is live (status `'2'` in
+`live_state/current`, for that day only: `pwhlSchedule.js#liveGameTag`) shows "LIVE · P2 12:34" (`ui/LiveGameTag.jsx`)
+on the second line and her stats on a third line (`PlayerRow` `detail`), so a phone does not cut them off. Every day's
+stat line on both screens is `scoring.js#scoringStatLine`: only the stats the league scores (PPP and SHP included; PIM
+never by default). Matchup's old line read `shotsOnGoal`/`blockedShots`, keys `daily_game_stats` does not have, so it
+never showed shots or blocks.
 
 **Public reads** (`firestore.rules`, `test-public-home.js`): signed out, a visitor may `get` single docs from
 `pwhl_games`, `pwhl_teams`, `live_state`, `game_box_scores`, `news_items`, and `list` only `pwhl_games` and
